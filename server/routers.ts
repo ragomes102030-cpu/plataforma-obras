@@ -222,6 +222,7 @@ import {
 import {
   carregarCalendarioDaObra,
   carregarCalendarioDoPeriodo,
+  estenderCalendarioAteIndice,
   hojeNoBrasil,
   idDoCalendarioDaObra,
   isoToLocalDate,
@@ -5820,7 +5821,8 @@ export const appRouter = router({
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
-        const yearEnd = Math.min(2102, input.startYear + 2);
+        const [projetoCurva] = await db.select({ plannedFinish: projects.plannedFinish }).from(projects).where(eq(projects.id, input.projectId)).limit(1);
+        const yearEnd = Math.max(Math.min(2102, input.startYear + 2), projetoCurva?.plannedFinish?.getFullYear() ?? input.startYear);
         const carregado = await carregarCalendarioDoPeriodo(
           db, input.projectId, input.startYear, yearEnd
         );
@@ -6911,7 +6913,12 @@ export const appRouter = router({
           db, input.projectId, projetoBaseline.plannedStart.getFullYear(),
           anoFinalCalendarioCpm(projetoBaseline.plannedStart, activities),
         );
-        const datasCapturadas = congelarDatasBaseline(activities, localIso(projetoBaseline.plannedStart), calendarioDaCaptura.calendar);
+        const calendarioCompletoBaseline = estenderCalendarioAteIndice(
+          calendarioDaCaptura, anoFinalCalendarioCpm(projetoBaseline.plannedStart, activities),
+          localIso(projetoBaseline.plannedStart),
+          Math.max(0, ...activities.map(a => Math.max(a.earlyStart ?? 0, a.earlyFinish ?? 0))),
+        );
+        const datasCapturadas = congelarDatasBaseline(activities, localIso(projetoBaseline.plannedStart), calendarioCompletoBaseline.calendar);
         // Cabeçalho e itens formam uma única fotografia: falha em qualquer
         // item reverte também o registro da baseline.
         return db.transaction(async tx => {
@@ -7120,8 +7127,12 @@ export const appRouter = router({
           };
         }
 
+        const calendarioCompleto = estenderCalendarioAteIndice(
+          calendarioObra, anoFinalCalendarioCpm(inicioProjeto, activities), inicioCalendario,
+          Math.max(0, result.schedule.projectDuration - 1),
+        );
         const terminoPlanejado = dateAt(
-          calendarioObra.calendar,
+          calendarioCompleto.calendar,
           inicioCalendario,
           Math.max(0, result.schedule.projectDuration - 1),
         );
@@ -7193,8 +7204,12 @@ export const appRouter = router({
         const calculatedAt = new Date();
         const schedule = result.schedule;
         const items = schedule.activities;
+        const calendarioCompleto = estenderCalendarioAteIndice(
+          calendarioObra, anoFinalCalendarioCpm(inicioProjeto, activities), inicioCalendario,
+          Math.max(0, schedule.projectDuration - 1),
+        );
         const terminoPlanejado = dateAt(
-          calendarioObra.calendar,
+          calendarioCompleto.calendar,
           inicioCalendario,
           Math.max(0, schedule.projectDuration - 1),
         );
@@ -9662,8 +9677,10 @@ export const appRouter = router({
         let finishIso: string | null = null;
         if (result.valid && result.schedule) {
           const startIso = localIso(project.plannedStart);
-          const calendar = await carregarCalendarioDoPeriodo(db, input.projectId, project.plannedStart.getFullYear(), anoFinalCalendarioCpm(project.plannedStart, shifted)).then(result => result.calendar);
-          finishIso = dateAt(calendar, startIso, Math.max(0, result.schedule.projectDuration - 1));
+          const anoFim = anoFinalCalendarioCpm(project.plannedStart, shifted);
+          const calendar = await carregarCalendarioDoPeriodo(db, input.projectId, project.plannedStart.getFullYear(), anoFim);
+          const indiceFim = Math.max(0, result.schedule.projectDuration - 1);
+          finishIso = dateAt(estenderCalendarioAteIndice(calendar, anoFim, startIso, indiceFim).calendar, startIso, indiceFim);
         }
         const calculatedAt = new Date();
         await db.transaction(async tx => {
