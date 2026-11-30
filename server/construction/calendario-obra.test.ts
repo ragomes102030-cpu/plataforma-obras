@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { hojeNoBrasil, isoToLocalDate } from "./calendario-obra";
+import { hojeNoBrasil, isoToLocalDate, estenderCalendarioAteIndice, type CalendarioDaObra } from "./calendario-obra";
+import { defaultCalendar, dateAt } from "../../shared/work-calendar";
 
 /**
  * `hojeNoBrasil` existe porque o servidor roda em UTC.
@@ -40,5 +41,27 @@ describe("isoToLocalDate", () => {
     expect(data.getMonth()).toBe(1);
     expect(data.getDate()).toBe(26);
     expect(data.getHours()).toBe(0);
+  });
+});
+
+describe("horizonte civil plurianual do CPM", () => {
+  it("inclui os anos seguintes mesmo sem restrições civis — rede de 613 dias úteis", () => {
+    const inicial: CalendarioDaObra = {calendar: defaultCalendar(2026), origem:"padrao_br", nome:null, ano:2026};
+    expect(dateAt(inicial.calendar,"2026-11-13",612)).toBe("2029-03-26");
+    const completo = estenderCalendarioAteIndice(inicial,2026,"2026-11-13",612);
+    expect(dateAt(completo.calendar,"2026-11-13",612)).toBe("2029-05-04");
+    expect(completo.calendar.exceptions.some(e=>e.date==="2029-01-01")).toBe(true);
+    expect(inicial.calendar.exceptions.every(e=>e.date.startsWith("2026"))).toBe(true);
+    expect(new Set(completo.calendar.exceptions.map(e=>e.date)).size).toBe(completo.calendar.exceptions.length);
+  });
+  it("preserva um calendário da obra e não introduz feriados presumidos", () => {
+    const salvo: CalendarioDaObra = {calendar:{weekPattern:{workingWeekdays:[1,2,3,4,5,6]},exceptions:[{date:"2027-01-01",type:"working"}]},origem:"obra",nome:"Escala contratual",ano:2026};
+    expect(estenderCalendarioAteIndice(salvo,2026,"2026-11-13",612)).toBe(salvo);
+  });
+  it("estende novamente se os feriados deslocarem o término para outro ano", () => {
+    const inicial: CalendarioDaObra = {calendar:defaultCalendar(2026),origem:"padrao_br",nome:null,ano:2026};
+    const completo=estenderCalendarioAteIndice(inicial,2026,"2026-11-13",288);
+    const fim=dateAt(completo.calendar,"2026-11-13",288);
+    expect(completo.calendar.exceptions.some(e=>e.date===fim.slice(0,4)+"-01-01")).toBe(true);
   });
 });
