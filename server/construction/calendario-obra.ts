@@ -21,6 +21,7 @@ import { calendarExceptions, workCalendars } from "../../drizzle/schema";
 import { getDb } from "../db";
 import {
   defaultCalendar,
+  dateAt,
   type DayType,
   type IsoDate,
   type WeekPattern,
@@ -170,6 +171,38 @@ export async function carregarCalendarioDoPeriodo(
     anos.map(ano => carregarCalendarioDaObra(db, projectId, ano))
   );
   return mesclarCalendarios(carregados);
+}
+
+/**
+ * A conversão civil de um índice CPM deve cobrir todo o horizonte calculado,
+ * inclusive anos sem restrições explícitas. Um calendário salvo já contém
+ * todas as suas exceções; no fallback, acrescentamos os anos faltantes do
+ * mesmo padrão, sem substituir exceções já consultadas.
+ */
+export function estenderCalendarioAteIndice(
+  carregado: CalendarioDaObra,
+  anoFimCarregado: number,
+  inicio: IsoDate,
+  indice: number,
+): CalendarioDaObra {
+  if (carregado.origem === "obra") return carregado;
+  let ultimoAno = anoFimCarregado;
+  const exceptions = [...carregado.calendar.exceptions];
+  const datas = new Set(exceptions.map(e => e.date));
+  const calendar = { ...carregado.calendar, exceptions };
+  while (true) {
+    const anoFim = Number(dateAt(calendar, inicio, Math.max(0, indice)).slice(0, 4));
+    if (anoFim <= ultimoAno) return { ...carregado, calendar };
+    for (let ano = ultimoAno + 1; ano <= anoFim; ano++) {
+      for (const excecao of defaultCalendar(ano).exceptions) {
+        if (!datas.has(excecao.date)) {
+          exceptions.push(excecao);
+          datas.add(excecao.date);
+        }
+      }
+    }
+    ultimoAno = anoFim;
+  }
 }
 
 /**
