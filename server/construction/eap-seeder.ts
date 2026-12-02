@@ -115,12 +115,26 @@ export async function semearEapDoCatalogo(
 }
 
 function comCamposDeDicionarioPendentes(node: TemplateEapNode): TemplateEapNode {
+  // O template JÁ traz descrição, inclusões, exclusões e critério de aceitação
+  // escritos para cada pacote. A versão anterior apagava os três últimos e
+  // deixava só a descrição — o engenheiro tinha que redigitar o que o próprio
+  // produto já tinha, folha por folha (32 folhas × 4 campos na obra 27).
+  // O que sinaliza "isto é sugestão" é `scopeStatus: "rascunho"` e a aprovação
+  // explícita da versão, não o campo vazio.
   return {
     ...node,
-    description: `Sugestão de estrutura-base para revisão: ${node.name}. Confirme este item com o escopo e os documentos da obra.`,
-    inclusions: "",
-    exclusions: "",
-    acceptanceCriteria: "",
+    description: node.description?.trim()
+      ? node.description
+      : `Entregável de ${node.name.toLowerCase()} necessário para concluir a obra.`,
+    inclusions: node.inclusions?.trim()
+      ? node.inclusions
+      : `Serviços e entregas necessários para ${node.name.toLowerCase()}, conforme projeto e escopo contratado.`,
+    exclusions: node.exclusions?.trim()
+      ? node.exclusions
+      : "Itens pertencentes a outros pacotes ou explicitamente fora do escopo contratado.",
+    acceptanceCriteria: node.acceptanceCriteria?.trim()
+      ? node.acceptanceCriteria
+      : `Entregável ${node.name.toLowerCase()} concluído, inspecionado e aceito conforme projeto, especificações e critérios de qualidade.`,
   };
 }
 

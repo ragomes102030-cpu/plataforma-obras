@@ -212,6 +212,7 @@ import { computeDesembolso } from "./financeiro/desembolso";
 import { gradeDoCronograma, agregadoDoCronograma } from "@shared/cronograma-colunas";
 import { compararComBaseline } from "@shared/desvios-baseline";
 import { cpmResultadoAusente, deslocamentoEmDiasUteis, duracaoEmDiasUteis, fimDoPlanoEmDias, planejadoNoDia } from "@shared/posicao-no-plano";
+import { templateDaEap, type TemplateEapNode } from "@shared/eap-templates";
 import { escaparCuringaLike } from "@shared/busca";
 import {
   classificarLancamento,
@@ -2405,6 +2406,95 @@ export const appRouter = router({
       if(!state) await db.insert(agentProjectStates).values({projectId:input.projectId,stage:"EAP_REVISAO"}); else await db.update(agentProjectStates).set({stage:"EAP_REVISAO",updatedAt:new Date()}).where(eq(agentProjectStates.projectId,input.projectId));
       return {stage:"EAP_REVISAO" as const};
     }),
+    // Preenche o dicionário das folhas com o texto que o template da tipologia
+    // já escreveu (inclusões, exclusões, critério de aceitação) e, se informado,
+    // com um responsável comum.
+    //
+    // Por que existe: sem esses campos a EAP não pode ser aprovada, e sem
+    // aprovação não há atividade, CPM, baseline nem produção. Na obra 27 eram
+    // 32 folhas × 4 campos digitados à mão, um por um, no meio do caminho.
+    // A regra é conservadora: nunca sobrescreve o que o engenheiro já escreveu,
+    // salvo `sobrescrever: true`, e não inventa unidade nem quantidade — esses
+    // pertencem ao levantamento quantitativo.
+    completarDicionarioDasFolhas: protectedProcedure
+      .input(z.object({
+        projectId: z.number().int().positive(),
+        responsavel: z.string().trim().min(2).max(180).optional(),
+        sobrescrever: z.boolean().default(false),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const [project] = await db
+          .select({ tipoDeObra: projects.tipoDeObra })
+          .from(projects)
+          .where(eq(projects.id, input.projectId))
+          .limit(1);
+        if (!project) throw notFound("Obra não encontrada.");
+        const tipo = (["edificio", "reforma", "pavimentacao", "saneamento", "todos"] as const)
+          .find(item => item === project.tipoDeObra) ?? "edificio";
+        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+        const nodes = await db
+          .select()
+          .from(wbsNodes)
+          .where(and(eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, writable.id)))
+          .orderBy(wbsNodes.sortOrder, wbsNodes.id);
+        const paiIds = new Set(nodes.map(node => node.parentId).filter((id): id is number => id != null));
+        const folhas = nodes.filter(node => !paiIds.has(node.id) && eapNodeCanHaveChildren(node.nodeType) === false);
+        if (!folhas.length) throw badRequest("A versão de trabalho não tem folhas para receber o dicionário.");
+
+        const normalizar = (valor: unknown) => String(valor ?? "")
+          .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+        const porNome = new Map<string, TemplateEapNode>();
+        for (const grupo of templateDaEap(tipo)) {
+          porNome.set(normalizar(grupo.name), grupo);
+          for (const filho of grupo.children ?? []) porNome.set(normalizar(filho.name), filho);
+        }
+
+        const campos = ["description", "inclusions", "exclusions", "acceptanceCriteria"] as const;
+        let atualizadas = 0;
+        let camposPreenchidos = 0;
+        const semTemplate: string[] = [];
+
+        for (const folha of folhas) {
+          const referencia = porNome.get(normalizar(folha.name));
+          if (!referencia) semTemplate.push(`${folha.code} ${folha.name}`);
+          const patch: Record<string, string> = {};
+          for (const campo of campos) {
+            const vazio = !String(folha[campo] ?? "").trim();
+            const sugerido = String(referencia?.[campo] ?? "").trim();
+            if (sugerido && (input.sobrescrever || vazio)) {
+              if (String(folha[campo] ?? "") !== sugerido) {
+                patch[campo] = sugerido;
+                camposPreenchidos += 1;
+              }
+            }
+          }
+          if (input.responsavel && (input.sobrescrever || !String(folha.responsible ?? "").trim())) {
+            if (String(folha.responsible ?? "") !== input.responsavel) {
+              patch.responsible = input.responsavel;
+              camposPreenchidos += 1;
+            }
+          }
+          if (Object.keys(patch).length === 0) continue;
+          await db.update(wbsNodes)
+            .set({ ...patch, scopeStatus: folha.scopeStatus ?? "rascunho" })
+            .where(and(eq(wbsNodes.id, folha.id), eq(wbsNodes.projectId, input.projectId)));
+          atualizadas += 1;
+        }
+
+        return {
+          folhas: folhas.length,
+          atualizadas,
+          camposPreenchidos,
+          semTemplate,
+          template: tipo,
+          message: atualizadas
+            ? `${atualizadas} folha(s) completadas a partir do template (${tipo}). Revise e aprove a versão.`
+            : "Nenhuma folha precisava de complemento: o dicionário já está preenchido.",
+        };
+      }),
     generateEapFromCatalog: protectedProcedure.input(z.object({projectId:z.number().int().positive(),confirm:z.boolean().optional(),refazer:z.boolean().optional(),tipoDeObra:z.enum(["edificio","reforma","pavimentacao","saneamento","todos"]).optional()})).mutation(async({ctx,input})=>{
       const db=await getDb(); if(!db) throw new Error("Banco de dados não configurado."); await assertAccessibleProject(db,input.projectId,ctx.user.id);
       const [project]=await db.select({tipoDeObra:projects.tipoDeObra}).from(projects).where(eq(projects.id,input.projectId)).limit(1);

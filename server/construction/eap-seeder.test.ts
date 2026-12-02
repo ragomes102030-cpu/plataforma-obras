@@ -77,7 +77,15 @@ describe("semearEapDoCatalogo", () => {
     expect(result.catalogo).toBeNull();
     expect(result.atividadesCriadas).toBe(0);
     expect(result.itensDeOrcamentoCriados).toBe(0);
-    expect(inserted.every(row => row.inclusions === "" && row.exclusions === "" && row.acceptanceCriteria === "")).toBe(true);
+    // O template traz o dicionário escrito; a semeadura não pode apagá-lo. A
+    // revisão do engenheiro é sinalizada por `scopeStatus: "rascunho"` e pela
+    // aprovação explícita da versão — antes, apagar os campos obrigava a
+    // redigitar 32 folhas antes de qualquer atividade existir.
+    // A raiz é criada pela própria semeadura (projeto), então entra fora da conta.
+    const doTemplate = inserted.slice(1);
+    expect(doTemplate.length).toBeGreaterThan(0);
+    expect(doTemplate.every(row => String(row.inclusions).trim() !== "" && String(row.exclusions).trim() !== "" && String(row.acceptanceCriteria).trim() !== "")).toBe(true);
+    expect(inserted.every(row => row.scopeStatus === "rascunho")).toBe(true);
   });
 
   it("não recria uma EAP existente sem refazer", async () => {
