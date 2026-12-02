@@ -5,6 +5,8 @@ const atividade = {
   id: 10,
   durationDays: 5,
   cpmCalculatedAt: "2026-11-04T12:00:00Z",
+  earlyStart: 0,
+  earlyFinish: 5,
   updatedAt: "2026-11-04T11:00:00Z",
 };
 
@@ -27,7 +29,7 @@ describe("orientação didática do fluxo de planejamento", () => {
       ["duracoes-invalidas", plano({ activities: [{ ...atividade, durationDays: 0 }] })],
       ["rede-ausente", plano({ networkValidation: null })],
       ["rede-invalida", plano({ networkValidation: { valid: false, issues: [{ message: "Ciclo detectado" }] } })],
-      ["cpm-desatualizado", plano({ activities: [{ ...atividade, updatedAt: "2026-11-05T12:00:00Z" }] })],
+      ["cpm-desatualizado", plano({ activities: [{ ...atividade, earlyStart: null, earlyFinish: null }] })],
       ["baseline-ausente", plano({ baselines: [] })],
     ];
 
@@ -41,7 +43,7 @@ describe("orientação didática do fluxo de planejamento", () => {
       orientarFluxoPlanejamento(plano({ eapApproved: false, canCreateActivities: false })).primaria,
       orientarFluxoPlanejamento(plano({ activities: [] })).primaria,
       orientarFluxoPlanejamento(plano({ networkValidation: null })).primaria,
-      orientarFluxoPlanejamento(plano({ activities: [{ ...atividade, updatedAt: "2026-11-05T12:00:00Z" }] })).primaria,
+      orientarFluxoPlanejamento(plano({ activities: [{ ...atividade, earlyStart: null, earlyFinish: null }] })).primaria,
       orientarFluxoPlanejamento(plano({ baselines: [] })).primaria,
     ];
     for (const orientacao of orientacoes) {
