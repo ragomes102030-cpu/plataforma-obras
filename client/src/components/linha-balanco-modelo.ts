@@ -10,6 +10,9 @@ export type PontoLob = {
   executado: number;
   quantidade: number | null;
   unidade: string | null;
+  /** Serviço global: fora da LOB por decisão registrada, não pendência. */
+  foraLob?: boolean;
+  motivoForaLob?: string | null;
 };
 export type SerieLob = {
   chave: string;
@@ -125,12 +128,17 @@ export function atividadesForaDaEscadinhaLob(
       fim<l.inicio ||
       !Number.isFinite(l.duracao) || l.duracao<1) continue;
     const nome=(l.frente??"").trim()||"Outras atividades da EAP";
-    const chave=nome.toLocaleLowerCase("pt-BR");
-    if(!grupos.has(chave)) grupos.set(chave,{chave,nome,pontos:[]});
+    const foraLob=l.lobApplicability==="fora_lob";
+    // Serviço global tem grupo próprio: "fora da LOB por decisão" não é a mesma
+    // coisa que "ainda sem localização", e misturar os dois fazia a tela pedir
+    // local para mobilização, administração e entrega da obra.
+    const chave=foraLob?"fora-da-lob":nome.toLocaleLowerCase("pt-BR");
+    if(!grupos.has(chave)) grupos.set(chave,{chave,nome:foraLob?"Serviços globais (fora da LOB)":nome,pontos:[]});
     grupos.get(chave)!.pontos.push({
       activityId:l.activityId,codigo:l.codigo,nome:l.atividade,local:String(l.pavimento??"").trim(),
       inicio:l.inicio,fim,
       executado:l.executado,quantidade:l.quantidade,unidade:l.unidade,
+      foraLob,motivoForaLob:l.lobApplicabilityReason??null,
     });
   }
   return [...grupos.values()].map(grupo=>({

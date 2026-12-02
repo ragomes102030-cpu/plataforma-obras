@@ -568,7 +568,7 @@ export function LinhaBalancoEscadinha({
           </div>
 
           <div className="lob-stairs-zoom-actions" aria-label="Ajustes do gráfico">
-            <span data-testid="lob-total-timeline"><strong>{qtdGrafico}</strong> atividades no gráfico · <strong>{qtdBarras}</strong> com local físico · <strong>{pontosPendentes.length}</strong> aguardando localização</span>
+            <span data-testid="lob-total-timeline"><strong>{qtdGrafico}</strong> atividades no gráfico · <strong>{qtdBarras}</strong> com local físico · <strong>{pontosPendentes.filter(p=>!p.foraLob).length}</strong> aguardando localização{pontosPendentes.some(p=>p.foraLob) ? <> · <strong>{pontosPendentes.filter(p=>p.foraLob).length}</strong> fora da LOB (serviço global)</> : null}</span>
             <div>
               <label className="lob-stairs-show-links"><input type="checkbox" data-testid="lob-show-pending" checked={mostrarPendentes} onChange={e=>{setMostrarPendentes(e.target.checked);setDataInicial("");setDataFinal("");setPxManual(null);}}/> Atividades sem local ({totalGerais})</label>
               <button type="button" aria-label="Diminuir zoom" onClick={()=>setPxManual(Math.max(3,pxDia/1.25))}><ZoomOut size={15}/></button>
@@ -697,7 +697,7 @@ export function LinhaBalancoEscadinha({
                 {linhasPendentesExibidas.map((linha,i)=>linha.tipo==="grupo" ? (
                   <div key={"grupo-"+linha.grupo} className="lob-stairs-pending-group" role="row"
                     data-testid="lob-pending-group" style={{height:linha.altura}}>
-                    <div className="lob-stairs-local" role="rowheader" title={linha.grupo}>Sem local · {linha.grupo}</div>
+                    <div className="lob-stairs-local" role="rowheader" title={linha.grupo}>{linha.grupo.startsWith("Serviços globais") ? "Fora da LOB" : "Sem local"} · {linha.grupo.replace(/^Serviços globais \(fora da LOB\)$/,"serviço global")}</div>
                     <div className="lob-stairs-status-cell" role="cell">EAP</div>
                     <div className="lob-stairs-track" role="cell" style={{width:larguraTempo}}>
                       {semanas.map(w=><span key={w.inicio} className="lob-stairs-gridline" style={{left:w.x}}/>)}

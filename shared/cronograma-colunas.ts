@@ -64,6 +64,13 @@ export type EntradaDaLinha = {
   pesoFisico?: number | null;
   /** Só pesos explicitamente aprovados podem alimentar o painel executivo. */
   pesoFisicoAprovado?: boolean;
+  /**
+   * Classificação de aplicabilidade na Linha de Balanço. `fora_lob` = serviço
+   * global assumido como não repetitivo por local (com justificativa); é
+   * diferente de "ainda sem localização", que é pendência.
+   */
+  lobApplicability?: "aplicavel" | "fora_lob" | null;
+  lobApplicabilityReason?: string | null;
   /** A medição confirmada existe para esta atividade na data de referência. */
   medicaoConfirmada?: boolean;
   /**

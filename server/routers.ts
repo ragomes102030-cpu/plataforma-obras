@@ -6209,11 +6209,20 @@ export const appRouter = router({
           todasAtividades,
           entries,
         );
+        // Mesma fonte que a prontidão usa para separar serviço global de
+        // pendência de local.
+        const applicabilityByActivity = await loadActivityLobApplicability(db, input.projectId, currentVersion?.id ?? null);
         const entradas = activities.map(a => {
           // A régua é o CPM (dias úteis). Antes, `startOffset` zerado em todas as
           // atividades empilhava as 53 barras no primeiro dia e fazia o painel
           // anunciar 120 dias de prazo enquanto a Curva S mostrava 580.
-          return { activityId:a.id, codigo:a.wbsCode, atividade:a.name, frente:a.phase, pavimento:a.pavimento??null, inicio:dateAt(calendarioDaGrade,inicioIso,deslocamentoEmDiasUteis(a)), duracao:duracaoEmDiasUteis(a), quantidade:a.plannedQuantity==null?null:Number(a.plannedQuantity), unidade:a.unit??null, executado:executadoPorAtividade.get(a.id)??0, medicaoConfirmada:executadoPorAtividade.has(a.id), pesoFisico:a.physicalWeight==null?null:Number(a.physicalWeight), pesoFisicoAprovado:a.physicalWeightApprovedAt!=null, marco:a.isMilestone };
+          return { activityId:a.id, codigo:a.wbsCode, atividade:a.name, frente:a.phase, pavimento:a.pavimento??null, inicio:dateAt(calendarioDaGrade,inicioIso,deslocamentoEmDiasUteis(a)), duracao:duracaoEmDiasUteis(a), quantidade:a.plannedQuantity==null?null:Number(a.plannedQuantity), unidade:a.unit??null, executado:executadoPorAtividade.get(a.id)??0, medicaoConfirmada:executadoPorAtividade.has(a.id), pesoFisico:a.physicalWeight==null?null:Number(a.physicalWeight), pesoFisicoAprovado:a.physicalWeightApprovedAt!=null, marco:a.isMilestone,
+            // A classificação de aplicabilidade viaja com a linha: a Linha de
+            // Balanço precisa distinguir "aguardando localização" (pendência)
+            // de "fora da LOB por decisão" (serviço global). Sem isso, as 5
+            // atividades globais apareciam como pendentes de vínculo.
+            lobApplicability:applicabilityByActivity.get(a.id)?.applicability??null,
+            lobApplicabilityReason:applicabilityByActivity.get(a.id)?.reason??null };
         });
         const linhasDerivadas = gradeDoCronograma(calendarioDaGrade,hoje,entradas);
         const linhas = linhasDerivadas;
