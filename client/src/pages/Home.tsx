@@ -558,6 +558,12 @@ function Obra({
     pesoFisico: l.pesoFisico,
     pesoFisicoAprovado: l.pesoFisicoAprovado,
     marco: l.marco,
+    // Projeção campo a campo: o que não é copiado aqui simplesmente não existe
+    // para a tela seguinte. A classificação de aplicabilidade na LOB ficou de
+    // fora e o efeito era a Linha de Balanço tratar serviço global (mobilização,
+    // administração, entrega) como pendência de localização.
+    lobApplicability: l.lobApplicability ?? null,
+    lobApplicabilityReason: l.lobApplicabilityReason ?? null,
   }));
   const agregado: AgregadoDoCronograma | undefined = grade.data?.agregado;
   const exemploPorCodigo = new Set(Object.keys(grade.data?.exemploPorCodigo ?? {}));
