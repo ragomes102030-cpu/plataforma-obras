@@ -76,10 +76,14 @@ describe("a EAP vazia prioriza a estrutura-base revisável", () => {
     expect(abaEap).toMatch(/wbs\.refetch\(\)/);
   });
 
-  it("oferece a estrutura-base antes do template genérico", () => {
+  it("oferece a proposta do Arquimedes antes do template genérico", () => {
     expect(abaEap).toMatch(/analisarEapComArquimedes/);
-    expect(abaEap).toMatch(/Gerar estrutura-base \(modelo\)/);
-    expect(abaEap).toMatch(/Usar estrutura-base/);
+    // Rótulos alinhados ao que cada botão faz: o primeiro monta a PROPOSTA
+    // (prévia revisável) e o segundo aplica o TEMPLATE padrão, que é outro
+    // gerador. Antes ambos se chamavam "estrutura-base" e o engenheiro clicava
+    // no template achando que estava aplicando a prévia que havia revisado.
+    expect(abaEap).toMatch(/Montar proposta de EAP/);
+    expect(abaEap).toMatch(/Aplicar template genérico/);
   });
 
   it("não aplica a proposta automaticamente", () => {
@@ -96,7 +100,7 @@ describe("a EAP vazia prioriza a estrutura-base revisável", () => {
     // A proposta fica gravada no banco; se a tela continuar mostrando a versão
     // antiga durante o processamento, o engenheiro revisa escopo vencido.
     expect(abaEap).toMatch(/analisar\.isPending\s*\n?\s*\?\s*undefined/);
-    expect(abaEap).toMatch(/Montando a estrutura-base/);
+    expect(abaEap).toMatch(/Montando proposta/);
   });
 });
 
@@ -106,7 +110,9 @@ describe("a ausência de base é visível e diz o caminho", () => {
     // daqui. A tela nomeia os dois passos, em vez de oferecer um botão que
     // nada faz.
     expect(abaEap).toMatch(/Estrutura-base genérica/i);
-    expect(abaEap).toMatch(/fallback.*proposta do Arquimedes.*fonte preferencial/i);
+    // A tela precisa dizer que este botão NÃO aplica a prévia exibida acima.
+    expect(abaEap).toMatch(/Não usa a proposta acima/i);
+    expect(abaEap).toMatch(/template da natureza da obra/i);
   });
 
   it("a aba EAP oferece gerar do catálogo, com seletor de tipo", () => {
