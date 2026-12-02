@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { proximoPassoPlanejamento } from "./proximo-passo-planejamento";
 
-const atividade = { durationDays: 5, cpmCalculatedAt: "2026-11-04T12:00:00Z", updatedAt: "2026-11-04T11:00:00Z" };
+const atividade = { durationDays: 5, cpmCalculatedAt: "2026-11-04T12:00:00Z", earlyStart: 0, earlyFinish: 5, updatedAt: "2026-11-04T11:00:00Z" };
 const plano = { eapApproved: true, currentVersionNumber: 8, approvedVersionId: 80, activities: [atividade], networkValidation: {valid:true,issues:[]}, baselines: [] };
 
 describe("próximo passo a partir do plano persistido", () => {
@@ -15,7 +15,7 @@ describe("próximo passo a partir do plano persistido", () => {
       aba:"dependencias",
       orientacao:{id:"rede-invalida",detalhesTecnicos:"Ciclo detectado"},
     });
-    expect(proximoPassoPlanejamento({...plano,activities:[{...atividade,updatedAt:"2026-11-05T12:00:00Z"}]}).aba).toBe("cpm");
+    expect(proximoPassoPlanejamento({...plano,activities:[{...atividade,earlyStart:null,earlyFinish:null}]}).aba).toBe("cpm");
   });
   it("exige baseline da versão aprovada atual e ignora atividades QA", () => {
     const comBaseline = {...plano,baselines:[{status:"ativa",versionId:80}]};
