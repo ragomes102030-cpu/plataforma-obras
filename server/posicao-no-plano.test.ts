@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cpmResultadoAusente,
   deslocamentoEmDiasUteis,
   duracaoEmDiasUteis,
   fimDoPlanoEmDias,
@@ -104,5 +105,33 @@ describe("planejadoNoDia", () => {
   it("nunca passa de 100 nem fica abaixo de 0", () => {
     expect(planejadoNoDia([cpm(0, 1)], 5000)).toBe(100);
     expect(planejadoNoDia([cpm(50, 1)], 0)).toBe(0);
+  });
+});
+
+describe("cpmResultadoAusente", () => {
+  it("atividade nunca calculada está ausente", () => {
+    expect(cpmResultadoAusente({ cpmCalculatedAt: null, earlyStart: null, earlyFinish: null })).toBe(true);
+  });
+
+  it("resultado presente com início no índice 0 NÃO é ausente", () => {
+    // Zero é um índice válido — a checagem precisa ser `== null`, não falsy.
+    expect(cpmResultadoAusente({ cpmCalculatedAt: new Date(), earlyStart: 0, earlyFinish: 3 })).toBe(false);
+  });
+
+  it("rede alterada (campos derivados limpos) está ausente", () => {
+    // É o que `markCpmStaleForVersion` faz quando dependência ou duração muda.
+    expect(cpmResultadoAusente({ cpmCalculatedAt: new Date(), earlyStart: null, earlyFinish: null })).toBe(true);
+  });
+
+  it("avanço gravado depois do cálculo NÃO marca o CPM como desatualizado", () => {
+    // O trigger de updated_at carimba qualquer update, inclusive progresso.
+    // O resultado derivado continua intacto, então não há o que recalcular.
+    const atividade = {
+      cpmCalculatedAt: new Date("2026-12-02T11:43:54Z"),
+      updatedAt: new Date("2026-12-02T18:00:00Z"),
+      earlyStart: 0,
+      earlyFinish: 5,
+    };
+    expect(cpmResultadoAusente(atividade)).toBe(false);
   });
 });

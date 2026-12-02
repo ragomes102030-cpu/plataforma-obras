@@ -117,6 +117,20 @@ export function ehDataFutura(data: Date, agora: Date = new Date()): boolean {
   return alvo > hoje;
 }
 
+/**
+ * Normaliza o dia do apontamento para meia-noite UTC.
+ *
+ * `productionDate` é uma DATA, não um instante — mas nada impedia gravar
+ * 15:00. Como o Controle e o EVM cortam os lançamentos por `productionDate`,
+ * um apontamento do próprio dia gravado às 15:00 ficava de fora de um
+ * indicador consultado às 11:00 do mesmo dia: a atividade aparecia
+ * "Concluído" no banco e com executado zero na tela.
+ */
+export function dataCivilDaProducao(data: Date): Date {
+  if (Number.isNaN(data.getTime())) return data;
+  return new Date(Date.UTC(data.getUTCFullYear(), data.getUTCMonth(), data.getUTCDate()));
+}
+
 /** Como cada lançamento está preso ao plano de hoje. */
 export function classificarLancamento(
   activityId: number,

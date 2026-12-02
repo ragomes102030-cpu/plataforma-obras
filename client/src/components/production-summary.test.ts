@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { calcularAvancoMedioDasAtividadesMedidas } from "./production-summary";
+import {
+  calcularAvancoMedioDasAtividadesMedidas,
+  calcularAvancoPonderadoDasAtividadesMedidas,
+} from "./production-summary";
 
 describe("calcularAvancoMedioDasAtividadesMedidas", () => {
   it("não informa 0% quando ainda não há atividade com produção confirmada", () => {
@@ -22,5 +25,41 @@ describe("calcularAvancoMedioDasAtividadesMedidas", () => {
       { plannedQuantity: 20, confirmedQuantity: 10 },
       { plannedQuantity: null, confirmedQuantity: 8 },
     ])).toBe(37.5);
+  });
+});
+
+describe("calcularAvancoPonderadoDasAtividadesMedidas", () => {
+  const aprovado = new Date("2026-12-01T00:00:00Z");
+
+  it("sem peso físico aprovado não existe agregado — devolve null", () => {
+    expect(calcularAvancoPonderadoDasAtividadesMedidas([
+      { plannedQuantity: 100, confirmedQuantity: 100, physicalWeight: null, physicalWeightApprovedAt: null },
+      { plannedQuantity: 1, confirmedQuantity: 0, physicalWeight: 0.5, physicalWeightApprovedAt: null },
+    ])).toBeNull();
+  });
+
+  it("pondera pelo peso aprovado em vez de dar peso igual a cada atividade", () => {
+    // Média simples daria 50%. Ponderado por peso: 0,9 × 100% + 0,1 × 0% = 90%.
+    const atividades = [
+      { plannedQuantity: 40, confirmedQuantity: 40, physicalWeight: 0.9, physicalWeightApprovedAt: aprovado },
+      { plannedQuantity: 1, confirmedQuantity: 0, physicalWeight: 0.1, physicalWeightApprovedAt: aprovado },
+    ];
+    expect(calcularAvancoMedioDasAtividadesMedidas(atividades)).toBe(50);
+    expect(calcularAvancoPonderadoDasAtividadesMedidas(atividades)).toBe(90);
+  });
+
+  it("ignora atividade cujo peso não foi aprovado", () => {
+    const atividades = [
+      { plannedQuantity: 100, confirmedQuantity: 100, physicalWeight: 0.5, physicalWeightApprovedAt: aprovado },
+      { plannedQuantity: 100, confirmedQuantity: 0, physicalWeight: 0.5, physicalWeightApprovedAt: null },
+    ];
+    expect(calcularAvancoPonderadoDasAtividadesMedidas(atividades)).toBe(100);
+  });
+
+  it("não passa de 100% quando o executado excede o planejado", () => {
+    const atividades = [
+      { plannedQuantity: 2, confirmedQuantity: 3, physicalWeight: 1, physicalWeightApprovedAt: aprovado },
+    ];
+    expect(calcularAvancoPonderadoDasAtividadesMedidas(atividades)).toBe(100);
   });
 });

@@ -211,10 +211,11 @@ import { coletarDadosDesembolso } from "./financeiro/desembolso-dados";
 import { computeDesembolso } from "./financeiro/desembolso";
 import { gradeDoCronograma, agregadoDoCronograma } from "@shared/cronograma-colunas";
 import { compararComBaseline } from "@shared/desvios-baseline";
-import { deslocamentoEmDiasUteis, duracaoEmDiasUteis, fimDoPlanoEmDias, planejadoNoDia } from "@shared/posicao-no-plano";
+import { cpmResultadoAusente, deslocamentoEmDiasUteis, duracaoEmDiasUteis, fimDoPlanoEmDias, planejadoNoDia } from "@shared/posicao-no-plano";
 import { escaparCuringaLike } from "@shared/busca";
 import {
   classificarLancamento,
+  dataCivilDaProducao,
   ehDataFutura,
   ehDaVersaoAtual,
   recalcularAvancoReal,
@@ -2675,7 +2676,7 @@ export const appRouter = router({
             teamId: input.teamId ?? null,
             unitId: input.unitId ?? null,
             activityId: input.activityId,
-            productionDate: input.productionDate,
+            productionDate: dataCivilDaProducao(input.productionDate),
             quantity: input.quantity.toFixed(3),
             measurementUnit: input.measurementUnit,
             notes: input.notes || null,
@@ -2684,6 +2685,17 @@ export const appRouter = router({
             createdBy: ctx.user.id,
           })
           .returning({ id: productionEntries.id });
+        // O formulário da aba Controle grava o apontamento já com
+        // `status: "confirmada"` (a tela avisa "já conta no % Real"). Como o
+        // recálculo do avanço morava só no `confirmEntry`, o lançamento entrava
+        // na lista e na Curva S mas deixava a atividade — e o Gantt — parados no
+        // último `confirmEntry`: 15 m² confirmados de 15 m² planejados com a
+        // coluna `progress` ainda em 60. Confirmar aqui fecha a conta no mesmo
+        // instante em que o lançamento nasce confirmado.
+        if (input.status === "confirmada") {
+          await recalcularAvancoReal(db, input.projectId);
+          await recomputeProjectProgress(db, input.projectId);
+        }
         return { id: createdId.id };
       }),
     createEntries: protectedProcedure
@@ -2744,7 +2756,7 @@ export const appRouter = router({
             teamId: item.teamId ?? null,
             unitId: item.unitId ?? null,
             activityId: item.activityId,
-            productionDate: item.productionDate,
+            productionDate: dataCivilDaProducao(item.productionDate),
             quantity: item.quantity.toFixed(3),
             measurementUnit: item.measurementUnit,
             notes: item.notes ?? null,
@@ -2752,6 +2764,13 @@ export const appRouter = router({
             exemplo: Number(atividadePorId.get(item.activityId)?.exemplo ?? 0) === 1 || isClearlyQaExampleNote(item.notes) ? 1 : 0,
           }))
         );
+        // Mesma regra do `createEntry`: lote que já nasce confirmado também
+        // precisa mover o avanço, senão a importação de RDO fica sem efeito no
+        // Gantt e no status das atividades.
+        if (input.entries.some(item => item.status === "confirmada")) {
+          await recalcularAvancoReal(db, input.projectId);
+          await recomputeProjectProgress(db, input.projectId);
+        }
         return { created: input.entries.length };
       }),
     confirmEntry: protectedProcedure
@@ -5507,7 +5526,10 @@ export const appRouter = router({
           dependencies
         ).issues.some(issue => issue.code === "disconnected_network");
         const calculated = activities.filter(item => item.cpmCalculatedAt).length;
-        const alteredAfterCpm = activities.some(item => item.cpmCalculatedAt && item.updatedAt > item.cpmCalculatedAt);
+        // Resultado derivado ausente (e não "updatedAt maior que o cálculo"):
+        // confirmar produção reescreve a atividade e o trigger carimba
+        // `updatedAt`, o que marcava a obra inteira como desatualizada.
+        const alteredAfterCpm = activities.some(cpmResultadoAusente);
         return avaliarProntidaoObra({
           inicioPlanejado: project?.plannedStart != null,
           // A validação do escopo é governada pelo cadastro declarado e pela
@@ -6639,6 +6661,12 @@ export const appRouter = router({
           eq(scheduleActivities.exemplo, 0),
         )).orderBy(scheduleActivities.sortOrder);
         const asOf = input.asOf ?? new Date();
+        // Corte pela DATA, não pelo instante. `productionDate` é uma data (o
+        // formulário manda "2026-12-02" e o RDO aponta o dia), então um
+        // lançamento de hoje gravado às 15:00 não pode desaparecer de um
+        // indicador consultado hoje às 11:00 — era o que acontecia: a atividade
+        // aparecia "Concluído" no banco e com executado zero no Controle.
+        const corteDoDia = new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), asOf.getUTCDate(), 23, 59, 59, 999));
         // Mesmo corte histórico e reconciliação entre versões aplicados pelo EVM:
         // um lançamento posterior ao asOf não pode alterar o passado, e o
         // activityId antigo precisa reencontrar a atividade atual pelo código EAP.
@@ -6658,7 +6686,7 @@ export const appRouter = router({
             eq(productionEntries.projectId, input.projectId),
             eq(productionEntries.status, "confirmada"),
             eq(productionEntries.exemplo, 0),
-            lte(productionEntries.productionDate, asOf),
+            lte(productionEntries.productionDate, corteDoDia),
           ));
         const idsAtuais = new Set(activities.map(activity => activity.id));
         const idPorCodigo = indexarAtividadesPorCodigo(activities);
@@ -6673,15 +6701,30 @@ export const appRouter = router({
             actualByActivity.set(id, (actualByActivity.get(id) ?? 0) + Number(entry.quantity));
           }
         }
-        const start = project?.plannedStart?.getTime() ?? null;
-        const elapsedDays = start == null ? null : Math.max(0, Math.floor((asOf.getTime() - start) / 86400000));
+        // O planejado é medido em DIAS ÚTEIS: `earlyStart` e `durationDays` são
+        // índices do calendário da obra, não dias corridos. Dividir dias
+        // corridos por dias úteis inflava o planejado em ~40% (a obra 27
+        // aparecia com 48,3% de planejado numa atividade em que o plano indicava
+        // 38,3%, enquanto a Curva S da mesma obra dizia 24,7%).
+        let indiceDeHoje: number | null = null;
+        if (project?.plannedStart) {
+          const calendarioObra = await carregarCalendarioDoPeriodo(
+            db,
+            input.projectId,
+            project.plannedStart.getFullYear(),
+            Math.max(project.plannedStart.getFullYear(), asOf.getFullYear()),
+          );
+          indiceDeHoje = Math.max(
+            0,
+            calendarIndexOf(calendarioObra.calendar, localIso(project.plannedStart), localIso(asOf)),
+          );
+        }
         const rows = activities.map(activity => {
           const plannedQuantity = Number(activity.plannedQuantity ?? 0);
           const actualQuantity = actualByActivity.get(activity.id) ?? 0;
-          const plannedStart = activity.earlyStart ?? activity.startOffset;
-          const plannedProgress = start != null && elapsedDays != null
-            ? plannedQuantity > 0 ? Math.max(0, Math.min(100, ((elapsedDays - plannedStart) / Math.max(1, activity.durationDays)) * 100)) : 0
-            : null;
+          // `planejadoNoDia` é a mesma função que desenha a Curva S: uma régua só
+          // para planejado em todo o sistema.
+          const plannedProgress = indiceDeHoje == null ? null : planejadoNoDia([activity], indiceDeHoje);
           const actualProgress = plannedQuantity > 0 ? Math.max(0, Math.min(100, (actualQuantity / plannedQuantity) * 100)) : 0;
           return { id: activity.id, wbsCode: activity.wbsCode, name: activity.name, phase: activity.phase, plannedQuantity, actualQuantity, plannedProgress: plannedProgress == null ? null : Math.round(plannedProgress * 10) / 10, actualProgress: Math.round(actualProgress * 10) / 10, variance: plannedProgress == null ? null : Math.round((actualProgress - plannedProgress) * 10) / 10, critical: activity.critical === 1, status: activity.status };
         });
@@ -6815,10 +6858,11 @@ export const appRouter = router({
         if (semCpm.length) {
           throw badRequest(`O CPM precisa ser calculado para todas as atividades antes da baseline; ${semCpm.length} ainda não possuem resultado.`);
         }
-        const cpmDesatualizado = activities.filter(
-          activity =>
-            new Date(activity.cpmCalculatedAt!).getTime() < new Date(activity.updatedAt).getTime()
-        );
+        // `cpmResultadoAusente` em vez de comparar `updatedAt` com
+        // `cpmCalculatedAt`: o trigger de updated_at carimba qualquer update,
+        // então lançamento de produção fazia a baseline recusar a captura sem
+        // que duração, data ou dependência tivessem mudado.
+        const cpmDesatualizado = activities.filter(cpmResultadoAusente);
         if (cpmDesatualizado.length) {
           throw badRequest(`O CPM está desatualizado em ${cpmDesatualizado.length} atividade(s). Recalcule o CPM antes de congelar a baseline.`);
         }
@@ -7835,10 +7879,7 @@ export const appRouter = router({
         if (totalActivities === 0) {
           return { ...responseBase, available: false, unavailableReason: "Cadastre atividades executáveis na versão atual antes de projetar o término." };
         }
-        const cpmIncomplete = activities.find(activity =>
-          activity.earlyStart == null || activity.earlyFinish == null || activity.cpmCalculatedAt == null ||
-          activity.updatedAt.getTime() > activity.cpmCalculatedAt.getTime()
-        );
+        const cpmIncomplete = activities.find(activity => cpmResultadoAusente(activity));
         if (cpmIncomplete) {
           return {
             ...responseBase,

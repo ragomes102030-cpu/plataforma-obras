@@ -4,6 +4,7 @@ import { trpc } from "@/lib/trpc";
 import { revalidarPlanejamentoDaObra } from "@/lib/revalidar-planejamento";
 import { avaliarCpmGantt } from "@shared/gantt-cpm-validade";
 import { selectOperationalPlanning } from "@shared/operational-planning";
+import { cpmResultadoAusente } from "@shared/posicao-no-plano";
 import { PainelMonteCarlo } from "./PainelMonteCarlo";
 
 type Props = { projetoId: number };
@@ -41,11 +42,7 @@ export function AbaCpm({ projetoId }: Props) {
     const validas = activities.filter(activity => Number(activity.durationDays) >= 1);
     const calculadas = validas.filter(activity => activity.cpmCalculatedAt);
     const criticas = validas.filter(activity => Number(activity.critical) === 1);
-    const desatualizado = validas.some(
-      activity =>
-        !activity.cpmCalculatedAt ||
-        new Date(activity.cpmCalculatedAt).getTime() < new Date(activity.updatedAt).getTime()
-    );
+    const desatualizado = validas.some(activity => cpmResultadoAusente(activity));
     const projectDuration = validas.length
       ? Math.max(...validas.map(activity => Number(activity.earlyFinish ?? 0)))
       : 0;

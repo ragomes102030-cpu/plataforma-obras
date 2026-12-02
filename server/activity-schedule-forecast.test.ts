@@ -124,8 +124,14 @@ describe("previsão read-only do cronograma por relatos", () => {
 
   it("explica quando o CPM salvo está desatualizado", async () => {
     const { db, project, foundation, caller } = await preparar();
-    await db.update(scheduleActivities).set({ updatedAt: new Date("2026-11-26T12:00:00.000Z") })
-      .where(eq(scheduleActivities.id, foundation!.id));
+    // O sinal de "desatualizado" é o resultado derivado ausente — é o que
+    // `markCpmStaleForVersion` produz quando a rede muda. Um `updatedAt` mais
+    // novo NÃO invalida o CPM: o trigger carimba qualquer update, inclusive a
+    // gravação de avanço feita pela produção.
+    await db.update(scheduleActivities).set({
+      earlyStart: null,
+      earlyFinish: null,
+    }).where(eq(scheduleActivities.id, foundation!.id));
 
     const result = await caller.planning.activityScheduleForecast({ projectId: project.id, asOf: "2026-11-26" });
     expect(result).toMatchObject({ available: false, forecastFinishDate: null });

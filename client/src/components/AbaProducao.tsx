@@ -6,7 +6,7 @@ import { ListaLancamentosProducao } from "./ListaLancamentosProducao";
 import { EstadoCarregando } from "./EstadoCarregando";
 import { selectConfirmedProductionEntries } from "@shared/production-entries";
 import { temLancamentoRevinculavel } from "@shared/producao-vinculo";
-import { calcularAvancoMedioDasAtividadesMedidas } from "./production-summary";
+import { calcularAvancoPonderadoDasAtividadesMedidas } from "./production-summary";
 
 /**
  * A aba PRODUÇÃO: a fonte do `% Real`.
@@ -151,13 +151,29 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
   // Não existe "total geral" de produção: somar m³ com m² e kg não significa
   // nada. O avanço é sempre por atividade, contra a própria quantidade.
 
-  const avancoMedio = calcularAvancoMedioDasAtividadesMedidas(linhas.map(l => ({
-    plannedQuantity: gradeCrono.data?.activities?.find(a => a.id === l.atividadeId)?.plannedQuantity,
-    confirmedQuantity: porAtividade[l.codigo],
-  })));
-  const resumoAvanco = avancoMedio === null
-    ? lancamentos.length === 0 ? "Sem produção confirmada" : "Sem quantidade base nas atividades medidas"
-    : `${avancoMedio.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  const atividadeDoPlano = (id: number) => gradeCrono.data?.activities?.find(a => a.id === id);
+  // Média simples NÃO é avanço físico: soma percentuais de unidades diferentes
+  // e dá o mesmo peso a 40 m² de demolição e a 1 vb de administração. O número
+  // consolidado só existe quando há peso físico aprovado; sem ele a tela diz o
+  // que falta em vez de exibir um percentual enganoso.
+  const avancoPonderado = calcularAvancoPonderadoDasAtividadesMedidas(linhas.map(l => {
+    const atividade = atividadeDoPlano(l.atividadeId);
+    return {
+      plannedQuantity: atividade?.plannedQuantity,
+      confirmedQuantity: porAtividade[l.codigo],
+      physicalWeight: atividade?.physicalWeight,
+      physicalWeightApprovedAt: atividade?.physicalWeightApprovedAt,
+    };
+  }));
+  const atividadesMedidas = lancamentos.length;
+  const resumoAvanco = avancoPonderado === null
+    ? atividadesMedidas === 0 ? "Sem produção confirmada" : "Sem peso físico aprovado"
+    : `${avancoPonderado.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  const reguaAvanco = avancoPonderado === null
+    ? atividadesMedidas === 0
+      ? "lançamentos confirmados alimentam o % Real por atividade"
+      : "o avanço consolidado exige pesos físicos aprovados na aba Atividades"
+    : "ponderado pelos pesos físicos aprovados";
 
   // Aviso suave (não bloqueio): se o lançamento proposto levar a soma executada
   // acima da quantidade planejada da atividade, avisa o usuário antes de confirmar.
@@ -205,8 +221,8 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
           <span className="xl-painel-kicker">CONTROLE DE PRODUÇÃO</span>
           <h2>{linhas.length} atividades · {datas.length} {datas.length === 1 ? "dia lançado" : "dias lançados"}</h2>
           <p>
-            Avanço médio <strong>{resumoAvanco}</strong>{" "}
-            <span className="xl-regua">média simples entre atividades medidas com quantidade planejada</span>
+            Avanço físico <strong>{resumoAvanco}</strong>{" "}
+            <span className="xl-regua">{reguaAvanco}</span>
           </p>
         </div>
       </div>
@@ -226,7 +242,7 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
           <strong className="xl-cartao-valor">{datas.length}</strong>
         </div>
         <div className="xl-cartao">
-          <span className="xl-cartao-titulo">Avanço médio</span>
+          <span className="xl-cartao-titulo">Avanço físico</span>
           <strong className="xl-cartao-valor">
             {resumoAvanco}
           </strong>

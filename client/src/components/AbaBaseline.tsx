@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { revalidarPlanejamentoDaObra } from "@/lib/revalidar-planejamento";
 import { selectOperationalPlanning } from "@shared/operational-planning";
+import { cpmResultadoAusente } from "@shared/posicao-no-plano";
 import { PainelDesviosBaseline } from "./PainelDesviosBaseline";
 import { ReadinessGate } from "./ReadinessGate";
 
@@ -83,10 +84,10 @@ export function AbaBaseline({ projetoId }: Props) {
   const resumo = useMemo(() => {
     const validas = activities.filter(activity => Number(activity.durationDays) >= 1);
     const semCpm = validas.filter(activity => !activity.cpmCalculatedAt);
+    // "Desatualizada" = resultado derivado ausente, não carimbo de tempo: o
+    // trigger de `updated_at` carimba qualquer gravação, inclusive o avanço.
     const desatualizadas = validas.filter(
-      activity =>
-        activity.cpmCalculatedAt &&
-        new Date(activity.cpmCalculatedAt).getTime() < new Date(activity.updatedAt).getTime()
+      activity => activity.cpmCalculatedAt && cpmResultadoAusente(activity)
     );
     const cpmOk = activities.length > 0 && validas.length === activities.length && semCpm.length === 0 && desatualizadas.length === 0;
     const bloqueios = [
