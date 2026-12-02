@@ -431,6 +431,11 @@ describe("versão aprovada x versão de trabalho", () => {
       startOffset: 0,
       durationDays: 5,
       cpmCalculatedAt: new Date(Date.now() + 60_000),
+      // Um CPM que rodou grava os campos derivados. Só `cpmCalculatedAt` não é
+      // resultado: sem início/término não há prazo para congelar, e é isso que
+      // o gate de CPM verifica agora.
+      earlyStart: 0,
+      earlyFinish: 5,
     });
 
     const dono = appRouter.createCaller(contexto({ id: donoId, openId: "aprov-dono", name: "Engenheiro responsável" }));
@@ -500,6 +505,8 @@ describe("versão aprovada x versão de trabalho", () => {
       startOffset: 0,
       durationDays: 5,
       cpmCalculatedAt: new Date(Date.now() + 60_000),
+      earlyStart: 0,
+      earlyFinish: 5,
     });
 
     const dono = appRouter.createCaller(contexto({ id: donoId, openId: "aprov-dono", name: "Engenheiro responsável" }));

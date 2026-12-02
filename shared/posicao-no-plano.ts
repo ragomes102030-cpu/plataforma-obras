@@ -27,6 +27,33 @@ export type AtividadePosicionada = {
   cpmCalculatedAt?: Date | string | null;
 };
 
+/**
+ * O resultado do CPM está ausente para esta atividade?
+ *
+ * POR QUE NÃO COMPARAR CARIMBOS DE TEMPO
+ *
+ * A regra antiga era `cpmCalculatedAt < updatedAt`. Só que existe um trigger em
+ * `schedule_activities` que carimba `updatedAt` em QUALQUER update — inclusive a
+ * gravação do avanço feita pela produção. Resultado: confirmar um RDO deixava a
+ * obra inteira "com CPM desatualizado", o painel abria com "ETAPA BLOQUEADA",
+ * o Gantt escondia o caminho crítico e a baseline recusava nova captura, sem que
+ * duração, data ou dependência tivesse mudado.
+ *
+ * O sinal correto já existe e é explícito: quando a rede muda de verdade,
+ * `markCpmStaleForVersion` limpa os campos derivados (`earlyStart`,
+ * `earlyFinish`, folgas). Então "resultado ausente" = sem `cpmCalculatedAt` ou
+ * sem `earlyStart`/`earlyFinish`. Avanço e status não entram nesta conta.
+ */
+export function cpmResultadoAusente(atividade: {
+  cpmCalculatedAt?: Date | string | null;
+  earlyStart?: number | null;
+  earlyFinish?: number | null;
+}): boolean {
+  if (atividade.cpmCalculatedAt == null) return true;
+  return atividade.earlyStart == null || atividade.earlyFinish == null;
+}
+
+
 function inteiroNaoNegativo(valor: unknown): number | null {
   const numero = Number(valor);
   if (!Number.isFinite(numero) || numero < 0) return null;

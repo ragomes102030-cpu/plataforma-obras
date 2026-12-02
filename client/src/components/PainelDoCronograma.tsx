@@ -7,6 +7,7 @@ import { classificarEstadoAtividadesDashboard, excluirAtividadesDeDemonstracao }
 import { avaliarPrazoDashboard } from "@/lib/prazo-dashboard";
 import { avaliarIntegridadeDashboard } from "@/lib/dashboard-integridade";
 import { isPhysicalWeightQaEvidence } from "@shared/physical-weight-qa";
+import { cpmResultadoAusente } from "@shared/posicao-no-plano";
 import { calcularProducaoQa } from "@shared/qa-production-simulation";
 import { EstadoCarregando } from "@/components/EstadoCarregando";
 import { ControlTowerDashboard } from "./ControlTowerDashboard";
@@ -461,13 +462,14 @@ export function PainelDoCronograma({
     };
   })();
 
-  // CPM desatualizado: cpmCalculatedAt anterior a updatedAt ou nulo em atividades com cpmCalculatedAt.
+  // CPM desatualizado: resultado derivado ausente (earlyStart/earlyFinish
+  // limpos pela edição da rede). Comparar `cpmCalculatedAt` com `updatedAt`
+  // acusava a obra inteira depois de cada lançamento de produção, porque o
+  // trigger de updated_at carimba qualquer gravação.
   const alertaCpmDesatualizado: AlertaDoPainel | null = (() => {
     const comCpm = atividades.filter((a) => a.cpmCalculatedAt);
     if (comCpm.length === 0) return null;
-    const desatualizadas = comCpm.filter(
-      (a) => !a.updatedAt || new Date(a.cpmCalculatedAt!) < new Date(a.updatedAt)
-    );
+    const desatualizadas = comCpm.filter(cpmResultadoAusente);
     if (desatualizadas.length === 0) return null;
     return {
       id: "cpm-desatualizado",
