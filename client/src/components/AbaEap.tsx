@@ -959,7 +959,7 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
           <div>
             <span className="eap-section-kicker">PLANEJAMENTO · EAP</span>
             <h2>Proposta inicial da estrutura analítica</h2>
-            <p>Estrutura-base gerada por regras de tipologia e pelas palavras do escopo. Não é uma análise completa do projeto e permanece em revisão até decisão do engenheiro.</p>
+            <p>O Arquimedes lê a natureza da obra e a descrição do escopo e propõe uma EAP para você revisar. Nada é gravado até você aplicar. O template padrão, que não depende de análise, fica nas opções abaixo.</p>
           </div>
         </div>
         <div className="eap-inicial-actions">
@@ -970,7 +970,7 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
             onClick={() => analisar.mutate({ projectId: projetoId })}
           >
             <Bot size={14} />
-            {analisar.isPending ? "Montando estrutura-base…" : "Gerar estrutura-base (modelo)"}
+            {analisar.isPending ? "Montando proposta…" : "Montar proposta de EAP"}
           </button>
           <button
             type="button"
@@ -1034,7 +1034,7 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
             <div>
               <span className="eap-section-kicker">REVISÃO TÉCNICA · ESTRUTURA-BASE</span>
               <h3>Estrutura analítica proposta</h3>
-              <p>Leitura da estrutura sugerida por regras antes de qualquer gravação na EAP da obra.</p>
+              <p>Esta é a proposta do Arquimedes — a mesma que o botão "Aplicar como rascunho" grava. Revise a árvore antes de aplicar.</p>
             </div>
             <span className="eap-proposta-status"><span /> RASCUNHO · NÃO APLICADA</span>
           </header>
@@ -1133,7 +1133,7 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
               >
                 <Bot size={13} /> Nova análise
               </button>
-              {proposal.validation?.valid !== false && proposal.nodes.every(item => item.operation === "create" || item.operation === "update") && (
+              {proposal.validation?.valid !== false && proposal.nodes.every(item => item.operation === "create" || item.operation === "update") ? (
                 <button
                   type="button"
                   className="eap-btn"
@@ -1149,6 +1149,15 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
                 >
                   {aplicarProposta.isPending ? "Aplicando rascunho…" : "Aplicar como rascunho"}
                 </button>
+              ) : (
+                // Sem esta linha o botão simplesmente desaparecia e a tela
+                // ficava sem saída: o engenheiro via a proposta, não conseguia
+                // aplicá-la e não sabia por quê.
+                <span className="eap-proposta-bloqueio" role="status">
+                  {proposal.validation?.valid === false
+                    ? `Proposta não aplicável: ${proposalValidationIssues.filter(item => item.severity === "error").length} erro(s) estrutural(is) — veja "Ajustes necessários".`
+                    : "Proposta com movimentações ou remoções: ajuste a rede manualmente antes de aplicar."}
+                </span>
               )}
             </div>
           </footer>
@@ -1168,9 +1177,12 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
 
       <div className="eap-inicial-secondary">
         <div>
-          <span className="eap-section-kicker">ALTERNATIVA</span>
+          <span className="eap-section-kicker">ALTERNATIVA · TEMPLATE PADRÃO</span>
           <strong>Estrutura-base genérica</strong>
-          <p>Disponível somente como fallback. Quando houver escopo detalhado, a proposta do Arquimedes é a fonte preferencial.</p>
+          <p>
+            Não usa a proposta acima: aplica direto o template da natureza da obra, com todos os
+            pacotes do modelo. Serve para começar do zero quando não houver escopo descrito.
+          </p>
         </div>
         <div className="eap-acoes">
           <select className="eap-select" value={tipo} onChange={e => setTipo(e.target.value as typeof tipo)} aria-label="Tipo de estrutura-base">
@@ -1185,10 +1197,13 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
             type="button"
             className="eap-btn-secundario"
             disabled={gerar.isPending || !tipo}
-            onClick={() => gerar.mutate({ projectId: projetoId, tipoDeObra: tipo || undefined })}
-            title="Usar somente como estrutura-base genérica. O Arquimedes deve ser preferido quando houver descrição da obra."
+            onClick={() => {
+              if (!window.confirm(`Aplicar o template genérico de ${tipo}?\n\nEle substitui a estrutura atual da versão de trabalho e não aproveita a proposta do Arquimedes.`)) return;
+              gerar.mutate({ projectId: projetoId, tipoDeObra: tipo || undefined });
+            }}
+            title="Aplica o template padrão da natureza da obra. Não é a proposta do Arquimedes exibida acima."
           >
-            {gerar.isPending ? "Montando estrutura…" : "Usar estrutura-base"}
+            {gerar.isPending ? "Aplicando template…" : "Aplicar template genérico"}
           </button>
         </div>
       </div>

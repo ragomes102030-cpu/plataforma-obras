@@ -1399,7 +1399,7 @@ function NovaObraDialog({
               disabled={busy || !name.trim() || !location.trim() || descricao.trim().length < 20}
               className="nova-obra-criar"
             >
-              {busy ? "Criando obra…" : "Criar e abrir EAP"}
+              {busy ? "Criando obra…" : "Criar obra e revisar escopo"}
             </button>
           </div>
         </footer>
