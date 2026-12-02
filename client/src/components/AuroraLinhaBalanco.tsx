@@ -482,7 +482,18 @@ export function LinhaBalancoEscadinha({
         </div>
       ) : (
         <>
-          {qtdReais > 0 && !exibirQa && <p role="status" className="lob-flow-technical-note" data-testid="lob-real-status"><b>{qtdReais}</b> atividades do plano real · <b>{new Set([...locaisConfirmados.codigosConfirmados,...integrado.codigosDistribuidos]).size}</b> com ao menos um vínculo cadastrado · <b>{Math.max(0,qtdReais-new Set([...locaisConfirmados.codigosConfirmados,...integrado.codigosDistribuidos]).size)}</b> sem vínculo cadastrado</p>}
+          {qtdReais > 0 && !exibirQa && (() => {
+            const vinculadas = new Set([...locaisConfirmados.codigosConfirmados, ...integrado.codigosDistribuidos]).size;
+            // "Sem vínculo" só para quem realmente está pendente: serviço
+            // classificado como fora da LOB (global) não é pendência, é decisão.
+            const globais = atividadesGerais.reduce((soma, grupo) => soma + grupo.pontos.filter(p => p.foraLob).length, 0);
+            const pendentes = Math.max(0, qtdReais - vinculadas - globais);
+            return (
+              <p role="status" className="lob-flow-technical-note" data-testid="lob-real-status">
+                <b>{qtdReais}</b> atividades do plano real · <b>{vinculadas}</b> com ao menos um vínculo cadastrado{globais > 0 && <> · <b>{globais}</b> fora da LOB (serviço global)</>}{pendentes > 0 && <> · <b>{pendentes}</b> sem vínculo cadastrado</>}
+              </p>
+            );
+          })()}
           {(obraComecaAntesDaLob || qtdQa > 0 || atividadesGerais.length > 0) && (
             <div className="lob-stairs-context" role="status" data-testid="lob-calendar-context">
               <div>
