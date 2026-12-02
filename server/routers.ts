@@ -6841,10 +6841,17 @@ export const appRouter = router({
               .where(eq(budgetItems.budgetVersionId, approvedBudget.id))
           : null;
         const totals = consolidateControlProgress(
-          rows.map(row => ({
-            ...row,
-            budgetItemId: activities.find(activity => activity.id === row.id)?.budgetItemId ?? null,
-          })),
+          rows.map(row => {
+            const atividade = activities.find(activity => activity.id === row.id);
+            return {
+              ...row,
+              budgetItemId: atividade?.budgetItemId ?? null,
+              // Peso físico só entra no consolidado com aprovação explícita —
+              // é a base alternativa para obra planejada sem orçamento.
+              physicalWeight: atividade?.physicalWeight == null ? null : Number(atividade.physicalWeight),
+              physicalWeightApproved: atividade?.physicalWeightApprovedAt != null,
+            };
+          }),
           approvedItems,
         );
         return { asOf, activities: rows, totals };
