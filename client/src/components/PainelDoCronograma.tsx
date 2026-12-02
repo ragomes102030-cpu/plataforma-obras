@@ -143,6 +143,11 @@ export function PainelDoCronograma({
     physicalWeightEvidence: a.physicalWeightEvidence ?? null,
     physicalWeightApprovedAt: a.physicalWeightApprovedAt ?? null,
     cpmCalculatedAt: a.cpmCalculatedAt ?? null,
+    // O resultado do CPM só existe quando os campos derivados existem; sem
+    // `earlyStart`/`earlyFinish` aqui o painel não tem como distinguir
+    // "calculado" de "desatualizado".
+    earlyStart: a.earlyStart ?? null,
+    earlyFinish: a.earlyFinish ?? null,
     updatedAt: a.updatedAt ?? null,
   })).filter(a => !codigosExemplo.has(a.wbsCode ?? ""));
   const linhasDaObra = useMemo(
