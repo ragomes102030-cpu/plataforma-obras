@@ -46,8 +46,13 @@ export type AtividadePosicionada = {
  */
 export function cpmResultadoAusente(atividade: {
   cpmCalculatedAt?: Date | string | null;
-  earlyStart?: number | null;
-  earlyFinish?: number | null;
+  // Campos OBRIGATÓRIOS (ainda que nulos) de propósito: quem seleciona só
+  // `earlyStart` e esquece `earlyFinish` recebia `undefined`, que também é
+  // `== null`, e a obra inteira virava "CPM desatualizado" — foi o que
+  // aconteceu em produção no primeiro deploy desta correção. Com o campo
+  // exigido, o `tsc` aponta a consulta incompleta antes de chegar na tela.
+  earlyStart: number | null;
+  earlyFinish: number | null;
 }): boolean {
   if (atividade.cpmCalculatedAt == null) return true;
   return atividade.earlyStart == null || atividade.earlyFinish == null;
