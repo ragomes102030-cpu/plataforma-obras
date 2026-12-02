@@ -1,6 +1,12 @@
+import { cpmResultadoAusente } from "@shared/posicao-no-plano";
+
 export type AtividadeComCpm = {
   cpmCalculatedAt: Date | string | null;
   updatedAt: Date | string | null;
+  // Obrigatórios (podem ser nulos): o CPM está vigente quando o resultado
+  // derivado existe. Quem monta o registro sem esses campos recebe erro de tipo.
+  earlyStart: number | null;
+  earlyFinish: number | null;
 };
 
 /** Impede que uma data da grade seja apresentada como prazo calculado e aprovado. */
@@ -11,12 +17,12 @@ export function avaliarPrazoDashboard(input: {
 }) {
   if (!input.fim) return { confiavel: false, motivo: "Sem data no cronograma" };
 
-  const cpmPendente = input.atividades.length === 0 || input.atividades.some(atividade => {
-    if (!atividade.cpmCalculatedAt || !atividade.updatedAt) return true;
-    const calculado = new Date(atividade.cpmCalculatedAt).getTime();
-    const alterado = new Date(atividade.updatedAt).getTime();
-    return !Number.isFinite(calculado) || !Number.isFinite(alterado) || calculado < alterado;
-  });
+  // "Pendente ou desatualizado" = sem resultado derivado. Não é carimbo de
+  // tempo: o trigger de `updated_at` grava em qualquer UPDATE, e a produção
+  // registra avanço na atividade — o painel abria em "PLANO NÃO CALCULADO"
+  // depois de cada dia de campo, com o CPM íntegro.
+  const cpmPendente = input.atividades.length === 0 ||
+    input.atividades.some(atividade => cpmResultadoAusente(atividade));
 
   const motivos = [
     ...(!input.eapApproved ? ["EAP em elaboração"] : []),
