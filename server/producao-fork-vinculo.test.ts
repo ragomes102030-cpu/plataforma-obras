@@ -1,0 +1,114 @@
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { productionEntries, projects, projectPlanVersions, scheduleActivities, users, wbsNodes } from "../drizzle/schema";
+import type { TrpcContext } from "./_core/context";
+import { pgliteComSchema } from "./test-helpers/pglite";
+import { lancamentosDaVersaoAtual } from "../shared/producao-vinculo";
+
+/**
+ * MEDIÇÃO DIGITADA ATRAVESSA A REIMPORTAÇÃO DA EAP.
+ *
+ * A obra 27 tinha 28 lançamentos confirmados e 45,2% de avanço na grade. Quando
+ * o plano foi reaberto (v3), as atividades ganharam ids novos e o painel passou
+ * a dizer "Registre e confirme uma medição": a integridade somava por
+ * `activityId`, que apontava para a versão anterior. O código da EAP continua o
+ * mesmo — é por ele que a grade e a curva S já encontram a atividade.
+ */
+
+const estado = vi.hoisted(() => ({ db: null as unknown }));
+
+vi.mock("./db", async importOriginal => {
+  const real = await importOriginal<typeof import("./db")>();
+  return { ...real, getDb: async () => estado.db };
+});
+
+const { appRouter } = await import("./routers");
+let pg: PGlite;
+
+describe("produção depois do fork do plano", () => {
+  let caller: ReturnType<typeof appRouter.createCaller>;
+  let projectId: number;
+  let atividadeV1: number;
+
+  beforeEach(async () => {
+    pg = await pgliteComSchema();
+    const db = drizzlePglite(pg);
+    estado.db = db;
+
+    const [dono] = await db.insert(users).values({ openId: "producao-fork", name: "Engenheiro" }).returning({ id: users.id });
+    const [obra] = await db.insert(projects).values({
+      ownerUserId: dono.id, code: "PR-1", name: "Obra da produção", location: "Fortaleza",
+      descricao: "Escopo", tipoDeObra: "reforma", plannedStart: new Date("2027-01-11T00:00:00Z"),
+    }).returning({ id: projects.id });
+    projectId = obra.id;
+
+    const [versao] = await db.insert(projectPlanVersions)
+      .values({ projectId, versionNumber: 1, status: "approved", approvedAt: new Date() })
+      .returning({ id: projectPlanVersions.id });
+    const [no] = await db.insert(wbsNodes)
+      .values({ projectId, versionId: versao!.id, code: "1.1", name: "Parede", level: 2, nodeType: "pacote" })
+      .returning({ id: wbsNodes.id });
+    const [atividade] = await db.insert(scheduleActivities).values({
+      projectId, versionId: versao!.id, wbsNodeId: no!.id, wbsCode: "1.1.1", name: "Alvenaria de bloco",
+      phase: "Execução", startOffset: 0, durationDays: 3, plannedQuantity: "10.000", unit: "m2",
+      earlyStart: 0, earlyFinish: 3, cpmCalculatedAt: new Date(),
+      physicalWeight: "100.000000", physicalWeightApprovedAt: new Date(),
+      physicalWeightEvidence: "Memória FIS-1: 10 m² de 10 m² totais = 100%.",
+    }).returning({ id: scheduleActivities.id });
+    atividadeV1 = atividade!.id;
+
+    await db.insert(productionEntries).values({
+      projectId, activityId: atividadeV1, productionDate: new Date("2026-11-05T15:00:00Z"),
+      quantity: "4.000", measurementUnit: "m2", status: "confirmada",
+    });
+
+    caller = appRouter.createCaller({
+      user: { id: dono.id, openId: "producao-fork", name: "Engenheiro" },
+      req: { headers: {} }, res: {},
+    } as TrpcContext);
+  });
+
+  afterEach(async () => {
+    await pg.close();
+    estado.db = null;
+  });
+
+  it("o lançamento continua apontando para a atividade atual depois de reabrir o plano", async () => {
+    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    expect(nova.versionNumber).toBe(2);
+
+    const db = drizzlePglite(pg);
+    const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
+    const daNovaVersao = atividades.find(item => item.versionId === nova.id)!;
+    expect(daNovaVersao.id).not.toBe(atividadeV1);
+    expect(daNovaVersao.wbsCode).toBe("1.1.1");
+
+    const lancamentos = await caller.production.entries({ projectId });
+    expect(lancamentos).toHaveLength(1);
+    const [lancamento] = lancamentos;
+    // O id gravado é da versão anterior — o fato não é escondido.
+    expect(lancamento!.activityId).toBe(atividadeV1);
+    expect(lancamento!.vinculo).toBe("versao_anterior");
+    // E o painel recebe o id da atividade vigente, encontrado pelo código.
+    expect(lancamento!.activityAtualId).toBe(daNovaVersao.id);
+    expect(lancamento!.unidadePlanejada).toBe("m2");
+
+    const paraOPainel = lancamentosDaVersaoAtual(lancamentos);
+    expect(paraOPainel[0]).toMatchObject({ activityId: daNovaVersao.id, vinculo: "atual" });
+  });
+
+  it("não inventa vínculo quando o código da EAP saiu do plano", async () => {
+    await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const db = drizzlePglite(pg);
+    const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
+    const atual = atividades.find(item => item.wbsCode === "1.1.1" && item.id !== atividadeV1)!;
+    // O serviço mudou de código na nova versão: nada de adivinhar destino.
+    await db.update(scheduleActivities).set({ wbsCode: "2.1.1" }).where(eq(scheduleActivities.id, atual.id));
+
+    const [lancamento] = await caller.production.entries({ projectId });
+    expect(lancamento!.activityAtualId).toBeNull();
+    expect(lancamento!.vinculo).not.toBe("atual");
+  });
+});

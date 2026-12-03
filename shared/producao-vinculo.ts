@@ -63,3 +63,22 @@ export function temLancamentoRevinculavel(
 ): boolean {
   return vinculos.some(vinculo => vinculo !== "atual");
 }
+
+/**
+ * Aponta cada lançamento para a atividade da versão CORRENTE do plano.
+ *
+ * O servidor já resolve o id pelo código (`activityAtualId`); quem soma avanço
+ * físico precisa usar esse id, senão um lançamento digitado na versão anterior
+ * da EAP — reaproveitado pela grade pelo código — fica invisível e o painel
+ * conclui "sem produção" com 45,2% medidos.
+ *
+ * O que não tem correspondência (`activityAtualId` nulo) continua como está: o
+ * motor ignora, mas o lançamento não desaparece da tela.
+ */
+export function lancamentosDaVersaoAtual<
+  T extends { activityId: number; activityAtualId?: number | null; vinculo?: string }
+>(lancamentos: readonly T[]): T[] {
+  return lancamentos.map(lancamento => lancamento.activityAtualId == null
+    ? lancamento
+    : { ...lancamento, activityId: lancamento.activityAtualId, vinculo: "atual" });
+}

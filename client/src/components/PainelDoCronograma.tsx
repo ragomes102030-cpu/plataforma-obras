@@ -8,6 +8,7 @@ import { avaliarPrazoDashboard } from "@/lib/prazo-dashboard";
 import { avaliarIntegridadeDashboard } from "@/lib/dashboard-integridade";
 import { isPhysicalWeightQaEvidence } from "@shared/physical-weight-qa";
 import { cpmResultadoAusente } from "@shared/posicao-no-plano";
+import { lancamentosDaVersaoAtual } from "@shared/producao-vinculo";
 import { calcularProducaoQa } from "@shared/qa-production-simulation";
 import { EstadoCarregando } from "@/components/EstadoCarregando";
 import { ControlTowerDashboard } from "./ControlTowerDashboard";
@@ -228,11 +229,15 @@ export function PainelDoCronograma({
     const total = Number(orcamento.data?.total ?? 0);
     const distribuido = Math.max(0, total - custo.valorSemDestino);
 
-    const lancamentos = (producao.data ?? []).filter(l =>
+    // O lançamento é da atividade de HOJE: quando a EAP foi reimportada o id
+    // gravado é de uma versão antiga e o servidor devolve `activityAtualId`
+    // resolvido pelo código da EAP. Sem isso o painel dizia "sem produção"
+    // com 45,2% medidos na grade.
+    const lancamentos = lancamentosDaVersaoAtual((producao.data ?? []).filter(l =>
       Number(l.exemplo ?? 0) !== 1 &&
       !codigosExemplo.has(l.codigoEap ?? "") &&
       isoDoValor(l.productionDate) <= hoje
-    );
+    ));
     const confirmados = lancamentos.filter((l) => l.status === "confirmada");
     const integridade = avaliarIntegridadeDashboard({
       hoje, atividades, itens: orcamento.data?.items ?? [],
@@ -242,7 +247,9 @@ export function PainelDoCronograma({
       erroFisico: producao.isError,
       erroFinanceiro: orcamento.isError,
     });
-    const foraDoPlano = confirmados.filter((l) => l.vinculo && l.vinculo !== "atual").length;
+    // "Fora do plano" é o que não fecha com o cronograma ATUAL nem pelo id nem
+    // pelo código da EAP. Lançamento reaproveitado por código está no plano.
+    const foraDoPlano = confirmados.filter((l) => l.vinculo === "perdido").length;
 
     // A data planejada pode ter vencido sem que exista uma posição de campo.
     // Só relatos temporais atuais podem alimentar o radar de atraso observado.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   indexarAtividadesPorCodigo,
+  lancamentosDaVersaoAtual,
   resolverAtividadeDaProducao,
 } from "./producao-vinculo";
 
@@ -58,5 +59,20 @@ describe("vínculo de produção entre versões de EAP", () => {
     expect(modulo.temLancamentoRevinculavel?.(["perdido"])).toBe(true);
     expect(modulo.temLancamentoRevinculavel?.(["atual"])).toBe(false);
     expect(modulo.temLancamentoRevinculavel?.([])).toBe(false);
+  });
+
+  it("aponta o lançamento da versão anterior para a atividade atual do mesmo código", () => {
+    const lancamentos = [
+      { activityId: 5, activityAtualId: 101, vinculo: "versao_anterior", quantity: 7 },
+      { activityId: 102, activityAtualId: 102, vinculo: "atual", quantity: 3 },
+      { activityId: 9, activityAtualId: null, vinculo: "perdido", quantity: 1 },
+    ];
+    const normalizados = lancamentosDaVersaoAtual(lancamentos);
+    expect(normalizados[0]).toMatchObject({ activityId: 101, vinculo: "atual", quantity: 7 });
+    expect(normalizados[1]).toMatchObject({ activityId: 102, vinculo: "atual" });
+    // Sem correspondência não há adivinhação: o lançamento segue marcado como
+    // perdido e o painel avisa que ele não entra no avanço.
+    expect(normalizados[2]).toMatchObject({ activityId: 9, vinculo: "perdido" });
+    expect(lancamentos[0].activityId).toBe(5);
   });
 });
