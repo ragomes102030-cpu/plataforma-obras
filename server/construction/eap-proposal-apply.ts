@@ -29,6 +29,11 @@ export const eapProposalInput = z.object({
     plannedQuantity: z.number().min(0).max(99_999_999_999.999)
       .refine(value => Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-7)
       .nullable().optional(),
+    /**
+     * Prazo lido no documento de origem. Quando existe, a proposta de atividades
+     * usa este número em vez de estimar por produtividade.
+     */
+    plannedDurationDays: z.number().int().positive().max(3650).nullable().optional(),
     description: z.string().trim().max(5000).nullable().optional(),
     inclusions: z.string().trim().max(5000).nullable().optional(),
     exclusions: z.string().trim().max(5000).nullable().optional(),
@@ -157,6 +162,7 @@ export async function applyEapProposalToDraft(args: {
           nodeType: item.nodeType,
           unit: item.unit ?? null,
           plannedQuantity: item.plannedQuantity == null ? null : item.plannedQuantity.toFixed(3),
+          plannedDurationDays: item.plannedDurationDays ?? null,
           decompositionBasis: item.decompositionBasis ?? null,
           description: item.description ?? null,
           inclusions: item.inclusions ?? null,

@@ -180,6 +180,15 @@ describe("extração do documento alimenta a revisão da EAP", () => {
     expect(folhas[0]!.plannedQuantity).toBe(40);
     // O prazo lido da planilha aparece na justificativa da folha.
     expect(folhas[0]!.rationale).toContain("Prazo lido: 2 dia(s)");
+    // E viaja no pacote, para a proposta de atividades não estimar de novo.
+    expect(folhas[0]!.plannedDurationDays).toBe(2);
+    expect(folhas[1]!.plannedDurationDays).toBe(3);
+
+    await caller.eap.aplicarPropostaEap({ projectId, confirm: true, proposal: proposta as never });
+    const gravadas = await drizzlePglite(pg).select().from(wbsNodes).where(eq(wbsNodes.projectId, projectId));
+    const alvenaria = gravadas.find(node => node.name === "Alvenaria de bloco cerâmico")!;
+    expect(alvenaria.plannedDurationDays).toBe(2);
+    expect(Number(alvenaria.plannedQuantity)).toBe(40);
   });
 
   async function dbMemoria() {

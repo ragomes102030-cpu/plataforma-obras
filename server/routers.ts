@@ -8487,16 +8487,22 @@ export const appRouter = router({
         const pending = nodes.filter(node=>!existingCodes.has(node.code)).map(node=>{
           const quantidade = node.plannedQuantity == null ? null : Number(node.plannedQuantity);
           // Planta e planilha entregam QUANTIDADE; o cronograma precisa de
-          // DURAÇÃO. Sem um índice de produtividade, cada folha virava uma
-          // pergunta em branco na tela. O índice provisório por serviço resolve
-          // isso e a justificativa declara de onde veio o número.
-          const indice = produtividadeProvisoriaDoServico(node.name, node.unit);
-          const duracao = indice ? duracaoProvisoria(quantidade, indice.porDia) : null;
-          const notaIndice = indice && duracao != null
-            ? ` Duração provisória: ${duracao} dia(s) para ${quantidade} ${indice.unidade} a ${indice.porDia} ${indice.unidade}/dia por equipe (${indice.faixa} — ${indice.referencia})`
-            : indice == null
-              ? " Sem índice de produtividade para este serviço: informe a duração."
-              : " Sem quantidade medida: informe a duração.";
+          // DURAÇÃO. Três origens, nesta ordem de autoridade:
+          // 1. prazo lido no documento da obra (planilha, memorial);
+          // 2. índice provisório de produtividade por serviço;
+          // 3. nada — a linha fica em branco e diz por quê.
+          const prazoDoDocumento = node.plannedDurationDays != null && Number(node.plannedDurationDays) > 0
+            ? Math.max(1, Math.round(Number(node.plannedDurationDays)))
+            : null;
+          const indice = prazoDoDocumento == null ? produtividadeProvisoriaDoServico(node.name, node.unit) : null;
+          const duracao = prazoDoDocumento ?? (indice ? duracaoProvisoria(quantidade, indice.porDia) : null);
+          const notaIndice = prazoDoDocumento != null
+            ? ` Duração lida no documento da obra: ${prazoDoDocumento} dia(s).`
+            : indice && duracao != null
+              ? ` Duração provisória: ${duracao} dia(s) para ${quantidade} ${indice.unidade} a ${indice.porDia} ${indice.unidade}/dia por equipe (${indice.faixa} — ${indice.referencia})`
+              : indice == null
+                ? " Sem índice de produtividade para este serviço: informe a duração."
+                : " Sem quantidade medida: informe a duração.";
           return {
             eapNodeId:canCreateFromApprovedEap ? approvedNodeByCode.get(node.code)?.id ?? node.id : node.id,
             wbsCode:node.code,
@@ -8508,6 +8514,7 @@ export const appRouter = router({
             // tem duração sugerida faria parecer que o cálculo foi feito.
             productivity:indice && duracao != null ? indice.porDia : null,
             productivityProvisional:Boolean(indice && duracao != null),
+            durationSource:prazoDoDocumento != null ? "documento" as const : indice && duracao != null ? "indice_provisorio" as const : null,
             plannedQuantity:quantidade,
             unit:node.unit,
             location:node.location??null,

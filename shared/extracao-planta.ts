@@ -71,12 +71,15 @@ const DICIONARIO: ReadonlyArray<{
   {
     grupo: "Serviços preliminares",
     unidade: "m²",
-    termos: ["mobilizacao", "canteiro", "tapume", "demolicao", "limpeza do terreno", "placa de obra", "ligacao provisoria"],
+    // "Demolição com retirada de entulho" é uma linha só na planilha do
+    // engenheiro: o termo mais longo antes mandava a linha inteira para
+    // Movimento de terra.
+    termos: ["mobilizacao", "canteiro", "tapume", "demolicao", "limpeza", "placa de obra", "ligacao provisoria", "retirada de entulho", "remocao de entulho"],
   },
   {
     grupo: "Movimento de terra",
     unidade: "m³",
-    termos: ["escavacao", "aterro", "reaterro", "compactacao do solo", "retirada de entulho"],
+    termos: ["escavacao", "aterro", "reaterro", "compactacao do solo"],
   },
   {
     grupo: "Fundação",
@@ -218,6 +221,8 @@ export type NoDaProposta = {
   nodeType: "grupo" | "pacote";
   unit?: UnidadeDeEap | null;
   plannedQuantity?: number | null;
+  /** Prazo lido no documento; prevalece sobre a estimativa por produtividade. */
+  plannedDurationDays?: number | null;
   decompositionBasis?: "project" | "discipline" | "deliverable" | "location" | null;
   /** Dicionário do pacote: o que o documento permite afirmar. */
   description?: string | null;
@@ -331,6 +336,7 @@ export function propostaDaExtracao(
         nodeType: "pacote",
         unit: item.unidade,
         plannedQuantity: item.quantidade,
+        plannedDurationDays: item.duracaoDias,
         decompositionBasis: "discipline",
         // Dicionário derivado do documento — o que a extração permite afirmar.
         // O que é decisão técnica (responsável, critério de aceitação específico

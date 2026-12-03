@@ -92,7 +92,7 @@ const CONTRATO: Record<string, string[]> = {
   schedule_dependencies: ["createdAt", "externalId", "id", "lag", "predecessorId", "projectId", "successorId", "type", "versionId"],
   service_compositions: ["code", "createdAt", "createdBy", "description", "id", "referencePeriod", "sourceCatalogId", "status", "unit", "updatedAt"],
   users: ["createdAt", "email", "id", "lastSignedIn", "loginMethod", "name", "openId", "role", "updatedAt"],
-  wbs_nodes: ["acceptanceCriteria", "code", "createdAt", "decompositionBasis", "description", "exclusions", "externalId", "externalUid", "id", "inclusions", "level", "location", "name", "nodeType", "parentId", "plannedQuantity", "projectId", "responsible", "scopeStatus", "sortOrder", "unit", "updatedAt", "versionId"],
+  wbs_nodes: ["acceptanceCriteria", "code", "createdAt", "decompositionBasis", "description", "exclusions", "externalId", "externalUid", "id", "inclusions", "level", "location", "name", "nodeType", "parentId", "plannedDurationDays", "plannedQuantity", "projectId", "responsible", "scopeStatus", "sortOrder", "unit", "updatedAt", "versionId"],
   weekly_commitments: ["activityId", "createdAt", "createdBy", "executedQuantity", "id", "notes", "plannedQuantity", "projectId", "reason", "responsible", "status", "updatedAt", "weekStart"],
   work_calendars: ["createdAt", "id", "name", "projectId", "updatedAt", "weekPattern"],
 };
@@ -168,8 +168,8 @@ describe("contrato do schema", () => {
     // 438 -> 464 no Last Planner (planning_constraints + weekly_commitments).
     // 464 -> 488 na medição (measurements + measurement_items).
     // 488 -> 489 no marco do cronograma (is_milestone em schedule_activities).
-    // 499 -> 511 no registro persistente de riscos; 513 com pesos físicos; 515 com origem do quantitativo; 516 com vínculo a serviço oficial direto; 517 com evidência dos pesos; 533 com atualizações temporais por atividade.
+    // 499 -> 511 no registro persistente de riscos; 513 com pesos físicos; 515 com origem do quantitativo; 516 com vínculo a serviço oficial direto; 517 com evidência dos pesos; 533 com atualizações temporais por atividade; 534 com o prazo lido no documento da obra.
     const total = Object.values(superficie()).reduce((s, c) => s + c.length, 0);
-    expect(total).toBe(533);
+    expect(total).toBe(534);
   });
 });
