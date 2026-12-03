@@ -111,6 +111,7 @@ import { applyEapProposalToDraft, eapProposalInput } from "./construction/eap-pr
 import { ehRecusa, extrairDeDocumento } from "./construction/extrator-documento";
 import { propostaDaExtracao } from "../shared/extracao-planta";
 import { duracaoProvisoria, produtividadeProvisoriaDoServico } from "../shared/produtividade-provisoria";
+import { esforcoProvisorioDoServico, memoriaDoPeso, pesosProporcionaisAoEsforco } from "../shared/peso-fisico-provisorio";
 import { buildEapResolutionPlan } from "./construction/eap-resolution-engine";
 import { resolveWbsNodeInVersion } from "./construction/versioned-wbs";
 
@@ -6764,6 +6765,107 @@ export const appRouter = router({
 
         await recomputeProjectProgress(db, input.projectId);
         return { updated: true as const, cpmInvalidated: invalidatesCpm };
+      }),
+    /**
+     * Propõe o peso físico de cada atividade a partir de QUANTIDADE × ESFORÇO.
+     *
+     * Peso é participação no trabalho: quantidade medida vezes homem-hora por
+     * unidade, normalizado em 100%. O que não tem quantidade ou não tem índice
+     * fica de fora — e o retorno diz exatamente quem ficou. A proposta NÃO
+     * aprova: quem aprova é o engenheiro, e qualquer ajuste posterior volta a
+     * exigir aprovação.
+     */
+    proporPesosFisicos: protectedProcedure
+      .input(z.object({ projectId: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const versao = await getCurrentPlanVersion(input.projectId);
+        if (!versao || !["draft", "proposed"].includes(versao.status)) {
+          throw conflict("Abra uma versão de trabalho antes de calcular os pesos físicos.");
+        }
+        const atividades = await db.select({
+          id: scheduleActivities.id,
+          wbsCode: scheduleActivities.wbsCode,
+          name: scheduleActivities.name,
+          unidade: scheduleActivities.unit,
+          quantidade: scheduleActivities.plannedQuantity,
+        }).from(scheduleActivities).where(and(
+          eq(scheduleActivities.projectId, input.projectId),
+          eq(scheduleActivities.versionId, versao.id),
+          eq(scheduleActivities.exemplo, 0),
+        )).orderBy(asc(scheduleActivities.sortOrder), asc(scheduleActivities.id));
+
+        const semQuantidade: string[] = [];
+        const semIndice: string[] = [];
+        const calculaveis: Array<{ id: number; codigo: string; nome: string; unidade: string; quantidade: number; hhPorUnidade: number; esforco: number }> = [];
+
+        for (const atividade of atividades) {
+          const quantidade = Number(atividade.quantidade ?? 0);
+          if (!(quantidade > 0)) { semQuantidade.push(atividade.wbsCode ?? String(atividade.id)); continue; }
+          const indice = esforcoProvisorioDoServico(atividade.name, atividade.unidade);
+          if (!indice) { semIndice.push(atividade.wbsCode ?? String(atividade.id)); continue; }
+          calculaveis.push({
+            id: atividade.id,
+            codigo: atividade.wbsCode ?? String(atividade.id),
+            nome: atividade.name,
+            unidade: indice.unidade,
+            quantidade,
+            hhPorUnidade: indice.hhPorUnidade,
+            esforco: quantidade * indice.hhPorUnidade,
+          });
+        }
+
+        if (!calculaveis.length) {
+          throw badRequest(
+            "Nenhuma atividade tem quantidade e índice de esforço ao mesmo tempo. "
+            + `Sem quantidade: ${semQuantidade.length}; sem índice: ${semIndice.length}.`,
+          );
+        }
+
+        const pesos = pesosProporcionaisAoEsforco(calculaveis.map(item => ({ id: item.id, esforco: item.esforco })));
+        const esforcoTotal = calculaveis.reduce((soma, item) => soma + item.esforco, 0);
+
+        await db.transaction(async tx => {
+          for (const item of calculaveis) {
+            const peso = pesos.get(item.id) ?? 0;
+            const evidencia = memoriaDoPeso({
+              quantidade: item.quantidade,
+              unidade: item.unidade,
+              hhPorUnidade: item.hhPorUnidade,
+              esforco: item.esforco,
+              esforcoTotal,
+              peso,
+            });
+            await tx.update(scheduleActivities)
+              .set({ physicalWeight: peso.toFixed(6), physicalWeightEvidence: evidencia, physicalWeightApprovedAt: null })
+              .where(and(eq(scheduleActivities.id, item.id), eq(scheduleActivities.projectId, input.projectId)));
+          }
+          await tx.insert(projectAuditEvents).values({
+            projectId: input.projectId,
+            userId: ctx.user.id,
+            action: "physical_weights_proposed",
+            payload: {
+              versionId: versao.id,
+              esforcoTotal,
+              propostos: calculaveis.length,
+              semQuantidade,
+              semIndice,
+              pesos: calculaveis.map(item => ({ activityId: item.id, wbsCode: item.codigo, peso: pesos.get(item.id) ?? 0 })),
+              createdAt: new Date().toISOString(),
+            },
+          });
+        });
+
+        return {
+          propostos: calculaveis.length,
+          totalAtividades: atividades.length,
+          esforcoTotal: Number(esforcoTotal.toFixed(2)),
+          somaPesos: Number([...pesos.values()].reduce((soma, peso) => soma + peso, 0).toFixed(6)),
+          semQuantidade,
+          semIndice,
+        };
       }),
     aprovarPesosFisicos: protectedProcedure
       .input(z.object({ projectId: z.number().int().positive() }))
