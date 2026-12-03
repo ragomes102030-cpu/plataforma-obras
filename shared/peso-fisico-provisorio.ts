@@ -30,14 +30,22 @@ export const INDICES_DE_ESFORCO: readonly IndiceDeEsforco[] = [
   { grupo: "Fundação", unidade: "m³", hhPorUnidade: 6, referencia: REFERENCIA },
   { grupo: "Estrutura", unidade: "m³", hhPorUnidade: 12, referencia: REFERENCIA },
   { grupo: "Alvenaria", unidade: "m²", hhPorUnidade: 0.55, referencia: REFERENCIA },
+  { grupo: "Alvenaria", unidade: "ml", hhPorUnidade: 0.35, referencia: REFERENCIA },
   { grupo: "Revestimentos", unidade: "m²", hhPorUnidade: 0.45, referencia: REFERENCIA },
   { grupo: "Revestimentos", unidade: "ml", hhPorUnidade: 0.3, referencia: REFERENCIA },
+  { grupo: "Revestimentos", unidade: "un", hhPorUnidade: 1.5, referencia: REFERENCIA },
   { grupo: "Pintura", unidade: "m²", hhPorUnidade: 0.15, referencia: REFERENCIA },
   { grupo: "Cobertura e impermeabilização", unidade: "m²", hhPorUnidade: 0.3, referencia: REFERENCIA },
+  { grupo: "Cobertura e impermeabilização", unidade: "ml", hhPorUnidade: 0.6, referencia: REFERENCIA },
   { grupo: "Esquadrias", unidade: "un", hhPorUnidade: 3, referencia: REFERENCIA },
+  // Vidro e fachada de alumínio são medidos em m², não em unidade.
+  { grupo: "Esquadrias", unidade: "m²", hhPorUnidade: 0.8, referencia: REFERENCIA },
   { grupo: "Louças e metais", unidade: "un", hhPorUnidade: 2, referencia: REFERENCIA },
   { grupo: "Instalações elétricas", unidade: "pt", hhPorUnidade: 2.5, referencia: REFERENCIA },
+  // Quadro de distribuição é unidade, não ponto: tem montagem própria.
+  { grupo: "Instalações elétricas", unidade: "un", hhPorUnidade: 8, referencia: REFERENCIA },
   { grupo: "Instalações hidrossanitárias", unidade: "pt", hhPorUnidade: 3.5, referencia: REFERENCIA },
+  { grupo: "Instalações hidrossanitárias", unidade: "un", hhPorUnidade: 4, referencia: REFERENCIA },
 ];
 
 /**
