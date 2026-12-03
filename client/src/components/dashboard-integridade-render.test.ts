@@ -61,7 +61,7 @@ describe("dashboard não transforma dado ausente em desempenho zero", () => {
     expect(html).toContain("A execução está abaixo");
     expect(html).toContain("−40,0 p.p.");
   });
-  it("mantém a programação e as atualizações de prazo visíveis sem orçamento ou pesos", () => {
+  it("mantém a programação e as atualizações de prazo visíveis sem orçamento e não renderiza o valor agregado", () => {
     const html=renderToStaticMarkup(createElement(ControlTowerDashboard,{
       ...props,
       prontidao:prontidao("sem_pesos","sem_orcamento"),
@@ -72,7 +72,35 @@ describe("dashboard não transforma dado ausente em desempenho zero", () => {
     expect(html).toContain("PLANO CALCULADO");
     expect(html).toContain("Não calculado");
     expect(html).toContain("1 sem atualização");
-    expect(html).toContain("Sem orçamento aprovado");
+    expect(html).not.toContain("VALOR AGREGADO (EV)");
+    expect(html).not.toContain("Sem orçamento aprovado");
+  });
+  it("não cobra aprovação de orçamento nem oferece EV quando a obra não tem orçamento aprovado", () => {
+    const orientacaoOrcamento = {
+      id: "orcamento-sem-referencia" as const,
+      severidade: "bloqueio" as const,
+      titulo: "Aprovar o orçamento de referência",
+      oQueAconteceu: "Não há uma versão de orçamento aprovada para a obra.",
+      porQueBloqueia: "Valor agregado exige preço rastreável.",
+      passos: ["Abra Orçamento e Custos."],
+      abaDestino: "financeiro",
+      rotuloAcao: "Aprovar orçamento de referência",
+      evidenciaDeResolucao: "Existe versão aprovada com itens precificados.",
+    };
+    const semOrcamento = renderToStaticMarkup(createElement(ControlTowerDashboard,{
+      ...props,
+      prontidao:{...prontidao("sem_pesos","sem_orcamento"),orientacoes:[orientacaoOrcamento]},
+    }));
+    expect(semOrcamento).not.toContain("Aprovar o orçamento de referência");
+    expect(semOrcamento).not.toContain("O que falta para liberar os indicadores");
+    expect(semOrcamento).not.toContain("VALOR AGREGADO (EV)");
+
+    const comOrcamento = renderToStaticMarkup(createElement(ControlTowerDashboard,{
+      ...props,
+      prontidao:{...prontidao("sem_pesos","cobertura_incompleta"),orientacoes:[orientacaoOrcamento]},
+    }));
+    expect(comOrcamento).toContain("Aprovar o orçamento de referência");
+    expect(comOrcamento).toContain("VALOR AGREGADO (EV)");
   });
   it("identifica pesos, EV e classificações sintéticas no cenário QA liberado", () => {
     const html=renderToStaticMarkup(createElement(ControlTowerDashboard,{
