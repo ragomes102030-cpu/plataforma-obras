@@ -161,4 +161,41 @@ describe("proposta de atividades com duração provisória", () => {
     expect(Number(atividade.plannedQuantity)).toBe(96);
     expect(criada).toBeTruthy();
   });
+
+  it("cria a proposta inteira em lote, resolvendo pelo código do pacote", async () => {
+    const db = drizzlePglite(pg);
+    const [grupo] = await db.select().from(wbsNodes).where(eq(wbsNodes.code, "1.1"));
+    await db.insert(wbsNodes).values({
+      projectId, versionId: grupo!.versionId, parentId: grupo!.id, code: "1.1.3", name: "ELETRICA-TOMADAS",
+      level: 3, nodeType: "pacote", unit: "pt", plannedQuantity: "22.000", plannedDurationDays: 4,
+      decompositionBasis: "discipline", description: "Tomadas medidas na planilha.",
+      inclusions: "Instalação de 22 pontos.", exclusions: "Quadro.",
+      responsible: "Mestre de obras", acceptanceCriteria: "Conferência de 22 pontos.",
+    });
+
+    const proposta = await caller.planning.generateFromEap({ projectId });
+    const itens = proposta.proposal.map(item => ({
+      codigo: item.wbsCode,
+      durationDays: item.duration ?? undefined,
+      plannedQuantity: item.plannedQuantity ?? undefined,
+      productivity: item.productivity ?? undefined,
+      unit: item.unit ?? undefined,
+    }));
+
+    const resultado = await caller.planning.criarAtividadesDaProposta({ projectId, itens });
+    // A verba (1.1.2) fica de fora: o lote devolve o motivo em vez de inventar dia.
+    expect(resultado.criadas.map(item => item.codigo)).toEqual(["1.1.1", "1.1.3"]);
+    expect(resultado.ignoradas).toHaveLength(1);
+    expect(resultado.ignoradas[0]!.codigo).toBe("1.1.2");
+    expect(resultado.criadas.find(item => item.codigo === "1.1.1")!.durationDays).toBe(8);
+    expect(resultado.criadas.find(item => item.codigo === "1.1.3")!.durationDays).toBe(4);
+
+    // Repetir o lote não duplica atividade.
+    const segunda = await caller.planning.criarAtividadesDaProposta({ projectId, itens });
+    expect(segunda.criadas).toHaveLength(0);
+    expect(segunda.ignoradas.filter(item => item.motivo.includes("Já existe atividade"))).toHaveLength(2);
+
+    const atividades = await caller.planning.list({ projectId });
+    expect(atividades.activities).toHaveLength(2);
+  });
 });

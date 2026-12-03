@@ -89,8 +89,22 @@ export function PainelPlanejamento({ projetoId }: Props) {
     onError: error => setMensagem(error.message),
   });
 
-  const atualizarAtividade = trpc.planning.atualizarAtividade.useMutation({
-    onSuccess: async result => {
+  const criarEmLote = trpc.planning.criarAtividadesDaProposta.useMutation({
+    onSuccess: async resultado => {
+      const criadas = resultado.criadas.length;
+      const ignoradas = resultado.ignoradas.length;
+      setMensagem(
+        `${criadas} atividade(s) criada(s)${ignoradas ? ` · ${ignoradas} ignorada(s): ${resultado.ignoradas.slice(0, 3).map(item => `${item.codigo} (${item.motivo})`).join("; ")}` : ""}.`
+      );
+      await Promise.all([
+        utils.planning.list.invalidate({ projectId: projetoId }),
+        utils.planning.grade.invalidate({ projectId: projetoId }),
+      ]);
+      gerarProposta.mutate({ projectId: projetoId });
+    },
+    onError: error => setMensagem(error.message),
+  });
+  const atualizarAtividade = trpc.planning.atualizarAtividade.useMutation({    onSuccess: async result => {
       // Solta só a célula salva. O servidor pode ter ajustado o valor (ao mudar
       // a duração para fora da faixa otimista/pessimista ele alarga o lado
       // curto), e o texto digitado mascararia o valor real vindo do banco.
@@ -289,6 +303,33 @@ export function PainelPlanejamento({ projetoId }: Props) {
           <p>Revise as folhas da EAP vigente e transforme as aprovadas em atividades do cronograma.</p>
         </div>
         <div className="pl-atividades-header-actions">
+          {proposta.length > 0 && propostaAprovada && (
+            <button
+              type="button"
+              className="pl-atividades-btn"
+              disabled={criarEmLote.isPending}
+              title="Cria todas as linhas da proposta com a duração mostrada na tabela. A criação é feita pelo código do pacote, então nada se perde se a versão mudar no meio."
+              onClick={() => {
+                const itens = proposta.map(item => {
+                  const duracao = Number(duracoes[item.eapNodeId] ?? item.duration ?? 0);
+                  return {
+                    codigo: item.wbsCode,
+                    durationDays: Number.isInteger(duracao) && duracao > 0 ? duracao : undefined,
+                    plannedQuantity: item.plannedQuantity ?? undefined,
+                    productivity: item.productivity ?? undefined,
+                    unit: item.unit ?? undefined,
+                  };
+                });
+                const semDuracao = itens.filter(item => item.durationDays == null).length;
+                if (semDuracao > 0 && !window.confirm(`${semDuracao} linha(s) estão sem duração e serão ignoradas. Criar as demais?`)) return;
+                setMensagem(null);
+                criarEmLote.mutate({ projectId: projetoId, itens });
+              }}
+            >
+              <Layers3 size={14} />
+              {criarEmLote.isPending ? "Criando atividades…" : `Criar ${proposta.length} atividades da proposta`}
+            </button>
+          )}
           <button
             type="button"
             className="pl-atividades-btn secondary"
