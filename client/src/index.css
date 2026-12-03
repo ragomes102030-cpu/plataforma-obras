@@ -5914,6 +5914,7 @@ input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
 .eap-inicial-note{display:flex;align-items:flex-start;gap:9px;padding:9px 11px;border:1px solid #d8e4e7;border-radius:6px;background:#f4f8f9;color:#57727b}
 .eap-inicial-note svg{flex:0 0 auto;margin-top:1px}
 .eap-inicial-note strong,.eap-inicial-note span{display:block}.eap-inicial-note strong{font-size:11px}.eap-inicial-note span{margin-top:2px;color:#637379;font-size:10px;line-height:1.4}
+.eap-extracao-pendencias{margin:6px 0 0;padding-left:16px;color:#7d6a4a;font-size:10px;line-height:1.45}.eap-extracao-pendencias li{margin-top:2px}
 .eap-inicial-empty,.eap-inicial-loading,.eap-inicial-error,.eap-inicial-success{display:flex;align-items:center;gap:11px;padding:16px;border:1px solid var(--border);border-radius:8px;background:var(--card)}
 .eap-inicial-empty-icon,.eap-inicial-loading-mark{width:34px;height:34px;display:grid;place-items:center;flex:0 0 34px;border-radius:7px;background:#eef4f5;color:#527985}
 .eap-inicial-empty strong,.eap-inicial-loading strong,.eap-inicial-error strong{display:block;color:#405f69;font-size:12px}.eap-inicial-empty p,.eap-inicial-loading span,.eap-inicial-error span{display:block;margin:4px 0 0;color:#67777d;font-size:10px;line-height:1.45}
