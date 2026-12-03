@@ -5661,7 +5661,10 @@ export const appRouter = router({
           rede: { totalAtividades: activities.length, totalDependencias: dependencies.length, ciclos: cycles, desconectada: disconnected },
           cpm: { calculadoEm: calculated ? activities.find(item => item.cpmCalculatedAt)?.cpmCalculatedAt?.toISOString() ?? null : null, alteradoDepois: alteredAfterCpm, atividadesCalculadas: calculated },
           baseline: { existe: Boolean(baseline), aprovada: baseline?.status === "ativa" },
-          lob: { parcelas: lobSegments.length, foraJanelaCpm: lobForaJanela, orfas: lobOrfas, parcelasEmLocaisDidaticos, atividadesSemLocalOperacional: activities.filter(item =>
+          // Linha de Balanço só existe quando há unidade física para repetir.
+          // Obra de unidade única (loja, casa, reforma) não tem o que distribuir:
+          // cobrar vínculo ali virava a manchete do painel para sempre.
+          lob: { parcelas: lobSegments.length, foraJanelaCpm: lobForaJanela, orfas: lobOrfas, parcelasEmLocaisDidaticos, unidadesFisicas: unidadesDaObra.length, atividadesSemLocalOperacional: unidadesDaObra.length === 0 ? 0 : activities.filter(item =>
             !atividadeIdsComUnidadeFisica.has(item.id) &&
             !atividadeIdsComParcelaLob.has(item.id) &&
             !activitiesClassifiedOutsideLob.has(item.id)
