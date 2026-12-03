@@ -18,9 +18,9 @@ describe("peso físico provisório por esforço", () => {
     expect(esforcoProvisorioDoServico("Alvenaria de bloco cerâmico 14 cm", "m²")?.hhPorUnidade).toBe(0.55);
     expect(esforcoProvisorioDoServico("Rodapé em porcelanato", "ml")?.hhPorUnidade).toBe(0.3);
     expect(esforcoProvisorioDoServico("Tomada 2P+T", "pt")?.hhPorUnidade).toBe(2.5);
-    // Unidade fora do índice não vira peso: alvenaria medida em metro linear não
-    // usa o coeficiente de m².
-    expect(esforcoProvisorioDoServico("Alvenaria de bloco", "ml")).toBeNull();
+    // Unidade sem coeficiente no grupo não vira peso: alvenaria medida em m³
+    // (parede curva, graute) não usa o coeficiente de m².
+    expect(esforcoProvisorioDoServico("Alvenaria de bloco", "m³")).toBeNull();
     expect(esforcoProvisorioDoServico("Serviço sem grupo", "m²")).toBeNull();
   });
 
@@ -59,6 +59,16 @@ describe("peso físico provisório por esforço", () => {
     expect(texto).toContain("de 769.65 hh totais");
     expect(texto).toContain("4.4306%");
     expect(texto.length).toBeGreaterThan(12);
+  });
+
+  it("cobre as unidades que a obra real traz (quadro elétrico em un, vidro em m²)", () => {
+    expect(esforcoProvisorioDoServico("Quadro de distribuição com disjuntores", "un")).toMatchObject({
+      grupo: "Instalações elétricas", hhPorUnidade: 8,
+    });
+    expect(esforcoProvisorioDoServico("Vidro temperado da fachada", "m²")).toMatchObject({
+      grupo: "Esquadrias", hhPorUnidade: 0.8,
+    });
+    expect(esforcoProvisorioDoServico("Rodapé em porcelanato", "ml")?.hhPorUnidade).toBe(0.3);
   });
 
   it("todo índice declara referência e valor positivo", () => {
