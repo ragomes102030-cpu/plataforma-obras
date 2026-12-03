@@ -128,6 +128,19 @@ export function PainelPlanejamento({ projetoId }: Props) {
     },
     onError: error => setMensagem(error.message),
   });
+  const proporPesos = trpc.planning.proporPesosFisicos.useMutation({
+    onSuccess: async resultado => {
+      const partes = [`${resultado.propostos} peso(s) calculado(s) a partir de quantidade × esforço (${resultado.esforcoTotal} hh, soma ${resultado.somaPesos}%).`];
+      if (resultado.semQuantidade.length) partes.push(`Sem quantidade: ${resultado.semQuantidade.join(", ")}.`);
+      if (resultado.semIndice.length) partes.push(`Sem índice de esforço: ${resultado.semIndice.join(", ")}.`);
+      setMensagem(partes.join(" "));
+      await Promise.all([
+        utils.planning.list.invalidate({ projectId: projetoId }),
+        utils.planning.grade.invalidate({ projectId: projetoId }),
+      ]);
+    },
+    onError: error => setMensagem(error.message),
+  });
   const aprovarPesos = trpc.planning.aprovarPesosFisicos.useMutation({
     onSuccess: async () => {
       setMensagem("Pesos físicos aprovados. A dashboard pode consolidar o avanço confirmado sem misturar unidades.");
@@ -409,6 +422,17 @@ export function PainelPlanejamento({ projetoId }: Props) {
           ? `Pesos sintéticos para teste, não medição real. ${plano.data?.lobQaUnresolvedCount ?? 0} atividade(s) têm histórico QA de local não confirmado. A classificação operacional depende de revisão.`
           : "Pesos reais exigem memória rastreável com fonte, revisão/localização e critério de medição. Rateio uniforme só pode ser liberado no fluxo específico de cenário QA."}
         <div className="pl-atividades-header-actions">
+          {plano.data?.currentVersionStatus !== "approved" && !resumoPesos.aprovados && (
+            <button
+              type="button"
+              className="pl-atividades-btn secondary"
+              disabled={proporPesos.isPending}
+              title="Calcula o peso de cada atividade por quantidade × homem-hora por unidade (índice provisório do sistema) e grava a memória de cálculo. Depois você aprova."
+              onClick={() => { setMensagem(null); proporPesos.mutate({ projectId: projetoId }); }}
+            >
+              {proporPesos.isPending ? "Calculando pesos…" : "Calcular pesos pela quantidade"}
+            </button>
+          )}
           {plano.data?.currentVersionStatus !== "approved" && <button type="button" className="pl-atividades-btn" disabled={resumoPesos.aprovados || resumoPesos.completos !== resumoPesos.total || resumoPesos.comQuantidade !== resumoPesos.total || resumoPesos.comEvidencia !== resumoPesos.total || Math.abs(resumoPesos.soma - 100) > 0.01 || aprovarPesos.isPending} onClick={() => aprovarPesos.mutate({ projectId: projetoId })}>Aprovar pesos físicos</button>}
           {plano.data?.currentVersionStatus === "approved" && !resumoPesos.aprovados && <button type="button" className="pl-atividades-btn secondary"
             disabled={liberandoPesosQa}
