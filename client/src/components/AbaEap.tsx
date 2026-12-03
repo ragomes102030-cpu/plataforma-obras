@@ -899,6 +899,9 @@ function EditorEapPanel({
 /** Estado vazio: o escopo vem primeiro; o catálogo pode apenas sugerir uma semente. */
 function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: TipoDeObraEap | "" }) {
   const utils = trpc.useUtils();
+  // Fila de revisão da extração: o que o extrator propõe só entra se for aceito.
+  const [rejeitados, setRejeitados] = useState<Set<string>>(() => new Set());
+  const [aceitarBaixaConfianca, setAceitarBaixaConfianca] = useState(false);
   const revisaoArquimedes = trpc.eap.eapArquimedesReview.useQuery({ projectId: projetoId }, { enabled: projetoId > 0 });
   const analisar = trpc.eap.analisarEapComArquimedes.useMutation({
     onSuccess: async () => {
@@ -950,6 +953,15 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
   const proposalAssumptions = proposal?.assumptions ?? [];
   const proposalMissingInformation = proposal?.missingInformation ?? [];
   const proposalValidationIssues = proposal?.validation?.issues ?? [];
+
+  // Fila de revisão da extração: nada é aplicado sem passar por aqui.
+  const CONFIANCA_MINIMA = 0.6;
+  const chaveDoNo = (item: { code?: string }, index: number) => item.code ?? `#${index}`;
+  const aceitosDaProposta = proposalNodes.filter((item, index) => !rejeitados.has(chaveDoNo(item, index)));
+  const aceitosDeBaixaConfianca = aceitosDaProposta.filter(item => {
+    const confianca = (item as { confidence?: number }).confidence;
+    return typeof confianca === "number" && confianca < CONFIANCA_MINIMA;
+  });
 
   return (
     <div className="eap-inicial">
@@ -1060,12 +1072,35 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
                 {proposalNodes.map((item, index) => {
                   const depth = Math.max((item.code ?? "").split(".").length - 1, 0);
                   const type = item.nodeType === "grupo" ? "GRUPO" : item.nodeType === "pacote" ? "PACOTE" : "ENTREGA";
+                  const chave = item.code ?? `#${index}`;
+                  const aceito = !rejeitados.has(chave);
+                  const extras = item as { confidence?: number; evidence?: string };
+                  const confianca = typeof extras.confidence === "number" ? extras.confidence : null;
                   return (
-                    <div className={`eap-proposta-tree-row depth-${Math.min(depth, 4)}`} key={item.code ?? index}>
-                      <span className="eap-proposta-code">{item.code ?? "—"}</span>
+                    <div className={`eap-proposta-tree-row depth-${Math.min(depth, 4)}${aceito ? "" : " eap-proposta-recusada"}`} key={chave}>
+                      {/* O aceite e a confiança ficam dentro das colunas que já
+                          existem, para não quebrar a grade do preview. */}
+                      <span className="eap-proposta-code">
+                        <label className="eap-proposta-aceite" title={aceito ? "Incluir na EAP" : "Não incluir na EAP"}>
+                          <input
+                            type="checkbox"
+                            checked={aceito}
+                            onChange={() => setRejeitados(atual => {
+                              const proximo = new Set(atual);
+                              if (proximo.has(chave)) proximo.delete(chave); else proximo.add(chave);
+                              return proximo;
+                            })}
+                            aria-label={`Incluir ${chave} na EAP`}
+                          />
+                          {item.code ?? "—"}
+                        </label>
+                      </span>
                       <span className="eap-proposta-name">{item.name}</span>
                       <span className="eap-proposta-type">{type}</span>
-                      <span className="eap-proposta-rationale">{item.rationale}</span>
+                      <span className="eap-proposta-rationale">
+                        {confianca == null ? "" : `confiança ${Math.round(confianca * 100)}% · `}
+                        {extras.evidence ? `${item.rationale} · origem: ${extras.evidence}` : item.rationale}
+                      </span>
                     </div>
                   );
                 })}
@@ -1134,21 +1169,39 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
                 <Bot size={13} /> Nova análise
               </button>
               {proposal.validation?.valid !== false && proposal.nodes.every(item => item.operation === "create" || item.operation === "update") ? (
-                <button
-                  type="button"
-                  className="eap-btn"
-                  disabled={aplicarProposta.isPending}
-                  onClick={() => {
-                    if (!window.confirm("Aplicar a proposta do Arquimedes como rascunho?\n\nA EAP continuará editável e não será aprovada nem congelada.")) return;
-                    aplicarProposta.mutate({
-                      projectId: projetoId,
-                      confirm: true,
-                      proposal,
-                    });
-                  }}
-                >
-                  {aplicarProposta.isPending ? "Aplicando rascunho…" : "Aplicar como rascunho"}
-                </button>
+                <>
+                  <span className="eap-proposta-contagem" role="status">
+                    {aceitosDaProposta.length} de {proposal.nodes.length} aceitos
+                    {rejeitados.size > 0 && ` · ${rejeitados.size} recusado(s)`}
+                    {aceitosDeBaixaConfianca.length > 0 && ` · ${aceitosDeBaixaConfianca.length} de baixa confiança`}
+                  </span>
+                  {aceitosDeBaixaConfianca.length > 0 && (
+                    <label className="eap-proposta-confirmacao">
+                      <input type="checkbox" checked={aceitarBaixaConfianca} onChange={evento => setAceitarBaixaConfianca(evento.target.checked)} />
+                      Confirmo aplicar {aceitosDeBaixaConfianca.length} item(ns) com confiança abaixo de {Math.round(CONFIANCA_MINIMA * 100)}%
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    className="eap-btn"
+                    disabled={aplicarProposta.isPending || aceitosDaProposta.length === 0 || (aceitosDeBaixaConfianca.length > 0 && !aceitarBaixaConfianca)}
+                    onClick={() => {
+                      if (!window.confirm(`Aplicar ${aceitosDaProposta.length} de ${proposal.nodes.length} itens como rascunho?\n\nA EAP continuará editável e não será aprovada nem congelada.`)) return;
+                      aplicarProposta.mutate({
+                        projectId: projetoId,
+                        confirm: true,
+                        proposal: {
+                          ...proposal,
+                          rejeitados: Array.from(rejeitados),
+                          confiancaMinima: CONFIANCA_MINIMA,
+                          aceitarBaixaConfianca,
+                        },
+                      });
+                    }}
+                  >
+                    {aplicarProposta.isPending ? "Aplicando rascunho…" : `Aplicar ${aceitosDaProposta.length} aceitos como rascunho`}
+                  </button>
+                </>
               ) : (
                 // Sem esta linha o botão simplesmente desaparecia e a tela
                 // ficava sem saída: o engenheiro via a proposta, não conseguia
