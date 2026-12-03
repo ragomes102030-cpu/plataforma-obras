@@ -51,7 +51,7 @@ describe("produção depois do fork do plano", () => {
       .values({ projectId, versionId: versao!.id, code: "1.1", name: "Parede", level: 2, nodeType: "pacote" })
       .returning({ id: wbsNodes.id });
     const [atividade] = await db.insert(scheduleActivities).values({
-      projectId, versionId: versao!.id, wbsNodeId: no!.id, wbsCode: "1.1.1", name: "Alvenaria de bloco",
+      projectId, versionId: versao!.id, wbsNodeId: no!.id, wbsCode: "1.1.1", eapRef: "1.1.1", name: "Alvenaria de bloco",
       phase: "Execução", startOffset: 0, durationDays: 3, plannedQuantity: "10.000", unit: "m2",
       earlyStart: 0, earlyFinish: 3, cpmCalculatedAt: new Date(),
       physicalWeight: "100.000000", physicalWeightApprovedAt: new Date(),
@@ -110,5 +110,46 @@ describe("produção depois do fork do plano", () => {
     const [lancamento] = await caller.production.entries({ projectId });
     expect(lancamento!.activityAtualId).toBeNull();
     expect(lancamento!.vinculo).not.toBe("atual");
+  });
+
+  it("revincular grava o id da atividade atual e o lançamento passa a ser do plano", async () => {
+    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const db = drizzlePglite(pg);
+    const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
+    const daNovaVersao = atividades.find(item => item.versionId === nova.id && item.wbsCode === "1.1.1")!;
+
+    const resultado = await caller.production.revincularVersaoAtual({ projectId });
+    expect(resultado.relinked).toBe(1);
+    expect(resultado.unresolved).toBe(0);
+
+    const [gravado] = await db.select().from(productionEntries).where(eq(productionEntries.projectId, projectId));
+    expect(gravado!.activityId).toBe(daNovaVersao.id);
+
+    const [lancamento] = await caller.production.entries({ projectId });
+    expect(lancamento).toMatchObject({
+      activityId: daNovaVersao.id,
+      activityAtualId: daNovaVersao.id,
+      vinculo: "atual",
+    });
+  });
+
+  it("código duplicado na versão atual fica pendente em vez de ir para a atividade errada", async () => {
+    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const db = drizzlePglite(pg);
+    const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
+    const daNovaVersao = atividades.find(item => item.versionId === nova.id)!;
+    // Duas atividades com o mesmo código: o revínculo não escolhe uma delas.
+    await db.insert(scheduleActivities).values({
+      projectId, versionId: nova.id, wbsNodeId: daNovaVersao.wbsNodeId, wbsCode: "1.1.1", eapRef: "1.1.1",
+      name: "Alvenaria de bloco (repetida)", phase: "Execução", startOffset: 0, durationDays: 3,
+      plannedQuantity: "10.000", unit: "m2", earlyStart: 0, earlyFinish: 3, cpmCalculatedAt: new Date(),
+    });
+
+    const resultado = await caller.production.revincularVersaoAtual({ projectId });
+    expect(resultado.relinked).toBe(0);
+    expect(resultado.unresolved).toBe(1);
+
+    const [gravado] = await db.select().from(productionEntries).where(eq(productionEntries.projectId, projectId));
+    expect(gravado!.activityId).toBe(atividadeV1);
   });
 });
