@@ -34,6 +34,7 @@ const dxfDaPlanta = [
   par(10, 0), par(20, 0), par(10, 6), par(20, 0), par(10, 6), par(20, 3), par(10, 0), par(20, 3),
   par(0, "INSERT"), par(8, "ESQUADRIAS"), par(2, "PORTA-0.80"), par(10, 1), par(20, 0),
   par(0, "INSERT"), par(8, "ESQUADRIAS"), par(2, "PORTA-0.80"), par(10, 2), par(20, 0),
+  par(0, "INSERT"), par(8, "ESQUADRIAS"), par(2, "JANELA-1.20"), par(10, 5), par(20, 0),
   par(0, "ENDSEC"), par(0, "EOF"),
 ].join("\n");
 
@@ -87,9 +88,11 @@ describe("extração do documento alimenta a revisão da EAP", () => {
     const folhas = proposta.proposta.nodes.filter(node => node.nodeType === "pacote");
     expect(folhas.length).toBeGreaterThanOrEqual(2);
     expect(folhas.every(folha => folha.confidence != null && folha.evidence)).toBe(true);
+    // O dicionário do pacote sai do documento, não do engenheiro digitando.
+    expect(folhas.every(folha => Boolean(folha.inclusions && folha.exclusions && folha.acceptanceCriteria))).toBe(true);
 
     // A proposta fica gravada para a fila de revisão da aba EAP.
-    const [memoria] = await db_selectMemoria();
+    const memoria = await dbMemoria();
     expect(memoria?.sourceRef).toBe("extracao:planta-loja.dxf");
 
     const [doc] = await drizzlePglite(pg).select().from(projectDocuments).where(eq(projectDocuments.id, documento.id));
@@ -102,16 +105,17 @@ describe("extração do documento alimenta a revisão da EAP", () => {
     const { proposta } = await caller.documents.proporEapDaExtracao({ projectId, documentId: documento.id });
 
     const folhas = proposta.nodes.filter(node => node.nodeType === "pacote");
-    const recusada = folhas[0]!;
+    // Recusa uma folha que tenha irmã: recusar filho único deixaria o grupo sem
+    // decomposição, e aí a validação estaria certa em reclamar.
+    const recusada = folhas.find(folha => folhas.some(outra => outra !== folha && outra.parentCode === folha.parentCode))!;
+    expect(recusada).toBeDefined();
 
     const aplicado = await caller.eap.aplicarPropostaEap({
       projectId,
       confirm: true,
       proposal: {
         ...proposta,
-        // Recusar a primeira folha e aceitar o resto.
         rejeitados: [recusada.code!],
-        // As folhas vêm com confiança calculada; nada abaixo do mínimo aqui.
         confiancaMinima: 0.5,
       } as never,
     });
@@ -124,6 +128,28 @@ describe("extração do documento alimenta a revisão da EAP", () => {
     expect(criados.some(node => node.code === recusada.code)).toBe(false);
     const raiz = criados.find(node => node.code === "1");
     expect(raiz?.name).toContain("planta-loja.dxf");
+
+    const folhasSalvas = criados.filter(node => node.nodeType === "pacote");
+    expect(folhasSalvas.length).toBeGreaterThan(0);
+    for (const folha of folhasSalvas) {
+      expect(folha.description).toBeTruthy();
+      expect(folha.inclusions).toBeTruthy();
+      expect(folha.exclusions).toBeTruthy();
+      expect(folha.acceptanceCriteria).toBeTruthy();
+    }
+
+    // A estrutura extraída passa na validação de EAP: o engenheiro não precisa
+    // redigitar dicionário de 12 serviços para conseguir aprovar.
+    // A estrutura extraída passa na validação de EAP depois de UMA decisão do
+    // engenheiro (quem responde pelos pacotes). O resto do dicionário — escopo,
+    // inclusões, exclusões e critério de aceite — veio do documento.
+    const completado = await caller.eap.completarDicionarioDasFolhas({
+      projectId,
+      responsavel: "Mestre de obras",
+    });
+    expect(completado.camposPreenchidos).toBeGreaterThan(0);
+    const validacao = await caller.eap.validateWbsStructure({ projectId });
+    expect(validacao.valid).toBe(true);
   });
 
   it("recusa DWG explicando que precisa do DXF, sem gravar proposta", async () => {
@@ -132,7 +158,7 @@ describe("extração do documento alimenta a revisão da EAP", () => {
       caller.documents.proporEapDaExtracao({ projectId, documentId: documento.id }),
     ).rejects.toThrow(/DXF/);
 
-    const [memoria] = await db_selectMemoria();
+    const memoria = await dbMemoria();
     expect(memoria).toBeUndefined();
     const [doc] = await drizzlePglite(pg).select().from(projectDocuments).where(eq(projectDocuments.id, documento.id));
     expect(doc!.analysisStatus).toBe("nao_suportada");
@@ -156,11 +182,12 @@ describe("extração do documento alimenta a revisão da EAP", () => {
     expect(folhas[0]!.rationale).toContain("Prazo lido: 2 dia(s)");
   });
 
-  async function db_selectMemoria() {
-    return drizzlePglite(pg)
+  async function dbMemoria() {
+    const [linha] = await drizzlePglite(pg)
       .select()
       .from(agentMemories)
       .where(eq(agentMemories.projectId, projectId))
       .limit(1);
+    return linha;
   }
 });
