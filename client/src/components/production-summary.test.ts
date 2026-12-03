@@ -48,12 +48,22 @@ describe("calcularAvancoPonderadoDasAtividadesMedidas", () => {
     expect(calcularAvancoPonderadoDasAtividadesMedidas(atividades)).toBe(90);
   });
 
-  it("ignora atividade cujo peso não foi aprovado", () => {
+  it("atividade sem lançamento entra com zero, não fica fora do denominador", () => {
+    // Regressão da obra 27: o cartão dizia 98% porque só contava o que tinha
+    // lançamento. Com a atividade não medida valendo zero, cai para 45%.
+    const atividades = [
+      { plannedQuantity: 10, confirmedQuantity: 10, physicalWeight: 0.45, physicalWeightApprovedAt: aprovado },
+      { plannedQuantity: 10, confirmedQuantity: null, physicalWeight: 0.55, physicalWeightApprovedAt: aprovado },
+    ];
+    expect(calcularAvancoPonderadoDasAtividadesMedidas(atividades)).toBe(45);
+  });
+
+  it("cobertura incompleta de peso não publica percentual", () => {
     const atividades = [
       { plannedQuantity: 100, confirmedQuantity: 100, physicalWeight: 0.5, physicalWeightApprovedAt: aprovado },
       { plannedQuantity: 100, confirmedQuantity: 0, physicalWeight: 0.5, physicalWeightApprovedAt: null },
     ];
-    expect(calcularAvancoPonderadoDasAtividadesMedidas(atividades)).toBe(100);
+    expect(calcularAvancoPonderadoDasAtividadesMedidas(atividades)).toBeNull();
   });
 
   it("não passa de 100% quando o executado excede o planejado", () => {

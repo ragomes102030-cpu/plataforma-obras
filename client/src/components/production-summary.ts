@@ -8,7 +8,7 @@ type ActivityComPeso = ActivityProduction & {
   physicalWeightApprovedAt?: Date | string | null;
 };
 
-function medidas<T extends ActivityProduction>(activities: T[]): T[] {
+function medidas(activities: ActivityProduction[]) {
   return activities.filter(activity =>
     Number(activity.plannedQuantity) > 0 &&
     activity.confirmedQuantity !== null &&
@@ -30,35 +30,41 @@ export function calcularAvancoMedioDasAtividadesMedidas(
 }
 
 /**
- * Avanço físico consolidado, ponderado pelo peso físico APROVADO de cada
- * atividade.
+ * Avanço físico consolidado, ponderado pelo peso físico APROVADO.
  *
- * Por que não a média simples: ela soma percentuais de unidades diferentes
- * (vb, m², m³, un, pt, m) e dá peso igual a uma demolição de 40 m² e a uma
- * administração de 1 vb. Na obra 27 isso exibia "avanço médio 95,6%" no mesmo
- * dia em que a Curva S — que pondera — mostrava 24,8%.
+ * Duas regras, iguais às do servidor (`consolidateControlProgress`):
  *
- * Sem nenhum peso aprovado não existe agregado honesto: devolve `null` e a tela
- * diz o que falta, em vez de inventar um número.
+ * 1. Atividade **sem lançamento entra com zero**, não fica fora da conta.
+ *    Filtrar só as medidas fazia o cartão dizer 98% enquanto a Curva S e o
+ *    consolidado diziam 45,2% — o número subia porque as atividades ainda não
+ *    executadas simplesmente desapareciam do denominador.
+ * 2. Sem peso aprovado (ou sem quantidade) em **qualquer** atividade, não se
+ *    publica percentual: cobertura parcial seria confundida com 100%.
+ *
+ * Quantidades de unidades diferentes nunca são somadas — o peso é que pondera.
  */
 export function calcularAvancoPonderadoDasAtividadesMedidas(
   activities: ActivityComPeso[],
 ): number | null {
-  const measured = medidas(activities);
-  const comPeso = measured.filter(activity =>
+  if (activities.length === 0) return null;
+
+  const elegivel = (activity: ActivityComPeso) =>
+    Number(activity.plannedQuantity) > 0 &&
     activity.physicalWeightApprovedAt != null &&
     Number.isFinite(Number(activity.physicalWeight)) &&
-    Number(activity.physicalWeight) > 0
-  );
-  if (comPeso.length === 0) return null;
+    Number(activity.physicalWeight) > 0;
+
+  // Cobertura completa ou nada: mesma trava do consolidado no servidor.
+  if (!activities.every(elegivel)) return null;
 
   let somaPesos = 0;
   let somaPonderada = 0;
-  for (const activity of comPeso) {
+  for (const activity of activities) {
     const peso = Number(activity.physicalWeight);
-    const avanco = Number(activity.confirmedQuantity) / Number(activity.plannedQuantity);
+    const executado = Number(activity.confirmedQuantity ?? 0);
+    const avanco = Math.max(0, Math.min(1, executado / Number(activity.plannedQuantity)));
     somaPesos += peso;
-    somaPonderada += peso * Math.max(0, Math.min(1, avanco));
+    somaPonderada += peso * avanco;
   }
   if (somaPesos <= 0) return null;
   return Math.round((somaPonderada / somaPesos) * 1000) / 10;
