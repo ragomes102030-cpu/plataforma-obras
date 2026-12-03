@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
+  projectAuditEvents,
   projectPlanVersions,
   scheduleActivities,
   scheduleDependencies,
@@ -354,6 +355,19 @@ export async function ensureWritablePlanVersion(
           versionId: created,
         });
       }
+
+      // A classificação "fora da LOB" é uma decisão sobre o SERVIÇO, não sobre a
+      // geração da atividade. Ela vive em evento de auditoria com `versionId`,
+      // então sem herança o fork a perdia: na obra 28, abrir a v4 para gravar os
+      // pesos fez as cinco atividades globais voltarem a aparecer como
+      // pendentes de localização, e a prontidão voltou a cobrar LOB.
+      await herdarClassificacaoLob({
+        tx,
+        projectId,
+        versaoBaseId: decision.baseVersionId,
+        versaoNovaId: created,
+        activityIdMap,
+      });
     }
 
     // Compatibilidade com dados antigos: qualquer nó ainda órfão do projeto
@@ -383,6 +397,76 @@ export async function ensureWritablePlanVersion(
       status: "draft" as const,
     };
   });
+}
+
+/**
+ * Herda a classificação de Linha de Balanço da versão base para o fork.
+ *
+ * A classificação (`aplicavel` / `fora_lob`, com justificativa) é uma decisão
+ * sobre o serviço e fica em `project_audit_events` com o `versionId` em que foi
+ * tomada. Como o fork cria atividades novas, sem esta herança a decisão morria
+ * a cada reabertura: as atividades globais (mobilização, administração, testes,
+ * correção de pendências, entrega) voltavam a contar como pendência de local e
+ * a prontidão voltava a cobrar Linha de Balanço.
+ *
+ * O evento herdado é gravado com autoria do sistema e aponta a versão de
+ * origem, para a trilha de auditoria continuar explicando de onde veio.
+ */
+export async function herdarClassificacaoLob(params: {
+  tx: Parameters<Parameters<NonNullable<Awaited<ReturnType<typeof getDb>>>["transaction"]>[0]>[0];
+  projectId: number;
+  versaoBaseId: number;
+  versaoNovaId: number;
+  activityIdMap: ReadonlyMap<number, number>;
+}): Promise<number> {
+  const { tx, projectId, versaoBaseId, versaoNovaId, activityIdMap } = params;
+  if (activityIdMap.size === 0) return 0;
+
+  const eventos = await tx
+    .select({ payload: projectAuditEvents.payload })
+    .from(projectAuditEvents)
+    .where(and(
+      eq(projectAuditEvents.projectId, projectId),
+      eq(projectAuditEvents.action, "activity_lob_applicability_changed"),
+    ))
+    .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id));
+
+  // Última decisão de cada atividade da versão base (o evento mais recente manda).
+  const decisao = new Map<number, { applicability: "aplicavel" | "fora_lob"; reason: string | null }>();
+  for (const evento of eventos) {
+    const payload = evento.payload as Record<string, unknown> | null;
+    if (Number(payload?.versionId) !== versaoBaseId) continue;
+    const activityId = Number(payload?.activityId);
+    const applicability = payload?.applicability;
+    if (!Number.isSafeInteger(activityId) || decisao.has(activityId)) continue;
+    if (applicability !== "aplicavel" && applicability !== "fora_lob") continue;
+    const reason = typeof payload?.reason === "string" ? payload.reason.trim() : "";
+    decisao.set(activityId, { applicability, reason: reason || null });
+  }
+  if (decisao.size === 0) return 0;
+
+  const agora = new Date().toISOString();
+  let herdadas = 0;
+  for (const [atividadeAntiga, { applicability, reason }] of decisao) {
+    const atividadeNova = activityIdMap.get(atividadeAntiga);
+    if (!atividadeNova) continue;
+    await tx.insert(projectAuditEvents).values({
+      projectId,
+      userId: null,
+      action: "activity_lob_applicability_changed",
+      payload: {
+        activityId: atividadeNova,
+        versionId: versaoNovaId,
+        applicability,
+        reason,
+        at: agora,
+        origem: "herdada_da_versao",
+        versaoOrigemId: versaoBaseId,
+      },
+    });
+    herdadas += 1;
+  }
+  return herdadas;
 }
 
 /**
