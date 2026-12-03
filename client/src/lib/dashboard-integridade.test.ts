@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { lancamentosDaVersaoAtual } from "@shared/producao-vinculo";
 import { avaliarIntegridadeDashboard } from "./dashboard-integridade";
 
 const base = {
@@ -43,5 +44,12 @@ describe("integridade dos indicadores do dashboard", () => {
     expect(didatico.prontidao.financeiro).toBe("didatico");
     expect(avaliarIntegridadeDashboard({...base,atividades:[...base.atividades,{id:2,budgetItemId:null}]}).orcamentoConfiavel).toBe(false);
     expect(avaliarIntegridadeDashboard({...base,versaoAtivaAprovada:false}).orcamentoConfiavel).toBe(false);
+  });
+  it("conta a produção reimportada quando o código da EAP reencontra a atividade atual", () => {
+    const daVersaoAnterior = {...medicao,activityId:55,activityAtualId:1,vinculo:"versao_anterior"};
+    // Sem resolver o id, um plano reimportado apaga 45,2% de avanço medido.
+    expect(avaliarIntegridadeDashboard({...base,lancamentos:[daVersaoAnterior]}).prontidao.fisico).toBe("sem_producao");
+    const resolvidos = lancamentosDaVersaoAtual([daVersaoAnterior]);
+    expect(avaliarIntegridadeDashboard({...base,lancamentos:resolvidos}).prontidao.fisico).toBe("disponivel");
   });
 });

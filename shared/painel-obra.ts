@@ -265,9 +265,9 @@ export function montarAlertas(entrada: EntradaDosAlertas): AlertaDoPainel[] {
     lista.push({
       id: "fora-do-plano",
       nivel: "critico",
-      titulo: `${entrada.foraDoPlano} lançamento(s) fora do plano atual`,
+      titulo: `${entrada.foraDoPlano} lançamento(s) sem atividade no plano atual`,
       detalhe:
-        "Foram digitados numa versão antiga do cronograma. O avanço é aproveitado pelo código da EAP, mas o vínculo precisa ser refeito.",
+        "O código da EAP do lançamento não existe na versão vigente do cronograma. Enquanto não houver correspondência, a quantidade não entra no avanço físico.",
       aba: "producao",
       acao: "Revisar lançamentos",
     });

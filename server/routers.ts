@@ -2637,22 +2637,29 @@ export const appRouter = router({
         ]);
         const versaoAtualId = versaoAtual?.id ?? null;
         const porId = new Map(atividades.map(atividade => [atividade.id, atividade]));
-        const atualPorCodigo = new Map<string, typeof atividades[number] | null>();
-        for (const atividade of atividades.filter(item => ehDaVersaoAtual(item, versaoAtualId))) {
-          atualPorCodigo.set(atividade.wbsCode, atualPorCodigo.has(atividade.wbsCode) ? null : atividade);
-        }
+        // Mesma regra da grade e da curva S: o id atual manda; se o lançamento é
+        // de uma versão anterior da EAP, ele é reencontrado pelo código.
+        const atuais = atividades.filter(item => ehDaVersaoAtual(item, versaoAtualId));
+        const idsAtuais = new Set(atuais.map(item => item.id));
+        const idPorCodigo = indexarAtividadesPorCodigo(atuais);
         // Cada lançamento carrega o código da EAP e o nome da atividade de HOJE,
         // para a tela não mostrar um lançamento "solto" quando a versão do plano
         // muda. `vinculo` diz se ele ainda fecha com o cronograma atual.
         return lancamentos.map(lancamento => {
           const origem = porId.get(lancamento.activityId);
-          const atual = origem && ehDaVersaoAtual(origem, versaoAtualId)
-            ? origem
-            : origem ? atualPorCodigo.get(origem.wbsCode) : undefined;
+          const idAtual = resolverAtividadeDaProducao(
+            lancamento.activityId, origem?.wbsCode, idsAtuais, idPorCodigo,
+          );
+          const atual = idAtual != null && idsAtuais.has(idAtual) ? porId.get(idAtual) ?? null : null;
           const unidadePlanejada = atual?.unit ?? origem?.unit ?? null;
           return {
             ...lancamento,
             codigoEap: origem?.wbsCode ?? null,
+            // Id da atividade na versão CORRENTE do plano. O `activityId` do
+            // lançamento pode ser de uma versão anterior: a EAP reimportada
+            // ganha ids novos e o painel, somando por id, concluía "sem
+            // produção" com 45,2% medidos na grade.
+            activityAtualId: atual?.id ?? null,
             atividadeNome: atual?.name ?? origem?.name ?? null,
             unidade: unidadePlanejada,
             unidadePlanejada,
