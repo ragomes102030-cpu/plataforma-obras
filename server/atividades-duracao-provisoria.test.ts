@@ -1,0 +1,125 @@
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { projects, projectPlanVersions, users, wbsNodes } from "../drizzle/schema";
+import type { TrpcContext } from "./_core/context";
+import { pgliteComSchema } from "./test-helpers/pglite";
+
+/**
+ * DA EAP APROVADA PARA O CRONOGRAMA, SEM 12 LINHAS EM BRANCO.
+ *
+ * A folha traz unidade e quantidade; o cronograma precisa de duração. O índice
+ * provisório por serviço (m²/dia por equipe) fecha essa conta, e a proposta de
+ * atividades nasce com a duração preenchida e a justificativa do cálculo.
+ * Serviço sem índice continua em branco — de propósito.
+ */
+
+const estado = vi.hoisted(() => ({ db: null as unknown }));
+
+vi.mock("./db", async importOriginal => {
+  const real = await importOriginal<typeof import("./db")>();
+  return { ...real, getDb: async () => estado.db };
+});
+
+const { appRouter } = await import("./routers");
+let pg: PGlite;
+
+describe("proposta de atividades com duração provisória", () => {
+  let caller: ReturnType<typeof appRouter.createCaller>;
+  let projectId: number;
+
+  beforeEach(async () => {
+    pg = await pgliteComSchema();
+    const db = drizzlePglite(pg);
+    estado.db = db;
+
+    const [dono] = await db.insert(users).values({ openId: "duracao", name: "Engenheiro" }).returning({ id: users.id });
+    const [obra] = await db.insert(projects).values({
+      ownerUserId: dono!.id, code: "DU-1", name: "Loja medida", location: "Fortaleza",
+      descricao: "Reforma", tipoDeObra: "reforma", plannedStart: new Date("2027-02-01T00:00:00Z"),
+    }).returning({ id: projects.id });
+    projectId = obra!.id;
+
+    const [versao] = await db.insert(projectPlanVersions)
+      .values({ projectId, versionNumber: 1, status: "approved", approvedAt: new Date() })
+      .returning({ id: projectPlanVersions.id });
+
+    const [raiz] = await db.insert(wbsNodes).values({
+      projectId, versionId: versao!.id, code: "1", name: "Escopo da obra", level: 1, nodeType: "grupo",
+      decompositionBasis: "discipline", description: "Escopo total da reforma.",
+      inclusions: "Todos os serviços da reforma da loja.", exclusions: "Fachada do edifício.",
+      responsible: "Mestre de obras", acceptanceCriteria: "Entrega conforme projeto.",
+    }).returning({ id: wbsNodes.id });
+
+    const [grupo] = await db.insert(wbsNodes).values({
+      projectId, versionId: versao!.id, parentId: raiz!.id, code: "1.1", name: "Alvenaria",
+      level: 2, nodeType: "grupo", decompositionBasis: "discipline",
+      description: "Alvenaria da loja.", inclusions: "Paredes internas e externas.",
+      exclusions: "Demolição.", responsible: "Mestre de obras", acceptanceCriteria: "Prumo e nível.",
+    }).returning({ id: wbsNodes.id });
+
+    await db.insert(wbsNodes).values([
+      {
+        projectId, versionId: versao!.id, parentId: grupo!.id, code: "1.1.1", name: "PAREDES-ALVENARIA",
+        level: 3, nodeType: "pacote", unit: "m²", plannedQuantity: "96.000", decompositionBasis: "discipline",
+        description: "Alvenaria medida na camada PAREDES-ALVENARIA.", inclusions: "Alvenaria 96 m².",
+        exclusions: "Reboco.", responsible: "Mestre de obras", acceptanceCriteria: "Medição acumulada de 96 m².",
+      },
+      {
+        projectId, versionId: versao!.id, parentId: grupo!.id, code: "1.1.2", name: "Administração da obra",
+        level: 3, nodeType: "pacote", unit: "vb", plannedQuantity: "1.000", decompositionBasis: "discipline",
+        description: "Administração local.", inclusions: "Engenheiro e mestre.",
+        exclusions: "Escritório central.", responsible: "Mestre de obras", acceptanceCriteria: "Presença em obra.",
+      },
+    ]);
+
+    caller = appRouter.createCaller({
+      user: { id: dono!.id, openId: "duracao", name: "Engenheiro" },
+      req: { headers: {} }, res: {},
+    } as TrpcContext);
+  });
+
+  afterEach(async () => {
+    await pg.close();
+    estado.db = null;
+  });
+
+  it("preenche a duração do serviço medido e deixa a verba em branco", async () => {
+    const proposta = await caller.planning.generateFromEap({ projectId });
+    expect(proposta.proposal).toHaveLength(2);
+
+    const parede = proposta.proposal.find(item => item.wbsCode === "1.1.1")!;
+    // 96 m² a 12 m²/dia por equipe = 8 dias.
+    expect(parede.duration).toBe(8);
+    expect(parede.productivity).toBe(12);
+    expect(parede.productivityProvisional).toBe(true);
+    expect(parede.rationale).toContain("Duração provisória: 8 dia(s)");
+    expect(parede.rationale).toContain("12 m²/dia por equipe");
+
+    const administracao = proposta.proposal.find(item => item.wbsCode === "1.1.2")!;
+    expect(administracao.duration).toBeNull();
+    expect(administracao.productivity).toBeNull();
+    expect(administracao.rationale).toContain("Sem índice de produtividade");
+  });
+
+  it("a atividade criada nasce com a produtividade que gerou a duração", async () => {
+    const proposta = await caller.planning.generateFromEap({ projectId });
+    const parede = proposta.proposal.find(item => item.wbsCode === "1.1.1")!;
+
+    const criada = await caller.planning.criarAtividadeDaFolha({
+      projectId,
+      wbsNodeId: parede.eapNodeId,
+      durationDays: parede.duration!,
+      plannedQuantity: parede.plannedQuantity ?? undefined,
+      unit: parede.unit ?? undefined,
+      productivity: parede.productivity ?? undefined,
+    });
+
+    const atividades = await caller.planning.list({ projectId });
+    const atividade = atividades.activities.find(item => item.wbsCode === "1.1.1")!;
+    expect(atividade.durationDays).toBe(8);
+    expect(Number(atividade.productivity)).toBe(12);
+    expect(Number(atividade.plannedQuantity)).toBe(96);
+    expect(criada).toBeTruthy();
+  });
+});
