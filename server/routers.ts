@@ -108,6 +108,8 @@ import { sameEapContent } from "./construction/eap-content";
 import { buildInitialEapProposal } from "./construction/eap-proposal";
 import { semearEapDoCatalogo } from "./construction/eap-seeder";
 import { applyEapProposalToDraft, eapProposalInput } from "./construction/eap-proposal-apply";
+import { ehRecusa, extrairDeDocumento } from "./construction/extrator-documento";
+import { propostaDaExtracao } from "../shared/extracao-planta";
 import { buildEapResolutionPlan } from "./construction/eap-resolution-engine";
 import { resolveWbsNodeInVersion } from "./construction/versioned-wbs";
 
@@ -129,6 +131,10 @@ const EXTENSOES_DE_DOCUMENTO = new Set([
   "csv",
   "png",
   "jpg",
+  // Desenho do CAD: o DXF é lido de verdade (camadas, blocos, áreas). O DWG é
+  // aceito para arquivo, mas a extração pede o DXF exportado.
+  "dxf",
+  "dwg",
 ]);
 
 function validarUnidadeDaProducao(unidadeRegistrada: string, unidadePlanejada: string | null | undefined) {
@@ -11289,10 +11295,10 @@ export const appRouter = router({
    * binário: o upload recebe base64 e o download devolve base64 — mesmo caminho
    * que `catalog.importPriceSheet` já usa com `.xls`.
    *
-   * `analysisStatus` nasce 'pending' e **não tem produtor hoje**: o projeto não
-   * tem extrator de texto (nem `pdf-parse`, nem `mammoth`). O campo é contrato
-   * previsto no schema; gravar 'concluida' sem extrair nada seria mentira
-   * registrada em banco. `extractedText` fica nulo pelo mesmo motivo.
+   * `analysisStatus` nasce 'pending' e quem o move é o extrator de serviços
+   * (`documents.extrairServicos`): 'extraida' quando saiu serviço do arquivo,
+   * 'nao_suportada' quando o formato não tem leitor — DWG, PDF e imagem entram
+   * nessa lista hoje, com o motivo declarado na resposta.
    */
   documents: router({
     /** Metadados dos documentos da obra. Nunca devolve o conteúdo. */
@@ -11397,6 +11403,120 @@ export const appRouter = router({
           fileName: documento.fileName,
           mimeType: documento.mimeType,
           contentBase64: documento.content.toString("base64"),
+        };
+      }),
+
+    /**
+     * Extração de serviços a partir do documento.
+     *
+     * Leitura pura: devolve o que conseguiu medir e o que ficou pendente. Não
+     * cria nó de EAP nem grava proposta — quem decide o que entra é o engenheiro,
+     * na fila de revisão.
+     */
+    extrairServicos: protectedProcedure
+      .input(z.object({ documentId: z.number().int().positive() }))
+      .query(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        const [documento] = await db
+          .select()
+          .from(projectDocuments)
+          .where(eq(projectDocuments.id, input.documentId))
+          .limit(1);
+        if (!documento) throw notFound("Documento não encontrado.");
+        await assertAccessibleProject(db, documento.projectId, ctx.user.id);
+
+        const resultado = extrairDeDocumento({
+          arquivo: documento.fileName,
+          mimeType: documento.mimeType,
+          conteudo: Buffer.from(documento.content),
+        });
+        await db.update(projectDocuments).set({
+          // O estado é declarado pelo próprio extrator: 'extraida' só quando
+          // saiu serviço, 'nao_suportada' quando o formato não tem leitor.
+          analysisStatus: ehRecusa(resultado) ? "nao_suportada" : "extraida",
+          extractedText: ehRecusa(resultado)
+            ? null
+            : resultado.itens.map(item => item.descricao).join("\n").slice(0, 100_000),
+          updatedAt: new Date(),
+        }).where(eq(projectDocuments.id, documento.id));
+
+        return {
+          documento: { id: documento.id, fileName: documento.fileName },
+          resultado,
+        };
+      }),
+
+    /**
+     * Extração + proposta de EAP em rascunho, para a fila de revisão que já
+     * existe na aba EAP. Nada é aplicado aqui: a proposta fica gravada como
+     * 'proposed' e o engenheiro aceita, recusa e confirma confiança baixa.
+     */
+    proporEapDaExtracao: protectedProcedure
+      .input(z.object({ projectId: z.number().int().positive(), documentId: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const [documento] = await db
+          .select()
+          .from(projectDocuments)
+          .where(and(eq(projectDocuments.id, input.documentId), eq(projectDocuments.projectId, input.projectId)))
+          .limit(1);
+        if (!documento) throw notFound("Documento não encontrado nesta obra.");
+
+        const resultado = extrairDeDocumento({
+          arquivo: documento.fileName,
+          mimeType: documento.mimeType,
+          conteudo: Buffer.from(documento.content),
+        });
+        if (ehRecusa(resultado)) {
+          await db.update(projectDocuments).set({
+            analysisStatus: "nao_suportada",
+            updatedAt: new Date(),
+          }).where(eq(projectDocuments.id, documento.id));
+          throw badRequest(`${resultado.motivo} ${resultado.comoResolver}`.trim());
+        }
+        if (resultado.itens.length === 0) {
+          throw badRequest(
+            resultado.pendencias[0]
+              ?? "O documento foi lido, mas nenhum serviço pôde ser reconhecido.",
+          );
+        }
+
+        const proposal = propostaDaExtracao(resultado, { raiz: `Escopo extraído de ${documento.fileName}` });
+        // Mesmo caminho da análise da EAP: a proposta mais nova substitui a
+        // anterior, e a revisão mostra sempre uma só.
+        await db.update(agentMemories).set({ status: "obsolete", updatedAt: new Date() }).where(and(
+          eq(agentMemories.projectId, input.projectId),
+          eq(agentMemories.ownerUserId, ctx.user.id),
+          eq(agentMemories.category, "eap_proposal"),
+          eq(agentMemories.status, "proposed"),
+        ));
+        await db.insert(agentMemories).values({
+          projectId: input.projectId,
+          ownerUserId: ctx.user.id,
+          scope: "project",
+          category: "eap_proposal",
+          memoryKey: "latest",
+          valueJson: JSON.stringify(proposal),
+          sourceType: "arquimedes",
+          sourceRef: `extracao:${documento.fileName}`,
+          confidence: "medium",
+          status: "proposed",
+        });
+        await db.update(projectDocuments).set({
+          analysisStatus: "extraida",
+          extractedText: resultado.itens.map(item => item.descricao).join("\n").slice(0, 100_000),
+          updatedAt: new Date(),
+        }).where(eq(projectDocuments.id, documento.id));
+
+        return {
+          proposta: proposal,
+          resumo: resultado.resumo,
+          pendencias: resultado.pendencias,
+          fonte: resultado.fonte,
+          arquivo: documento.fileName,
         };
       }),
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, BookOpen, Bot, Check, CheckCircle2, ClipboardCheck, DollarSign, FileCheck2, FileText, Info, Layers3, LockKeyhole, Maximize2, Minimize2, PackageCheck, Pencil, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, BookOpen, Bot, Check, CheckCircle2, ClipboardCheck, DollarSign, FileCheck2, FileText, FileUp, Info, Layers3, LockKeyhole, Maximize2, Minimize2, PackageCheck, Pencil, Plus, Search, X } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { revalidarPlanejamentoDaObra } from "@/lib/revalidar-planejamento";
 import { prepararEntradaDuracaoAtividade } from "@/lib/activity-duration-form";
@@ -923,6 +923,56 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
   const gerar = trpc.eap.generateEapFromCatalog.useMutation({
     onSuccess: () => utils.projects.wbs.invalidate({ projectId: projetoId }),
   });
+  // Planta (DXF) e planilha de serviços: o extrator lê o arquivo e grava a
+  // proposta como 'proposed', que é a mesma que esta tela revisa abaixo.
+  const arquivoRef = useRef<HTMLInputElement>(null);
+  const [leitura, setLeitura] = useState<{
+    arquivo: string;
+    fonte: string;
+    servicos: number;
+    resumo: { camadas: number; camadasComGeometria: number; blocos: number; textos: number; ambientes: string[] };
+    pendencias: string[];
+  } | null>(null);
+  const subirDocumento = trpc.documents.upload.useMutation();
+  const extrairProposta = trpc.documents.proporEapDaExtracao.useMutation({
+    onSuccess: async (dados) => {
+      setRejeitados(new Set());
+      setAceitarBaixaConfianca(false);
+      setLeitura({
+        arquivo: dados.arquivo,
+        fonte: dados.fonte,
+        servicos: dados.proposta.nodes.filter(node => node.nodeType === "pacote").length,
+        resumo: dados.resumo,
+        pendencias: dados.pendencias,
+      });
+      await revisaoArquimedes.refetch();
+    },
+  });
+
+  const extraindo = subirDocumento.isPending || extrairProposta.isPending;
+  const erroDaExtracao = subirDocumento.error?.message ?? extrairProposta.error?.message ?? null;
+
+  const trazerDoArquivo = async (file: File) => {
+    setLeitura(null);
+    extrairProposta.reset();
+    subirDocumento.reset();
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const leitor = new FileReader();
+      leitor.onerror = () => reject(new Error("Não foi possível ler o arquivo selecionado."));
+      leitor.onload = () => {
+        const resultado = String(leitor.result ?? "");
+        resolve(resultado.includes(",") ? resultado.slice(resultado.indexOf(",") + 1) : resultado);
+      };
+      leitor.readAsDataURL(file);
+    });
+    const documento = await subirDocumento.mutateAsync({
+      projectId: projetoId,
+      fileName: file.name,
+      mimeType: file.type || "application/octet-stream",
+      contentBase64: base64,
+    });
+    await extrairProposta.mutateAsync({ projectId: projetoId, documentId: documento.id });
+  };
   const [tipo, setTipo] = useState<TipoDeObraEap | "">(tipoDeObra);
   const [pendenciasAbertas, setPendenciasAbertas] = useState(true);
 
@@ -975,6 +1025,26 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
           </div>
         </div>
         <div className="eap-inicial-actions">
+          <input
+            ref={arquivoRef}
+            type="file"
+            accept=".dxf,.xlsx,.xls,.csv,.txt,.md,.dwg,.pdf"
+            style={{ display: "none" }}
+            onChange={(evento) => {
+              const file = evento.target.files?.[0];
+              evento.target.value = "";
+              if (file) void trazerDoArquivo(file);
+            }}
+          />
+          <button
+            type="button"
+            className="eap-btn eap-tool-agent"
+            disabled={extraindo}
+            onClick={() => arquivoRef.current?.click()}
+          >
+            <FileUp size={14} />
+            {extraindo ? "Lendo o documento…" : "Trazer serviços da planta"}
+          </button>
           <button
             type="button"
             className="eap-btn eap-tool-agent"
@@ -1010,6 +1080,33 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
           <span>Aprovar a versão da EAP; depois, estruturar atividades. A baseline do cronograma vem após o CPM, na aba Baseline.</span>
         </div>
       </div>
+
+      {leitura && (
+        <div className="eap-inicial-note" data-testid="extracao-resumo">
+          <FileText size={14} />
+          <div>
+            <strong>{leitura.servicos} serviço(s) reconhecido(s) em {leitura.arquivo}</strong>
+            <span>
+              {leitura.fonte === "dxf"
+                ? `${leitura.resumo.camadas} camada(s), ${leitura.resumo.camadasComGeometria} com geometria, ${leitura.resumo.blocos} bloco(s)`
+                : `${leitura.resumo.textos} linha(s) lida(s)`}
+              {leitura.resumo.ambientes.length > 0 ? ` · ambientes no desenho: ${leitura.resumo.ambientes.slice(0, 8).join(", ")}` : ""}
+            </span>
+            {leitura.pendencias.length > 0 && (
+              <ul className="eap-extracao-pendencias">
+                {leitura.pendencias.map(item => <li key={item}>{item}</li>)}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
+      {erroDaExtracao && (
+        <div className="eap-inicial-error" role="alert">
+          <AlertTriangle size={15} />
+          <div><strong>Não foi possível extrair serviços do documento.</strong><span>{erroDaExtracao}</span></div>
+        </div>
+      )}
 
       {!proposal && !analisar.isPending && (
         <div className="eap-inicial-empty">
