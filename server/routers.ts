@@ -9679,6 +9679,53 @@ export const appRouter = router({
         const ultimoOffset = Math.max(ultimoDiaDoPlano, hojeNoEixo, ultimoLancamento);
         const step = Math.max(1, Math.ceil((ultimoOffset + 1) / 90));
         const totalPlannedQty = activities.reduce((sum, a) => sum + Number(a.plannedQuantity ?? 0), 0);
+        // Base da Curva S: peso físico aprovado quando existir.
+        //
+        // Somar quantidade de unidades diferentes (m², m³, un, pt, vb) dava um
+        // "realizado" incompatível com o consolidado do Controle: na obra 27 a
+        // curva dizia 13,6% e o consolidado 45,2% no mesmo dia — dois números
+        // para o mesmo realizado. Com peso aprovado em todas as atividades, a
+        // curva passa a usar a mesma régua do consolidado.
+        const comPesoAprovado = activities.every(atividade =>
+          atividade.physicalWeightApprovedAt != null && Number(atividade.physicalWeight ?? 0) > 0);
+        const totalPeso = comPesoAprovado
+          ? activities.reduce((soma, atividade) => soma + Number(atividade.physicalWeight), 0)
+          : 0;
+        const usarPesoFisico = comPesoAprovado && totalPeso > 0;
+        const basis = usarPesoFisico ? "approved_physical_weight" as const : "planned_quantity" as const;
+        const pesoPorAtividade = new Map(activities.map(atividade => [atividade.id, Number(atividade.physicalWeight ?? 0)]));
+        const execucaoPorAtividade = new Map<number, { day: string; qty: number }[]>();
+        for (const entry of entries) {
+          const day = localIso(new Date(entry.productionDate));
+          const lista = execucaoPorAtividade.get(entry.activityId) ?? [];
+          lista.push({ day, qty: Number(entry.quantity) });
+          execucaoPorAtividade.set(entry.activityId, lista);
+        }
+        for (const lista of execucaoPorAtividade.values()) lista.sort((a, b) => a.day.localeCompare(b.day));
+        const percentualPonderadoPorPeso = (dayKey: string, tipo: "planejado" | "realizado") => {
+          let soma = 0;
+          for (const atividade of activities) {
+            const peso = pesoPorAtividade.get(atividade.id) ?? 0;
+            if (peso <= 0) continue;
+            const planejada = Number(atividade.plannedQuantity ?? 0);
+            let fracao = 0;
+            if (tipo === "planejado") {
+              const inicio = deslocamentoEmDiasUteis(atividade);
+              const duracao = duracaoEmDiasUteis(atividade);
+              const indice = calendarIndexOf(calendario, inicioIso, dayKey);
+              fracao = Math.max(0, Math.min(1, (indice - inicio + 1) / duracao));
+            } else if (planejada > 0) {
+              let executado = 0;
+              for (const item of execucaoPorAtividade.get(atividade.id) ?? []) {
+                if (item.day > dayKey) break;
+                executado += item.qty;
+              }
+              fracao = Math.max(0, Math.min(1, executado / planejada));
+            }
+            soma += peso * fracao;
+          }
+          return Math.round((soma / totalPeso) * 1000) / 10;
+        };
         const actualByDay = new Map<string, number>();
         for (const entry of entries) {
           const key = localIso(new Date(entry.productionDate));
@@ -9698,6 +9745,14 @@ export const appRouter = router({
             cumActual += actualByDay.get(sortedActualDays[actualCursor]!) ?? 0;
             actualCursor += 1;
           }
+          if (usarPesoFisico) {
+            points.push({
+              date: dayKey,
+              plannedPct: percentualPonderadoPorPeso(dayKey, "planejado"),
+              actualPct: percentualPonderadoPorPeso(dayKey, "realizado"),
+            });
+            return;
+          }
           const actualPct = totalPlannedQty ? Math.min(100, (cumActual / totalPlannedQty) * 100) : 0;
           points.push({
             date: dayKey,
@@ -9712,7 +9767,7 @@ export const appRouter = router({
         if (points[points.length - 1]!.date !== dataFinal) {
           registrar(ultimoOffset);
         }
-        return { available: true as const, points, note: null as string | null };
+        return { available: true as const, points, basis, note: null as string | null };
       }),
     leveling: protectedProcedure
       .input(z.object({ projectId: z.number().int().positive() }))
