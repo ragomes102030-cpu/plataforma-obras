@@ -341,11 +341,16 @@ export function propostaDaExtracao(
         // Dicionário derivado do documento — o que a extração permite afirmar.
         // O que é decisão técnica (responsável, critério de aceitação específico
         // de projeto) continua pendente para o engenheiro.
-        description: umaLinha(`Serviço identificado em ${item.origem} do documento ${resultado.arquivo}. ${item.evidencia}`, 5000),
+        //
+        // O texto evita frase-modelo repetida entre irmãos: a validação da EAP
+        // acusa "possível sobreposição" quando dois pacotes compartilham termos
+        // de escopo, e uma introdução igual em todos os itens gerava 18 avisos
+        // que o engenheiro teria de descartar um a um.
+        description: umaLinha(item.evidencia, 5000),
         inclusions: umaLinha(
           medido
-            ? `Execução de ${item.descricao}: ${medido}, medidos em ${item.origem}.`
-            : `Execução de ${item.descricao}; a quantidade não é medida no documento e precisa de levantamento.`,
+            ? `Execução de ${item.descricao}: ${medido}.`
+            : `Execução de ${item.descricao}; quantidade a levantar.`,
           5000,
         ),
         exclusions: umaLinha(
