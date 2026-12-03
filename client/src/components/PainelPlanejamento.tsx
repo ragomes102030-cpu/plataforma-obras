@@ -141,6 +141,16 @@ export function PainelPlanejamento({ projetoId }: Props) {
     },
     onError: error => setMensagem(error.message),
   });
+  const reabrirParaPesos = trpc.planning.abrirVersaoDeTrabalho.useMutation({
+    onSuccess: async () => {
+      setMensagem("Versão de trabalho aberta para informar os pesos. Calcule pela quantidade e aprove.");
+      await Promise.all([
+        utils.planning.list.invalidate({ projectId: projetoId }),
+        utils.planning.grade.invalidate({ projectId: projetoId }),
+      ]);
+    },
+    onError: error => setMensagem(error.message),
+  });
   const aprovarPesos = trpc.planning.aprovarPesosFisicos.useMutation({
     onSuccess: async () => {
       setMensagem("Pesos físicos aprovados. A dashboard pode consolidar o avanço confirmado sem misturar unidades.");
@@ -422,6 +432,17 @@ export function PainelPlanejamento({ projetoId }: Props) {
           ? `Pesos sintéticos para teste, não medição real. ${plano.data?.lobQaUnresolvedCount ?? 0} atividade(s) têm histórico QA de local não confirmado. A classificação operacional depende de revisão.`
           : "Pesos reais exigem memória rastreável com fonte, revisão/localização e critério de medição. Rateio uniforme só pode ser liberado no fluxo específico de cenário QA."}
         <div className="pl-atividades-header-actions">
+          {plano.data?.currentVersionStatus === "approved" && !resumoPesos.aprovados && (
+            <button
+              type="button"
+              className="pl-atividades-btn"
+              disabled={reabrirParaPesos.isPending}
+              title="Peso físico se informa em versão de trabalho. Reabrir não apaga a versão aprovada nem a baseline: cria uma versão editável para receber os pesos."
+              onClick={() => reabrirParaPesos.mutate({ projectId: projetoId })}
+            >
+              {reabrirParaPesos.isPending ? "Reabrindo…" : "Reabrir planejamento para informar pesos"}
+            </button>
+          )}
           {plano.data?.currentVersionStatus !== "approved" && !resumoPesos.aprovados && (
             <button
               type="button"
