@@ -110,6 +110,7 @@ import { semearEapDoCatalogo } from "./construction/eap-seeder";
 import { applyEapProposalToDraft, eapProposalInput } from "./construction/eap-proposal-apply";
 import { ehRecusa, extrairDeDocumento } from "./construction/extrator-documento";
 import { propostaDaExtracao } from "../shared/extracao-planta";
+import { duracaoProvisoria, produtividadeProvisoriaDoServico } from "../shared/produtividade-provisoria";
 import { buildEapResolutionPlan } from "./construction/eap-resolution-engine";
 import { resolveWbsNodeInVersion } from "./construction/versioned-wbs";
 
@@ -8483,18 +8484,34 @@ export const appRouter = router({
         const nodes = allNodes.filter(node=>!parentIds.has(node.id) && isTerminalEapNode(node.nodeType));
         const existing = await db.select({wbsCode:scheduleActivities.wbsCode}).from(scheduleActivities).where(and(eq(scheduleActivities.projectId,input.projectId),activityVersionScope));
         const existingCodes = new Set(existing.map(row=>row.wbsCode));
-        const pending = nodes.filter(node=>!existingCodes.has(node.code)).map(node=>({
-          eapNodeId:canCreateFromApprovedEap ? approvedNodeByCode.get(node.code)?.id ?? node.id : node.id,
-          wbsCode:node.code,
-          name:node.name,
-          phase:node.level>2?node.code.split(".").slice(0,2).join("."):node.code,
-          requiresDecompositionReview:true,
-          duration:null,
-          plannedQuantity:node.plannedQuantity==null?null:Number(node.plannedQuantity),
-          unit:node.unit,
-          location:node.location??null,
-          rationale:"Proposta inicial derivada da folha EAP; o engenheiro deve confirmar se o pacote representa uma única atividade ou se precisa ser decomposto em múltiplas atividades."
-        }));
+        const pending = nodes.filter(node=>!existingCodes.has(node.code)).map(node=>{
+          const quantidade = node.plannedQuantity == null ? null : Number(node.plannedQuantity);
+          // Planta e planilha entregam QUANTIDADE; o cronograma precisa de
+          // DURAÇÃO. Sem um índice de produtividade, cada folha virava uma
+          // pergunta em branco na tela. O índice provisório por serviço resolve
+          // isso e a justificativa declara de onde veio o número.
+          const indice = produtividadeProvisoriaDoServico(node.name, node.unit);
+          const duracao = indice ? duracaoProvisoria(quantidade, indice.porDia) : null;
+          const notaIndice = indice && duracao != null
+            ? ` Duração provisória: ${duracao} dia(s) para ${quantidade} ${indice.unidade} a ${indice.porDia} ${indice.unidade}/dia por equipe (${indice.faixa} — ${indice.referencia})`
+            : indice == null
+              ? " Sem índice de produtividade para este serviço: informe a duração."
+              : " Sem quantidade medida: informe a duração.";
+          return {
+            eapNodeId:canCreateFromApprovedEap ? approvedNodeByCode.get(node.code)?.id ?? node.id : node.id,
+            wbsCode:node.code,
+            name:node.name,
+            phase:node.level>2?node.code.split(".").slice(0,2).join("."):node.code,
+            requiresDecompositionReview:true,
+            duration:duracao,
+            productivity:indice?.porDia ?? null,
+            productivityProvisional:Boolean(indice && duracao != null),
+            plannedQuantity:quantidade,
+            unit:node.unit,
+            location:node.location??null,
+            rationale:"Proposta inicial derivada da folha EAP; o engenheiro deve confirmar se o pacote representa uma única atividade ou se precisa ser decomposto em múltiplas atividades." + notaIndice
+          };
+        });
         return {
           created:0,
           skipped:nodes.length-pending.length,

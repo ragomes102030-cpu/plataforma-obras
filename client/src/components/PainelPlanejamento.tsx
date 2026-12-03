@@ -13,6 +13,9 @@ type ProposalItem = {
   phase: string;
   requiresDecompositionReview: boolean;
   duration: number | null;
+  /** Produtividade provisória por serviço, em unidade/dia por equipe. */
+  productivity?: number | null;
+  productivityProvisional?: boolean;
   plannedQuantity: number | null;
   unit?: string | null;
   location?: string | null;
@@ -54,11 +57,18 @@ export function PainelPlanejamento({ projetoId }: Props) {
 
   const gerarProposta = trpc.planning.generateFromEap.useMutation({
     onSuccess: result => {
-      setProposta(result.proposal as ProposalItem[]);
+      const itens = result.proposal as ProposalItem[];
+      setProposta(itens);
       setPropostaAprovada(result.canCreateFromApprovedEap);
       setFonteAprovada(result.sourceApproved);
       setVersaoDaProposta(result.sourceVersionNumber);
-      setDuracoes({});
+      // A duração calculada pelo índice provisório já vem preenchida: o
+      // engenheiro confirma ou corrige, em vez de digitar 12 linhas em branco.
+      setDuracoes(Object.fromEntries(
+        itens
+          .filter(item => item.duration != null)
+          .map(item => [item.eapNodeId, String(item.duration)]),
+      ));
       setMensagem(result.message);
     },
     onError: error => setMensagem(error.message),
@@ -240,6 +250,9 @@ export function PainelPlanejamento({ projetoId }: Props) {
       durationDays,
       plannedQuantity: item.plannedQuantity ?? undefined,
       unit: item.unit ?? undefined,
+      // Vai junto a produtividade que gerou a duração: assim a atividade nasce
+      // com a memória do cálculo, e não só com o número final.
+      productivity: item.productivity ?? undefined,
     });
   };
 
@@ -555,8 +568,8 @@ export function PainelPlanejamento({ projetoId }: Props) {
                   />
                 </td>
                 <td className="unit-col">{item.unit ?? "—"}</td>
-                <td className="prod-col">—</td>
-                <td className="qtd-col">—</td>
+                <td className="prod-col">{item.productivity != null ? <span title={item.rationale}>{item.productivity} {item.unit ?? ""}/dia{item.productivityProvisional ? " · provisório" : ""}</span> : "—"}</td>
+                <td className="qtd-col">{item.plannedQuantity != null ? `${item.plannedQuantity}${item.unit ? ` ${item.unit}` : ""}` : "—"}</td>
                 <td className="qtd-col">—</td>
                 <td className="status-col"><span className="pl-status-badge revisar">Revisar</span></td>
                 <td className="action-col">
