@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { projects, projectPlanVersions, users, wbsNodes } from "../drizzle/schema";
 import type { TrpcContext } from "./_core/context";
@@ -100,6 +101,23 @@ describe("proposta de atividades com duração provisória", () => {
     expect(administracao.duration).toBeNull();
     expect(administracao.productivity).toBeNull();
     expect(administracao.rationale).toContain("Sem índice de produtividade");
+  });
+
+  it("não anuncia produtividade quando não há quantidade para calcular", async () => {
+    const db = drizzlePglite(pg);
+    const [grupo] = await db.select().from(wbsNodes).where(eq(wbsNodes.code, "1.1"));
+    await db.insert(wbsNodes).values({
+      projectId, versionId: grupo!.versionId, parentId: grupo!.id, code: "1.1.3", name: "ELETRICA-TOMADAS",
+      level: 3, nodeType: "pacote", unit: "pt", plannedQuantity: null, decompositionBasis: "discipline",
+      description: "Tomadas do desenho.", inclusions: "Pontos elétricos.",
+      exclusions: "Quadro.", responsible: "Mestre de obras", acceptanceCriteria: "Conferência no local.",
+    });
+
+    const proposta = await caller.planning.generateFromEap({ projectId });
+    const tomadas = proposta.proposal.find(item => item.wbsCode === "1.1.3")!;
+    expect(tomadas.duration).toBeNull();
+    expect(tomadas.productivity).toBeNull();
+    expect(tomadas.rationale).toContain("Sem quantidade medida");
   });
 
   it("a atividade criada nasce com a produtividade que gerou a duração", async () => {
