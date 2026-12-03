@@ -137,6 +137,14 @@ export function ControlTowerDashboard({
   const atrasadaFisico = fisico.pontos < -0.5;
   const fisicoDisponivel = prontidao.fisico === "disponivel" && prontidaoPesos?.cenarioQa !== true;
   const financeiroDisponivel = prontidao.financeiro === "disponivel";
+  // Planejar não depende de orçamento: sem versão de orçamento aprovada o
+  // cartão de valor agregado simplesmente não existe, em vez de ocupar espaço
+  // com um indicador que a obra não tem como apurar.
+  const exibirEv = prontidao.financeiro !== "sem_orcamento";
+  // Sem orçamento aprovado, "aprovar o orçamento" não é pendência deste painel:
+  // o módulo de custo continua na barra lateral, mas não vira manchete de quem
+  // está acompanhando prazo e execução.
+  const orientacoesDoPainel = prontidao.orientacoes.filter(o => exibirEv || o.id !== "orcamento-sem-referencia");
   const cenarioQa = prontidaoPesos?.cenarioQa === true;
   const exibirEvQa = cenarioQa || simulacaoQa.lancamentosValidos > 0 || simulacaoQa.lancamentosUnidadeIncompativel > 0 || simulacaoQa.lancamentosForaDaVersao > 0;
   const textoEvQa = simulacaoQa.lancamentosValidos > 0 ? dinheiro(simulacaoQa.valorAgregado) : "Sem apontamento QA compatível";
@@ -271,15 +279,15 @@ export function ControlTowerDashboard({
         </div>
       </section>
 
-      {prontidao.orientacoes.length > 0 && (
-        <details className="ct-prontidao" aria-label="Como liberar os indicadores"><summary>O que falta para liberar os indicadores ({prontidao.orientacoes.length})</summary>
-          {prontidao.orientacoes.map(orientacao => <OrientacaoDeEtapa key={orientacao.id} orientacao={orientacao} />)}
+      {orientacoesDoPainel.length > 0 && (
+        <details className="ct-prontidao" aria-label="Como liberar os indicadores"><summary>O que falta para liberar os indicadores ({orientacoesDoPainel.length})</summary>
+          {orientacoesDoPainel.map(orientacao => <OrientacaoDeEtapa key={orientacao.id} orientacao={orientacao} />)}
         </details>
       )}
 
       <section className="ct-kpis" aria-label="Indicadores essenciais">
         <button className="ct-kpi ct-card" type="button" onClick={() => abrir("prazo")}><span className="ct-kpi-head">{prazoConfianca.confiavel ? "TÉRMINO CALCULADO" : "PRAZO EM REVISÃO"} <CalendarDays size={18}/></span><strong>{prazoConfianca.confiavel ? dataBr(prazo.fim) : "Não validado"}</strong><small>{prazoConfianca.confiavel ? (prazo.diasRestantes == null ? "Sem prazo definido" : prazo.diasRestantes >= 0 ? prazo.diasRestantes + " dias restantes" : "Prazo vencido") + " · " + percentual(prazo.fracaoDecorrida) + " transcorrido" : prazoConfianca.motivo}</small><span className="ct-kpi-hint">Ver contexto <ArrowUpRight size={13}/></span></button>
-        <button className="ct-kpi ct-card" type="button" onClick={() => abrir("valor")}><span className="ct-kpi-head">VALOR AGREGADO (EV) <Wallet size={18}/></span><strong>{textoEv}</strong><small>{detalheEv}</small>{exibirEvQa && <small data-testid="ev-qa-simulation">EV QA (simulação): {textoEvQa} · {simulacaoQa.lancamentosValidos} lançamento(s) compatível(is){simulacaoQa.lancamentosUnidadeIncompativel > 0 ? ` · ${simulacaoQa.lancamentosUnidadeIncompativel} excluído(s) por unidade` : ""}{simulacaoQa.lancamentosForaDaVersao > 0 ? ` · ${simulacaoQa.lancamentosForaDaVersao} excluído(s) por vínculo de versão` : ""}</small>}<span className="ct-kpi-hint">Ver contexto <ArrowUpRight size={13}/></span></button>
+        {exibirEv && <button className="ct-kpi ct-card" type="button" onClick={() => abrir("valor")}><span className="ct-kpi-head">VALOR AGREGADO (EV) <Wallet size={18}/></span><strong>{textoEv}</strong><small>{detalheEv}</small>{exibirEvQa && <small data-testid="ev-qa-simulation">EV QA (simulação): {textoEvQa} · {simulacaoQa.lancamentosValidos} lançamento(s) compatível(is){simulacaoQa.lancamentosUnidadeIncompativel > 0 ? ` · ${simulacaoQa.lancamentosUnidadeIncompativel} excluído(s) por unidade` : ""}{simulacaoQa.lancamentosForaDaVersao > 0 ? ` · ${simulacaoQa.lancamentosForaDaVersao} excluído(s) por vínculo de versão` : ""}</small>}<span className="ct-kpi-hint">Ver contexto <ArrowUpRight size={13}/></span></button>}
         <button className="ct-kpi ct-card" type="button" onClick={() => abrir("atividades")}><span className="ct-kpi-head">ATIVIDADES DO PLANO <ListChecks size={18}/></span><strong>{prazoOperacional.totalAtividades} {prazoOperacional.totalAtividades===1?"atividade":"atividades"}</strong><small>{prazoOperacional.semAtualizacao == null ? "Relatos temporais indisponíveis" : `${prazoOperacional.semAtualizacao} sem atualização · ${prazoOperacional.concluidas ?? 0} concluídas por relato`}</small><span className="ct-kpi-hint">Ver contexto <ArrowUpRight size={13}/></span></button>
         <button className="ct-kpi ct-card" type="button" onClick={() => abrir("semana")}><span className="ct-kpi-head">{semana?.situacao === "futura" ? "COMPROMISSOS DA PRÓXIMA SEMANA" : "COMPROMISSOS DA SEMANA"} <ClipboardList size={18}/></span><strong>{semanaEstado === "erro" ? "Indisponível" : semanaEstado === "pendente" ? "Consultando…" : comprometidos == null ? "Sem dados" : comprometidos === 0 ? "Nenhum compromisso" : comprometidos + " compromissos"}</strong><small>{ppcDaSemana != null ? "PPC avaliado: " + numero.format(ppcDaSemana) + "%" : "PPC não apurado"}{semana ? " · " + dataBr(semana.inicio) + " a " + dataBr(semana.fim) : ""}{bloqueadasDaSemana != null ? " · " + bloqueadasDaSemana + " bloqueadas" : ""}</small><span className="ct-kpi-hint">Ver contexto <ArrowUpRight size={13}/></span></button>
       </section>
