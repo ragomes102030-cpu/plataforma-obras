@@ -8504,7 +8504,9 @@ export const appRouter = router({
             phase:node.level>2?node.code.split(".").slice(0,2).join("."):node.code,
             requiresDecompositionReview:true,
             duration:duracao,
-            productivity:indice?.porDia ?? null,
+            // Sem quantidade não há conta: mostrar "6 pt/dia" numa linha que não
+            // tem duração sugerida faria parecer que o cálculo foi feito.
+            productivity:indice && duracao != null ? indice.porDia : null,
             productivityProvisional:Boolean(indice && duracao != null),
             plannedQuantity:quantidade,
             unit:node.unit,
