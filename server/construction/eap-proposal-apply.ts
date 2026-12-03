@@ -36,7 +36,24 @@ export const eapProposalInput = z.object({
     acceptanceCriteria: z.string().trim().max(5000).nullable().optional(),
     decompositionBasis: z.enum(["project", "deliverable", "system", "discipline", "location", "phase", "component", "other"]).nullable().optional(),
     rationale: z.string().trim().max(2000),
+    /**
+     * Confiança do candidato (0 a 1). Obrigatória quando a proposta vem de
+     * extração automática (planta, planilha, catálogo): a tela precisa poder
+     * ordenar e destacar o que é palpite.
+     */
+    confidence: z.number().min(0).max(1).optional(),
+    /** De onde o item veio: camada do DWG, página do PDF, item do catálogo. */
+    evidence: z.string().trim().max(500).optional(),
   })).min(1).max(500),
+  /**
+   * Fila de revisão: códigos que o engenheiro recusou no preview. Eles não
+   * entram na EAP e ficam registrados na auditoria como rejeitados — o silêncio
+   * não pode ser confundido com aceite.
+   */
+  rejeitados: z.array(z.string().trim().min(1).max(32)).max(500).optional(),
+  /** Confiança mínima para aplicar sem confirmação explícita. */
+  confiancaMinima: z.number().min(0).max(1).optional(),
+  aceitarBaixaConfianca: z.boolean().optional(),
 });
 
 /** Aplica uma proposta validada somente na versão de trabalho da obra. */
@@ -73,11 +90,59 @@ export async function applyEapProposalToDraft(args: {
     throw badRequest("A proposta mudou ou contém inconsistências. Atualize a análise da EAP antes de aplicá-la.");
   }
 
+  // ---------------------------------------------------------------- revisão
+  // Fila de revisão da extração: o engenheiro recusa itens na prévia e o que
+  // foi recusado NÃO entra na EAP. Duas travas:
+  //   1. item recusado com filho aceito é conflito (o filho ficaria sem pai);
+  //   2. candidato de baixa confiança exige confirmação explícita.
+  const confiancaMinima = validatedInput.data.confiancaMinima ?? 0.6;
+  const rejeitados = new Set(validatedInput.data.rejeitados ?? []);
+  const aceitarBaixa = validatedInput.data.aceitarBaixaConfianca ?? false;
+  // A normalização da proposta não garante carregar campos novos; a confiança é
+  // lida do contrato de entrada, que é a fonte que o extrator assinou.
+  const confiancaPorCodigo = new Map<string, number>();
+  for (const item of validatedInput.data.nodes) {
+    if (item.code && item.confidence != null) confiancaPorCodigo.set(item.code, item.confidence);
+  }
+  const codigoDoItem = (item: { code?: string; nodeId?: number }) => item.code ?? (item.nodeId == null ? null : `#${item.nodeId}`);
+  const rejeitadosNaProposta = proposal.nodes.filter(item => {
+    const chave = codigoDoItem(item);
+    return chave != null && rejeitados.has(chave);
+  });
+  for (const item of rejeitadosNaProposta) {
+    const chave = codigoDoItem(item);
+    const filhoAceito = proposal.nodes.find(outro =>
+      outro !== item &&
+      outro.parentCode != null &&
+      outro.parentCode === chave &&
+      !rejeitados.has(codigoDoItem(outro) ?? "")
+    );
+    if (filhoAceito) {
+      throw badRequest(`O item ${chave} foi recusado mas o filho ${codigoDoItem(filhoAceito)} continua aceito. Recuse o filho junto ou mantenha o pai.`);
+    }
+  }
+  const aceitos = proposal.nodes.filter(item => {
+    const chave = codigoDoItem(item);
+    return chave == null || !rejeitados.has(chave);
+  });
+  if (!aceitos.length) throw badRequest("Nenhum item foi aceito na revisão da extração; nada foi gravado na EAP.");
+  const baixaConfianca = aceitos.filter(item => (confiancaPorCodigo.get(codigoDoItem(item) ?? "") ?? 1) < confiancaMinima);
+  if (baixaConfianca.length > 0 && !aceitarBaixa) {
+    throw badRequest(
+      `${baixaConfianca.length} item(ns) da extração estão abaixo da confiança mínima (${confiancaMinima}): `
+      + `${baixaConfianca.slice(0, 5).map(item => {
+        const chave = codigoDoItem(item) ?? "?";
+        return `${chave} (${Math.round((confiancaPorCodigo.get(chave) ?? 0) * 100)}%)`;
+      }).join(", ")}. `
+      + "Confirme explicitamente para aplicar, ou recuse estes itens na revisão.",
+    );
+  }
+
   const applied = await db.transaction(async tx => {
     const byCode = new Map(currentNodes.map(node => [node.code, node]));
     let created = 0;
     let updated = 0;
-    for (const item of proposal.nodes) {
+    for (const item of aceitos) {
       if (item.operation === "create") {
         const code = item.code;
         if (!code || byCode.has(code)) throw conflict("O código proposto foi ocupado durante a revisão. Atualize a análise da EAP e tente novamente.");
@@ -139,6 +204,14 @@ export async function applyEapProposalToDraft(args: {
       baselineCreated: false as const,
       approved: false as const,
       validation: proposal.validation,
+      // Trilha da fila de revisão: o que foi recusado continua registrado.
+      revisao: {
+        avaliados: proposal.nodes.length,
+        aplicados: aceitos.length,
+        rejeitados: rejeitadosNaProposta.map(item => codigoDoItem(item)).filter((chave): chave is string => chave != null),
+        baixaConfiancaConfirmada: baixaConfianca.map(item => codigoDoItem(item)).filter((chave): chave is string => chave != null),
+        confiancaMinima,
+      },
     };
   });
   const persistedNodes = await db
@@ -150,7 +223,7 @@ export async function applyEapProposalToDraft(args: {
   const persistedById = new Map(persistedNodes.map(node => [node.id, node]));
   const parentIds = new Set(persistedNodes.flatMap(node => node.parentId == null ? [] : [node.parentId]));
   const parentCodeById = new Map(persistedNodes.map(node => [node.id, node.parentId == null ? null : persistedById.get(node.parentId)?.code ?? null]));
-  const expectedChangesVerified = proposal.nodes.every(item => {
+  const expectedChangesVerified = aceitos.every(item => {
     const persisted = item.operation === "create"
       ? (item.code ? persistedByCode.get(item.code) : undefined)
       : item.operation === "update"
