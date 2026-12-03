@@ -289,6 +289,10 @@ export async function ensureWritablePlanVersion(
             // Peso é herdado como proposta; aprovação é uma decisão da nova
             // versão e nunca pode atravessar o fork histórico.
             physicalWeightApprovedAt: null,
+            // A memória de cálculo acompanha o peso. Sem ela, reabrir a versão
+            // obrigava a redigitar 32 justificativas (obra 28) antes de poder
+            // aprovar de novo — e sem memória o peso nem pode ser aprovado.
+            physicalWeightEvidence: activity.physicalWeightEvidence,
             unit: activity.unit,
             productivity: activity.productivity,
             budgetItemId: activity.budgetItemId,
