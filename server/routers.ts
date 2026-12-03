@@ -9686,14 +9686,22 @@ export const appRouter = router({
         // curva dizia 13,6% e o consolidado 45,2% no mesmo dia — dois números
         // para o mesmo realizado. Com peso aprovado em todas as atividades, a
         // curva passa a usar a mesma régua do consolidado.
-        const comPesoAprovado = activities.every(atividade =>
+        // A base do peso é a versão CORRENTE. `activities` traz todas as versões
+        // (inclusive histórico superseded, sem peso aprovado), então exigir
+        // aprovação em `activities` nunca daria verdadeiro e a curva cairia
+        // sempre na quantidade.
+        const versaoCorrente = await getCurrentPlanVersion(input.projectId);
+        const atividadesDaBase = versaoCorrente
+          ? activities.filter(atividade => atividade.versionId === versaoCorrente.id)
+          : activities;
+        const comPesoAprovado = atividadesDaBase.length > 0 && atividadesDaBase.every(atividade =>
           atividade.physicalWeightApprovedAt != null && Number(atividade.physicalWeight ?? 0) > 0);
         const totalPeso = comPesoAprovado
-          ? activities.reduce((soma, atividade) => soma + Number(atividade.physicalWeight), 0)
+          ? atividadesDaBase.reduce((soma, atividade) => soma + Number(atividade.physicalWeight), 0)
           : 0;
         const usarPesoFisico = comPesoAprovado && totalPeso > 0;
         const basis = usarPesoFisico ? "approved_physical_weight" as const : "planned_quantity" as const;
-        const pesoPorAtividade = new Map(activities.map(atividade => [atividade.id, Number(atividade.physicalWeight ?? 0)]));
+        const pesoPorAtividade = new Map(atividadesDaBase.map(atividade => [atividade.id, Number(atividade.physicalWeight ?? 0)]));
         const execucaoPorAtividade = new Map<number, { day: string; qty: number }[]>();
         for (const entry of entries) {
           const day = localIso(new Date(entry.productionDate));
@@ -9704,7 +9712,7 @@ export const appRouter = router({
         for (const lista of execucaoPorAtividade.values()) lista.sort((a, b) => a.day.localeCompare(b.day));
         const percentualPonderadoPorPeso = (dayKey: string, tipo: "planejado" | "realizado") => {
           let soma = 0;
-          for (const atividade of activities) {
+          for (const atividade of atividadesDaBase) {
             const peso = pesoPorAtividade.get(atividade.id) ?? 0;
             if (peso <= 0) continue;
             const planejada = Number(atividade.plannedQuantity ?? 0);
