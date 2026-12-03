@@ -6443,6 +6443,125 @@ export const appRouter = router({
           created: true as const,
         };
       }),
+    /**
+     * Cria as atividades da proposta de uma vez.
+     *
+     * Por que existe: a proposta de 19 serviços era adicionada linha a linha, e
+     * a PRIMEIRA criação abre um fork da versão de trabalho — depois disso os
+     * ids da proposta envelhecem e as linhas seguintes falhavam em silêncio
+     * (obra 33: 2 de 19 criadas, com a segunda duração errada). Aqui a lista é
+     * resolvida pelo CÓDIGO do pacote dentro da versão gravável, na mesma
+     * transação, e o resultado diz o que entrou e o que ficou de fora, com
+     * motivo.
+     */
+    criarAtividadesDaProposta: protectedProcedure
+      .input(z.object({
+        projectId: z.number().int().positive(),
+        itens: z.array(z.object({
+          codigo: z.string().trim().min(1).max(32),
+          durationDays: z.number().int().positive().optional(),
+          plannedQuantity: z.number().positive().optional(),
+          productivity: z.number().positive().optional(),
+          unit: z.string().trim().min(1).max(32).optional(),
+        })).min(1).max(500),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        await requireApprovedEapVersion(db, input.projectId);
+        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+
+        const nodes = await db.select().from(wbsNodes)
+          .where(and(eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, writable.id)));
+        const porCodigo = new Map(nodes.map(node => [node.code, node]));
+        const existentes = await db.select({ wbsCode: scheduleActivities.wbsCode }).from(scheduleActivities)
+          .where(and(eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.versionId, writable.id)));
+        const codigosComAtividade = new Set(existentes.map(item => item.wbsCode));
+        const unidades = await db.select({ name: productionUnits.name }).from(productionUnits)
+          .where(eq(productionUnits.projectId, input.projectId));
+        const nomesUnidades = new Set(unidades.map(unidade => unidade.name.trim()));
+
+        const criadas: Array<{ codigo: string; id: number; durationDays: number }> = [];
+        const ignoradas: Array<{ codigo: string; motivo: string }> = [];
+
+        for (const item of input.itens) {
+          const node = porCodigo.get(item.codigo);
+          if (!node) { ignoradas.push({ codigo: item.codigo, motivo: "Pacote não encontrado na versão de trabalho." }); continue; }
+          if (!isTerminalEapNode(node.nodeType)) { ignoradas.push({ codigo: item.codigo, motivo: "Não é folha terminal da EAP." }); continue; }
+          if (codigosComAtividade.has(item.codigo)) { ignoradas.push({ codigo: item.codigo, motivo: "Já existe atividade para este pacote." }); continue; }
+
+          let durationDays: number;
+          try {
+            durationDays = resolveActivityDuration({
+              durationDays: item.durationDays,
+              plannedQuantity: item.plannedQuantity,
+              productivity: item.productivity,
+            });
+          } catch (error) {
+            ignoradas.push({ codigo: item.codigo, motivo: error instanceof Error ? error.message : "Duração inválida." });
+            continue;
+          }
+
+          const localOperacional = node.location?.trim() && nomesUnidades.has(node.location.trim()) ? node.location.trim() : null;
+          const externalId = `ACT-${input.projectId}-${randomUUID()}`;
+          const plannedQuantity = item.plannedQuantity != null
+            ? item.plannedQuantity.toFixed(3)
+            : node.plannedQuantity ?? null;
+
+          const created = await db.transaction(async tx => {
+            const [row] = await tx.insert(scheduleActivities).values({
+              projectId: input.projectId,
+              wbsNodeId: node.id,
+              externalId,
+              wbsCode: node.code,
+              eapRef: node.code,
+              name: node.name,
+              pavimento: localOperacional,
+              phase: "Execução",
+              startOffset: 0,
+              durationDays,
+              plannedQuantity,
+              productivity: item.productivity != null ? item.productivity.toFixed(3) : null,
+              unit: item.unit ?? node.unit ?? null,
+              sortOrder: node.sortOrder * 1000 + node.id,
+              versionId: writable.id,
+            }).returning({ id: scheduleActivities.id });
+            await tx.insert(projectAuditEvents).values({
+              projectId: input.projectId,
+              userId: ctx.user.id,
+              action: "activity_created",
+              payload: {
+                activityId: row.id,
+                externalId,
+                eapRef: node.code,
+                wbsCode: node.code,
+                name: node.name,
+                durationDays,
+                durationSource: item.durationDays != null ? "explicit" : "derived",
+                planVersionId: writable.id,
+                origem: "proposta_em_lote",
+                createdAt: new Date().toISOString(),
+              },
+            });
+            return row.id;
+          });
+
+          codigosComAtividade.add(item.codigo);
+          criadas.push({ codigo: item.codigo, id: created, durationDays });
+        }
+
+        if (criadas.length) {
+          await recalcularAvancoReal(db, input.projectId);
+          await recomputeProjectProgress(db, input.projectId);
+        }
+        return {
+          criadas,
+          ignoradas,
+          versionId: writable.id,
+          versionNumber: writable.versionNumber,
+        };
+      }),
     atualizarAtividade: protectedProcedure
       .input(z.object({
         projectId: z.number().int().positive(),
