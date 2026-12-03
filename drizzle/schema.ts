@@ -638,6 +638,15 @@ export const wbsNodes = pgTable(
       .notNull(),
     unit: varchar("unit", { length: 32 }),
     plannedQuantity: numeric("plannedQuantity", { precision: 14, scale: 3 }),
+    /**
+     * Prazo lido no documento da obra (planilha, memorial, cronograma anexado).
+     *
+     * A EAP guarda unidade e quantidade; a duração pertence à atividade. Só que
+     * o prazo já existe no documento que originou o pacote — e, sem um campo, ele
+     * morria na extração e o engenheiro redigitava. Quando presente, a proposta
+     * de atividades usa ESTE número, e não o índice provisório de produtividade.
+     */
+    plannedDurationDays: integer("plannedDurationDays"),
     versionId: integer("versionId").references(() => projectPlanVersions.id),
     sortOrder: integer("sortOrder").default(0).notNull(),
     createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),

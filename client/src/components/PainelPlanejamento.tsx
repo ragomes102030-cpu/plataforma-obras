@@ -16,6 +16,8 @@ type ProposalItem = {
   /** Produtividade provisória por serviço, em unidade/dia por equipe. */
   productivity?: number | null;
   productivityProvisional?: boolean;
+  /** De onde veio a duração: prazo do documento ou índice provisório. */
+  durationSource?: "documento" | "indice_provisorio" | null;
   plannedQuantity: number | null;
   unit?: string | null;
   location?: string | null;
@@ -568,7 +570,11 @@ export function PainelPlanejamento({ projetoId }: Props) {
                   />
                 </td>
                 <td className="unit-col">{item.unit ?? "—"}</td>
-                <td className="prod-col">{item.productivity != null ? <span title={item.rationale}>{item.productivity} {item.unit ?? ""}/dia{item.productivityProvisional ? " · provisório" : ""}</span> : "—"}</td>
+                <td className="prod-col">{item.durationSource === "documento"
+                  ? <span title="Prazo lido no documento enviado; confira contra a sua produtividade antes de aprovar.">prazo do documento</span>
+                  : item.productivity != null
+                    ? <span title={item.rationale}>{item.productivity} {item.unit ?? ""}/dia{item.productivityProvisional ? " · provisório" : ""}</span>
+                    : "—"}</td>
                 <td className="qtd-col">{item.plannedQuantity != null ? `${item.plannedQuantity}${item.unit ? ` ${item.unit}` : ""}` : "—"}</td>
                 <td className="qtd-col">—</td>
                 <td className="status-col"><span className="pl-status-badge revisar">Revisar</span></td>

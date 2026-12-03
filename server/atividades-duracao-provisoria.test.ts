@@ -120,6 +120,27 @@ describe("proposta de atividades com duração provisória", () => {
     expect(tomadas.rationale).toContain("Sem quantidade medida");
   });
 
+  it("o prazo lido no documento vence o índice provisório", async () => {
+    const db = drizzlePglite(pg);
+    const [grupo] = await db.select().from(wbsNodes).where(eq(wbsNodes.code, "1.1"));
+    // A planilha do engenheiro já dizia 6 dias para esta parede; 96/12 daria 8.
+    await db.insert(wbsNodes).values({
+      projectId, versionId: grupo!.versionId, parentId: grupo!.id, code: "1.1.3", name: "PAREDES-ALVENARIA (prazo do documento)",
+      level: 3, nodeType: "pacote", unit: "m²", plannedQuantity: "96.000", plannedDurationDays: 6,
+      decompositionBasis: "discipline", description: "Alvenaria com prazo lido na planilha.",
+      inclusions: "Alvenaria 96 m² em 6 dias.", exclusions: "Reboco.",
+      responsible: "Mestre de obras", acceptanceCriteria: "Medição acumulada de 96 m².",
+    }).returning({ id: wbsNodes.id });
+
+    const proposta = await caller.planning.generateFromEap({ projectId });
+    const comPrazo = proposta.proposal.find(item => item.wbsCode === "1.1.3")!;
+    expect(comPrazo.duration).toBe(6);
+    expect(comPrazo.durationSource).toBe("documento");
+    // Sem estimativa: a produtividade fica em branco, quem mandou foi o documento.
+    expect(comPrazo.productivity).toBeNull();
+    expect(comPrazo.rationale).toContain("Duração lida no documento da obra: 6 dia(s)");
+  });
+
   it("a atividade criada nasce com a produtividade que gerou a duração", async () => {
     const proposta = await caller.planning.generateFromEap({ projectId });
     const parede = proposta.proposal.find(item => item.wbsCode === "1.1.1")!;

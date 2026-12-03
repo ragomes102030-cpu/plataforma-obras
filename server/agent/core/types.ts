@@ -82,6 +82,8 @@ export interface ArquimedesEapProposal {
     location?: string | null;
     unit?: string | null;
     plannedQuantity?: number | null;
+    /** Prazo lido no documento de origem (planilha, memorial, cronograma). */
+    plannedDurationDays?: number | null;
     description?: string | null;
     inclusions?: string | null;
     exclusions?: string | null;
