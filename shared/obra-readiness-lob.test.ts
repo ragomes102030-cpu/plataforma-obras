@@ -4,9 +4,11 @@ import { avaliarProntidaoObra } from "./obra-readiness";
 /**
  * LINHA DE BALANÇO NÃO SE APLICA À OBRA DE UNIDADE ÚNICA.
  *
- * Loja, casa e reforma não têm pavimentos para repetir o serviço. Cobrar vínculo
- * com unidade física ali transformava a ausência de unidades em barreira
- * permanente, com a LOB na manchete do painel de quem só quer planejar prazo.
+ * Loja, casa e reforma não têm pavimentos para repetir o serviço. A decisão de
+ * "se aplica" mora no snapshot (que conhece unidades físicas e a classificação
+ * declarada pelo engenheiro); a prontidão apenas respeita o número que recebe.
+ * Sem essa separação, a LOB virava manchete permanente de quem só quer planejar
+ * prazo, e uma segunda regra aqui divergia da primeira.
  */
 
 const base = {
@@ -22,18 +24,16 @@ const base = {
 } as const;
 
 describe("prontidão da obra e Linha de Balanço", () => {
-  it("obra sem unidade física não é barrada por falta de vínculo na LOB", () => {
-    // Mesmo que a contagem chegue com serviços sem vínculo, sem unidade física
-    // não há o que distribuir: a LOB está fora de escopo nesta obra.
+  it("obra de unidade única chega com zero pendência de LOB e não é barrada", () => {
     const resultado = avaliarProntidaoObra({
       ...base,
-      lob: { parcelas: 0, foraJanelaCpm: 0, orfas: 0, unidadesFisicas: 0, atividadesSemLocalOperacional: 8 },
+      lob: { parcelas: 0, foraJanelaCpm: 0, orfas: 0, unidadesFisicas: 0, atividadesSemLocalOperacional: 0 },
     });
     expect(resultado.etapas.execucao.bloqueios.map(item => item.codigo)).not.toContain("LOB_ATIVIDADES_SEM_UNIDADE");
     expect(resultado.prontoParaPlanejamento).toBe(true);
   });
 
-  it("obra com unidades físicas e serviços sem vínculo continua avisando", () => {
+  it("obra com repetição declarada mantém o aviso de serviço sem unidade física", () => {
     const resultado = avaliarProntidaoObra({
       ...base,
       lob: { parcelas: 0, foraJanelaCpm: 0, orfas: 0, unidadesFisicas: 12, atividadesSemLocalOperacional: 5 },

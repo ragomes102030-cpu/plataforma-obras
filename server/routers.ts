@@ -5663,12 +5663,27 @@ export const appRouter = router({
           baseline: { existe: Boolean(baseline), aprovada: baseline?.status === "ativa" },
           // Linha de Balanço só existe quando há unidade física para repetir.
           // Obra de unidade única (loja, casa, reforma) não tem o que distribuir:
-          // cobrar vínculo ali virava a manchete do painel para sempre.
-          lob: { parcelas: lobSegments.length, foraJanelaCpm: lobForaJanela, orfas: lobOrfas, parcelasEmLocaisDidaticos, unidadesFisicas: unidadesDaObra.length, atividadesSemLocalOperacional: unidadesDaObra.length === 0 ? 0 : activities.filter(item =>
-            !atividadeIdsComUnidadeFisica.has(item.id) &&
-            !atividadeIdsComParcelaLob.has(item.id) &&
-            !activitiesClassifiedOutsideLob.has(item.id)
-          ).length },
+          // cobrar vínculo ali virava a manchete do painel para sempre. Mas se o
+          // engenheiro marcou alguma atividade como aplicável à LOB, ele disse
+          // que a repetição EXISTE — e aí a falta de unidade física é pendência
+          // real, não ausência de escopo.
+          lob: (() => {
+            const temRepeticaoDeclarada = unidadesDaObra.length > 0
+              || activities.some(item => applicabilityByActivity.get(item.id)?.applicability === "aplicavel");
+            const semLocal = activities.filter(item =>
+              !atividadeIdsComUnidadeFisica.has(item.id) &&
+              !atividadeIdsComParcelaLob.has(item.id) &&
+              !activitiesClassifiedOutsideLob.has(item.id)
+            ).length;
+            return {
+              parcelas: lobSegments.length,
+              foraJanelaCpm: lobForaJanela,
+              orfas: lobOrfas,
+              parcelasEmLocaisDidaticos,
+              unidadesFisicas: unidadesDaObra.length,
+              atividadesSemLocalOperacional: temRepeticaoDeclarada ? semLocal : 0,
+            };
+          })(),
           execucao: { medicoes: approvedMeasurementRows.length, comUnidade: measurementItemRows.length, confirmadas: approvedMeasurementRows.length },
         });
       }),
