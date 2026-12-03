@@ -219,6 +219,11 @@ export type NoDaProposta = {
   unit?: UnidadeDeEap | null;
   plannedQuantity?: number | null;
   decompositionBasis?: "project" | "discipline" | "deliverable" | "location" | null;
+  /** Dicionário do pacote: o que o documento permite afirmar. */
+  description?: string | null;
+  inclusions?: string | null;
+  exclusions?: string | null;
+  acceptanceCriteria?: string | null;
   rationale: string;
   confidence: number;
   evidence: string;
@@ -263,6 +268,21 @@ export function propostaDaExtracao(
     name: raiz,
     nodeType: "grupo",
     decompositionBasis: "discipline",
+    // O dicionário do topo registra como o escopo foi delimitado: a cobertura
+    // dos filhos é o documento, não uma lista inventada.
+    description: umaLinha(
+      `Escopo dos serviços lidos em ${resultado.arquivo} (${resultado.fonte}). `
+      + `${resultado.itens.length} serviço(s) distribuído(s) em ${porGrupo.size} grupo(s) por disciplina.`,
+      5000,
+    ),
+    inclusions: umaLinha(
+      `Inclui os serviços reconhecidos no documento: ${Array.from(porGrupo.keys()).join("; ")}.`,
+      5000,
+    ),
+    exclusions: umaLinha(
+      "Não inclui serviços que não constam do documento enviado nem itens cuja quantidade não pôde ser medida.",
+      5000,
+    ),
     rationale: `Raiz criada a partir de ${resultado.arquivo} (${resultado.fonte}). Nada foi aplicado: os serviços abaixo dependem da revisão do engenheiro.`,
     confidence: 1,
     evidence: `${resultado.fonte}: ${resultado.arquivo}`,
@@ -279,6 +299,16 @@ export function propostaDaExtracao(
       name: umaLinha(grupo, 220),
       nodeType: "grupo",
       decompositionBasis: "discipline",
+      // O grupo declara o que os filhos cobrem — é o que permite julgar a
+      // regra dos 100% sem depender de interpretação.
+      description: umaLinha(
+        `${grupo}: ${itens.length} serviço(s) lido(s) do documento (${itens.map(item => item.descricao).join("; ")}).`,
+        5000,
+      ),
+      inclusions: umaLinha(
+        `Inclui ${itens.map(item => item.descricao).join("; ")}.`,
+        5000,
+      ),
       rationale: `${itens.length} serviço(s) reconhecido(s) no documento para este grupo.`,
       confidence: 1,
       evidence: `${itens.length} item(ns) classificados como "${grupo}".`,
@@ -290,6 +320,9 @@ export function propostaDaExtracao(
       if (item.quantidade == null) detalhe.push("Quantidade não medida no arquivo.");
       if (item.duracaoDias != null) detalhe.push(`Prazo lido: ${item.duracaoDias} dia(s).`);
       detalhe.push(`Confiança da extração: ${Math.round(confianca * 100)}%.`);
+      const medido = item.quantidade == null
+        ? null
+        : `${item.quantidade}${item.unidade ? ` ${item.unidade}` : ""}`;
       nodes.push({
         operation: "create",
         parentCode: codigoGrupo,
@@ -299,6 +332,26 @@ export function propostaDaExtracao(
         unit: item.unidade,
         plannedQuantity: item.quantidade,
         decompositionBasis: "discipline",
+        // Dicionário derivado do documento — o que a extração permite afirmar.
+        // O que é decisão técnica (responsável, critério de aceitação específico
+        // de projeto) continua pendente para o engenheiro.
+        description: umaLinha(`Serviço identificado em ${item.origem} do documento ${resultado.arquivo}. ${item.evidencia}`, 5000),
+        inclusions: umaLinha(
+          medido
+            ? `Execução de ${item.descricao}: ${medido}, medidos em ${item.origem}.`
+            : `Execução de ${item.descricao}; a quantidade não é medida no documento e precisa de levantamento.`,
+          5000,
+        ),
+        exclusions: umaLinha(
+          `Não inclui serviços sem correspondência em ${item.origem} nem itens não medidos no documento.`,
+          5000,
+        ),
+        acceptanceCriteria: umaLinha(
+          medido
+            ? `Recebimento por medição acumulada de ${medido} executados e conferidos no local.`
+            : "Recebimento por conferência no local; a quantidade deve ser levantada antes da medição.",
+          5000,
+        ),
         rationale: umaLinha(detalhe.join(" "), 2000),
         confidence: confianca,
         evidence: umaLinha(item.evidencia, 500),
