@@ -64,8 +64,21 @@ describe("extrator de DXF", () => {
     expect(parede!.evidencia).toContain("m²");
   });
 
-  it("devolve pendência clara quando nada é reconhecido", () => {
-    const semServico = [
+  it("traz serviço de camada de ponto sem inventar quantidade", () => {
+    const comEletrica = [
+      par(0, "SECTION"), par(2, "ENTITIES"),
+      par(0, "CIRCLE"), par(8, "ELETRICA-TOMADAS"), par(10, 1), par(20, 1), par(40, 0.1),
+      par(0, "CIRCLE"), par(8, "ELETRICA-TOMADAS"), par(10, 3), par(20, 1), par(40, 0.1),
+      par(0, "ENDSEC"), par(0, "EOF"),
+    ].join("\n");
+    const resultado = extrairDeDxf(comEletrica, "eletrica.dxf");
+    const tomadas = resultado.itens.find(item => item.descricao === "ELETRICA-TOMADAS");
+    expect(tomadas).toMatchObject({ grupo: "Instalações elétricas", unidade: "pt", quantidade: null });
+    expect(tomadas!.confianca).toBeLessThan(0.6);
+    expect(tomadas!.evidencia).toContain("2 elemento(s)");
+  });
+
+  it("devolve pendência clara quando nada é reconhecido", () => {    const semServico = [
       par(0, "SECTION"), par(2, "ENTITIES"),
       par(0, "LINE"), par(8, "X-123"), par(10, 0), par(20, 0), par(11, 1), par(21, 1),
       par(0, "ENDSEC"), par(0, "EOF"),

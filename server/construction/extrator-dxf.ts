@@ -230,9 +230,11 @@ export function extrairDeDxf(conteudo: Buffer | string, arquivo: string): Result
     const area = converterArea(geometria.area);
     const comprimento = converterComprimento(geometria.comprimento);
 
+    let gerouDoBloco = false;
     for (const [bloco, quantidade] of geometria.blocos) {
       const doBloco = classificarServico(bloco);
       if (!doBloco) continue;
+      gerouDoBloco = true;
       itens.push({
         codigo: null,
         descricao: bloco,
@@ -276,6 +278,21 @@ export function extrairDeDxf(conteudo: Buffer | string, arquivo: string): Result
         origem: `camada ${camada}`,
         confianca: Math.min(classificacao.confianca, 0.8),
         evidencia: `Comprimento das linhas da camada ${camada}: ${comprimento.toFixed(2)} ${fator == null ? "unid do desenho" : "m"}.`,
+      });
+    } else if (!gerouDoBloco && classificacao.unidade !== "m²" && classificacao.unidade !== "ml") {
+      // Ponto, unidade e verba não se medem pelo desenho: o serviço existe, a
+      // quantidade não. Sai como candidato sem quantidade — declarado, não
+      // escondido.
+      itens.push({
+        codigo: null,
+        descricao: camada,
+        unidade: classificacao.unidade,
+        quantidade: null,
+        duracaoDias: null,
+        grupo: classificacao.grupo,
+        origem: `camada ${camada}`,
+        confianca: 0.5,
+        evidencia: `Camada ${camada} tem ${geometria.entidades} elemento(s) desenhado(s); a quantidade não é medida pelo desenho (unidade ${classificacao.unidade}).`,
       });
     }
   }
