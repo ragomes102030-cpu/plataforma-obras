@@ -3059,22 +3059,36 @@ export const appRouter = router({
           .where(eq(productionEntries.projectId, input.projectId));
         const oldActivities = entries.length
           ? await db
-              .select({ id: scheduleActivities.id, eapRef: scheduleActivities.eapRef })
+              .select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode, eapRef: scheduleActivities.eapRef })
               .from(scheduleActivities)
               .where(inArray(scheduleActivities.id, entries.map((entry) => entry.activityId)))
           : [];
         const currentActivities = await db
-          .select({ id: scheduleActivities.id, eapRef: scheduleActivities.eapRef })
+          .select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode, eapRef: scheduleActivities.eapRef })
           .from(scheduleActivities)
           .where(and(eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.versionId, currentVersion.id)));
-        const byEap = new Map(currentActivities.map((activity) => [activity.eapRef, activity.id]));
-        const oldById = new Map(oldActivities.map((activity) => [activity.id, activity.eapRef]));
+        // Mesma regra de vínculo da grade e do painel: o código da EAP decide, e
+        // código duplicado não é adivinhado. Antes daqui saía um Map simples de
+        // `eapRef`, em que código repetido ficava com a ÚLTIMA atividade — o
+        // revínculo reescrevia a medição na atividade errada em silêncio.
+        const porCodigo = indexarAtividadesPorCodigo(currentActivities);
+        const porEapRef = new Map<string, number | null>();
+        for (const atividade of currentActivities) {
+          const ref = (atividade.eapRef ?? "").trim();
+          if (!ref) continue;
+          porEapRef.set(ref, porEapRef.has(ref) ? null : atividade.id);
+        }
+        const oldById = new Map(oldActivities.map((activity) => [activity.id, activity]));
         let relinked = 0;
         let unresolved = 0;
         for (const entry of entries) {
-          const eapRef = oldById.get(entry.activityId);
-          const newActivityId = eapRef ? byEap.get(eapRef) : undefined;
-          if (!newActivityId) {
+          const antiga = oldById.get(entry.activityId);
+          const codigo = (antiga?.wbsCode ?? "").trim();
+          const ref = (antiga?.eapRef ?? "").trim();
+          const newActivityId =
+            (codigo ? porCodigo.get(codigo) : undefined) ??
+            (ref ? porEapRef.get(ref) ?? undefined : undefined);
+          if (newActivityId == null) {
             unresolved += 1;
             continue;
           }
