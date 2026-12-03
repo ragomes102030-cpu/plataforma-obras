@@ -9652,7 +9652,7 @@ export const appRouter = router({
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
         const [project] = await db.select({ plannedStart: projects.plannedStart }).from(projects).where(eq(projects.id, input.projectId)).limit(1);
         const activities = await db.select().from(scheduleActivities).where(and(eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.exemplo, 0)));
-        const entries = await db.select({ productionDate: productionEntries.productionDate, quantity: productionEntries.quantity, activityId: productionEntries.activityId }).from(productionEntries)
+        const entries = await db.select({ productionDate: productionEntries.productionDate, quantity: productionEntries.quantity, activityId: productionEntries.activityId, codigoEap: scheduleActivities.wbsCode }).from(productionEntries)
           .innerJoin(scheduleActivities, and(
             eq(productionEntries.activityId, scheduleActivities.id),
             eq(scheduleActivities.exemplo, 0),
@@ -9702,14 +9702,19 @@ export const appRouter = router({
         const usarPesoFisico = comPesoAprovado && totalPeso > 0;
         const basis = usarPesoFisico ? "approved_physical_weight" as const : "planned_quantity" as const;
         const pesoPorAtividade = new Map(atividadesDaBase.map(atividade => [atividade.id, Number(atividade.physicalWeight ?? 0)]));
-        const execucaoPorAtividade = new Map<number, { day: string; qty: number }[]>();
+        const execucaoPorCodigo = new Map<string, { day: string; qty: number }[]>();
         for (const entry of entries) {
+          // A execução é encontrada pelo CÓDIGO da EAP, não pelo id: o lançamento
+          // pode estar preso a uma atividade de versão anterior (o fork troca os
+          // ids) e some da curva se o vínculo for por id — foi o que dava
+          // "realizado 0%" com 28 apontamentos confirmados na obra 27.
+          const codigo = entry.codigoEap ?? String(entry.activityId);
           const day = localIso(new Date(entry.productionDate));
-          const lista = execucaoPorAtividade.get(entry.activityId) ?? [];
+          const lista = execucaoPorCodigo.get(codigo) ?? [];
           lista.push({ day, qty: Number(entry.quantity) });
-          execucaoPorAtividade.set(entry.activityId, lista);
+          execucaoPorCodigo.set(codigo, lista);
         }
-        for (const lista of execucaoPorAtividade.values()) lista.sort((a, b) => a.day.localeCompare(b.day));
+        for (const lista of execucaoPorCodigo.values()) lista.sort((a, b) => a.day.localeCompare(b.day));
         const percentualPonderadoPorPeso = (dayKey: string, tipo: "planejado" | "realizado") => {
           let soma = 0;
           for (const atividade of atividadesDaBase) {
@@ -9724,7 +9729,7 @@ export const appRouter = router({
               fracao = Math.max(0, Math.min(1, (indice - inicio + 1) / duracao));
             } else if (planejada > 0) {
               let executado = 0;
-              for (const item of execucaoPorAtividade.get(atividade.id) ?? []) {
+              for (const item of execucaoPorCodigo.get(atividade.wbsCode ?? String(atividade.id)) ?? []) {
                 if (item.day > dayKey) break;
                 executado += item.qty;
               }
