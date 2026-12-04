@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { createHash, randomUUID } from "node:crypto";
-import { indexarAtividadesPorCodigo, resolverAtividadeDaProducao } from "../shared/producao-vinculo";
+import { indexarAtividadesPorCodigo, mapearIdsPorCodigo, resolverAtividadeDaProducao } from "../shared/producao-vinculo";
 import { isClearlyQaExampleNote } from "../shared/production-entries";
 import { ACTIVITY_SCHEDULE_STATUSES, validarAtualizacaoDePrazo } from "../shared/activity-schedule-update";
 import { calcularPrevisaoDePrazo } from "../shared/activity-schedule-forecast";
@@ -787,6 +787,29 @@ async function getCurrentPlanVersionId(
 }
 
 type ActivityLobApplicability = { applicability: "aplicavel" | "fora_lob"; reason: string | null };
+
+/**
+ * Mapa `id antigo → id atual` das atividades da obra, pelo código da EAP.
+ *
+ * Relato de prazo e compromisso semanal nascem presos a um id de atividade. Ao
+ * reabrir o plano (informar local, peso, atividade nova), as atividades ganham
+ * ids novos e o histórico fica apontando para os velhos — e as telas que filtram
+ * por id perdem tudo: na obra 35, reabrir para informar o local apagou da tela
+ * 11 relatos de campo e 15 compromissos, derrubando PPC e previsão.
+ */
+async function mapaDeIdsPorCodigoDaEap(
+  db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
+  projectId: number,
+  versionId: number | null,
+): Promise<Map<number, number>> {
+  const todas = await db
+    .select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode, versionId: scheduleActivities.versionId })
+    .from(scheduleActivities)
+    .where(eq(scheduleActivities.projectId, projectId));
+  const daVersao = (item: { versionId: number | null }) =>
+    versionId == null ? item.versionId == null : item.versionId === versionId;
+  return mapearIdsPorCodigo(todas.filter(item => !daVersao(item)), todas.filter(daVersao));
+}
 
 async function loadActivityLobApplicability(
   db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
@@ -8424,10 +8447,16 @@ export const appRouter = router({
                 inArray(scheduleDependencies.successorId, activityIds),
               ))
           : [];
+        // Relato de versão anterior conta para a atividade ATUAL do mesmo código,
+        // mas só como HERANÇA: relato da versão corrente manda sempre. Sem essa
+        // ordem, um "bloqueado" antigo (mesma posição, versão morta) engolia o
+        // relato atual e derrubava a previsão.
+        const mapaDeIds = await mapaDeIdsPorCodigoDaEap(db, input.projectId, versionId);
         const updateRows = activityIds.length
           ? await db.select({
               id: activityScheduleUpdates.id,
               activityId: activityScheduleUpdates.activityId,
+              versionId: activityScheduleUpdates.versionId,
               positionDate: activityScheduleUpdates.positionDate,
               status: activityScheduleUpdates.status,
               actualStartDate: activityScheduleUpdates.actualStartDate,
@@ -8439,18 +8468,22 @@ export const appRouter = router({
               createdAt: activityScheduleUpdates.createdAt,
             }).from(activityScheduleUpdates).where(and(
               eq(activityScheduleUpdates.projectId, input.projectId),
-              versionId == null ? isNull(activityScheduleUpdates.versionId) : eq(activityScheduleUpdates.versionId, versionId),
               lte(activityScheduleUpdates.positionDate, asOf),
-              inArray(activityScheduleUpdates.activityId, activityIds),
             )).orderBy(desc(activityScheduleUpdates.positionDate), desc(activityScheduleUpdates.createdAt), desc(activityScheduleUpdates.id))
           : [];
-        const supersededIds = new Set(updateRows.flatMap(update => update.supersedesId == null ? [] : [update.supersedesId]));
+        const updatesDaVersao = updateRows
+          .map(update => ({ ...update, activityId: mapaDeIds.get(update.activityId) ?? update.activityId }))
+          .filter(update => activityIds.includes(update.activityId));
+        const ehDaVersaoAtual = (update: { versionId: number | null }) =>
+          versionId == null ? update.versionId == null : update.versionId === versionId;
+        const supersededIds = new Set(updatesDaVersao.flatMap(update => update.supersedesId == null ? [] : [update.supersedesId]));
         const currentByActivity = new Map<number, typeof updateRows[number]>();
-        for (const update of updateRows) {
-          if (update.status !== "relato_invalidado" && !supersededIds.has(update.id) && !currentByActivity.has(update.activityId)) {
-            currentByActivity.set(update.activityId, update);
-          }
-        }
+        const definirSeVigente = (update: typeof updateRows[number]) => {
+          if (update.status === "relato_invalidado" || supersededIds.has(update.id)) return;
+          if (!currentByActivity.has(update.activityId)) currentByActivity.set(update.activityId, update);
+        };
+        for (const update of updatesDaVersao) if (ehDaVersaoAtual(update)) definirSeVigente(update);
+        for (const update of updatesDaVersao) if (!ehDaVersaoAtual(update)) definirSeVigente(update);
         const totalActivities = activities.length;
         const activitiesWithUpdate = currentByActivity.size;
         const activitiesWithoutUpdate = Math.max(0, totalActivities - activitiesWithUpdate);
@@ -8596,6 +8629,7 @@ export const appRouter = router({
           ? await db.select({
               id: activityScheduleUpdates.id,
               activityId: activityScheduleUpdates.activityId,
+              versionId: activityScheduleUpdates.versionId,
               positionDate: activityScheduleUpdates.positionDate,
               status: activityScheduleUpdates.status,
               actualStartDate: activityScheduleUpdates.actualStartDate,
@@ -8607,17 +8641,25 @@ export const appRouter = router({
               createdAt: activityScheduleUpdates.createdAt,
             }).from(activityScheduleUpdates).where(and(
               eq(activityScheduleUpdates.projectId, input.projectId),
-              versionId == null ? isNull(activityScheduleUpdates.versionId) : eq(activityScheduleUpdates.versionId, versionId),
-              inArray(activityScheduleUpdates.activityId, activityIds),
             )).orderBy(desc(activityScheduleUpdates.positionDate), desc(activityScheduleUpdates.createdAt), desc(activityScheduleUpdates.id))
           : [];
-        const supersededIds = new Set(updates.flatMap(update => update.supersedesId == null ? [] : [update.supersedesId]));
+        // Relato de versão anterior vale para a atividade atual do mesmo código,
+        // mas como HERANÇA: o relato da versão corrente tem prioridade.
+        const mapaDeIdsDoResumo = versionId === null ? new Map<number, number>() : await mapaDeIdsPorCodigoDaEap(db, input.projectId, versionId);
+        const updatesDaVersao = updates
+          .map(update => ({ ...update, activityId: mapaDeIdsDoResumo.get(update.activityId) ?? update.activityId }))
+          .filter(update => activityIds.includes(update.activityId));
+        const daVersaoCorrente = updatesDaVersao.filter(update =>
+          versionId == null ? update.versionId == null : update.versionId === versionId);
+        const herdados = updatesDaVersao.filter(update => !daVersaoCorrente.includes(update));
+        const supersededIds = new Set(updatesDaVersao.flatMap(update => update.supersedesId == null ? [] : [update.supersedesId]));
         const currentByActivity = new Map<number, typeof updates[number]>();
-        for (const update of updates) {
-          if (update.status !== "relato_invalidado" && !supersededIds.has(update.id) && !currentByActivity.has(update.activityId)) {
-            currentByActivity.set(update.activityId, update);
-          }
-        }
+        const definirSeVigente = (update: typeof updates[number]) => {
+          if (update.status === "relato_invalidado" || supersededIds.has(update.id)) return;
+          if (!currentByActivity.has(update.activityId)) currentByActivity.set(update.activityId, update);
+        };
+        for (const update of daVersaoCorrente) definirSeVigente(update);
+        for (const update of herdados) definirSeVigente(update);
         const statusCounts = { nao_iniciada: 0, em_andamento: 0, concluida: 0, bloqueada: 0 };
         for (const update of currentByActivity.values()) {
           if (update.status in statusCounts) statusCounts[update.status as keyof typeof statusCounts] += 1;

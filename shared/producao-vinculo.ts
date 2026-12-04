@@ -54,6 +54,30 @@ export function indexarAtividadesPorCodigo(
 }
 
 /**
+ * Mapa `id antigo → id atual`, pelo código da EAP.
+ *
+ * Vale para tudo que nasce preso a uma atividade: produção, relato de prazo,
+ * compromisso semanal. Quando o plano é reaberto e as atividades ganham ids
+ * novos, o histórico continua apontando para os ids velhos — e as telas que
+ * filtram por id PERDEM o histórico inteiro (11 relatos e 15 compromissos da
+ * obra 35 sumiram quando a versão foi reaberta para informar o local).
+ */
+export function mapearIdsPorCodigo(
+  anteriores: readonly { id: number; wbsCode: string | null }[],
+  atuais: readonly { id: number; wbsCode: string | null }[],
+): Map<number, number> {
+  const idPorCodigo = indexarAtividadesPorCodigo(atuais);
+  const mapa = new Map<number, number>();
+  for (const anterior of anteriores) {
+    const codigo = (anterior.wbsCode ?? "").trim();
+    if (!codigo) continue;
+    const atual = idPorCodigo.get(codigo);
+    if (atual != null && atual !== anterior.id) mapa.set(anterior.id, atual);
+  }
+  return mapa;
+}
+
+/**
  * Indica quando há lançamentos que ainda podem ser apontados para o plano atual.
  * Tanto códigos preservados entre versões quanto códigos sem correspondência
  * precisam aparecer na revisão; a rotina de revínculo informa os não resolvidos.
