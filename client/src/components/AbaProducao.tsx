@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { localIsoDe } from "@/lib/datas";
 import { PainelLookahead } from "./PainelLookahead";
+import { RegistroDoDia } from "./RegistroDoDia";
 import { ListaLancamentosProducao } from "./ListaLancamentosProducao";
 import { EstadoCarregando } from "./EstadoCarregando";
 import { selectConfirmedProductionEntries } from "@shared/production-entries";
@@ -230,6 +231,8 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
       {/* O lookahead vem antes da grade diária de propósito: a reunião de
           segunda decide o que vai acontecer, e a grade conta o que aconteceu.
           Invertido, o painel vira relatório de fim de semana. */}
+      <RegistroDoDia projetoId={projetoId} />
+
       <PainelLookahead projetoId={projetoId} />
 
       <div className="xl-cartoes">
