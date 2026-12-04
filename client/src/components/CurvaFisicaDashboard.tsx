@@ -16,6 +16,7 @@ import {
   coberturaDeProducao,
 } from "@shared/curva-fisica";
 import { isPhysicalWeightQaEvidence } from "@shared/physical-weight-qa";
+import { lancamentosDaVersaoAtual } from "@shared/producao-vinculo";
 import { cpmResultadoAusente } from "@shared/posicao-no-plano";
 import { dateAt, indexOf } from "@shared/work-calendar";
 
@@ -106,13 +107,17 @@ export function CurvaFisicaDashboard({
         actualPercent: 0,
       }))
     );
-    const entradas = producao.data
+    // O lançamento digitado antes do fork aponta para a atividade da versão
+    // anterior; o servidor já resolve o id vigente pelo código da EAP
+    // (`activityAtualId`). Somar pelo id gravado fazia a curva dizer "0 de 19
+    // atividades têm produção confirmada" numa obra com 48,3% medidos — o
+    // Controle casava por código e a curva, por id.
+    const entradas = lancamentosDaVersaoAtual(producao.data)
       .filter(
         e =>
           e.status === "confirmada" &&
           e.unidadeCompativel === true &&
           Number(e.exemplo ?? 0) !== 1 &&
-          e.vinculo === "atual" &&
           (!(e.productionDate instanceof Date) || Number.isFinite(e.productionDate.getTime())) &&
           base.porAtividade.has(e.activityId)
       )

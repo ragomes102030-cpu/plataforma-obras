@@ -8,6 +8,10 @@ import {
   wbsNodes,
 } from "../../drizzle/schema";
 import { getDb } from "../db";
+import {
+  revincularProducaoAVersao,
+  type ResultadoRevinculoProducao,
+} from "./revinculo-producao";
 
 export type PlanVersionStatus = "draft" | "proposed" | "approved" | "superseded";
 
@@ -482,7 +486,11 @@ export async function approveCurrentPlanVersion(
   projectId: number,
   decisionId: number,
   userId: number
-): Promise<{ id: number; versionNumber: number }> {
+): Promise<{
+  id: number;
+  versionNumber: number;
+  revinculo: ResultadoRevinculoProducao;
+}> {
   const ensured = await ensureWritablePlanVersion(projectId, userId);
   const db = requireDatabase(await getDb());
 
@@ -524,7 +532,14 @@ export async function approveCurrentPlanVersion(
       .returning({ id: projectPlanVersions.id });
     if (!approved) throw new Error("A versão não pôde ser aprovada.");
   });
-  return { id: ensured.id, versionNumber: ensured.versionNumber };
+
+  // A versão aprovada passa a ser a referência da obra: a produção que ficou
+  // apontando para os ids da geração anterior é relida pelo código da EAP e
+  // reescrita aqui. Sem isso a tela de Controle (que casa por código) mostra
+  // 48,3% e a curva física (que casa por id) mostra 0 de 19 — as duas leem o
+  // mesmo banco e uma delas está errada.
+  const revinculo = await revincularProducaoAVersao(db, projectId, ensured.id);
+  return { id: ensured.id, versionNumber: ensured.versionNumber, revinculo };
 }
 
 /** Retorna a versão de maior número sem criar ou alterar estado. */

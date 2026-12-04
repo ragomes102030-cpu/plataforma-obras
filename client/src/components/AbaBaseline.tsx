@@ -62,10 +62,14 @@ export function AbaBaseline({ projetoId }: Props) {
   // nenhum caminho na interface para resolver.
   const aprovar = trpc.planning.aprovarVersaoDeTrabalho.useMutation({
     onSuccess: async resultado => {
+      const religadas =
+        resultado.revinculo.relinked > 0
+          ? ` ${resultado.revinculo.relinked} medição(ões) passaram a apontar para esta versão pelo código da EAP.`
+          : "";
       setMensagem(
         resultado.jaEstavaAprovada
           ? `A versão v${resultado.versionNumber} já estava aprovada.`
-          : `Versão v${resultado.versionNumber} aprovada. Confira o CPM e os critérios de captura da baseline.`
+          : `Versão v${resultado.versionNumber} aprovada.${religadas} Confira o CPM e os critérios de captura da baseline.`
       );
       await revalidarPlanejamentoDaObra(utils, projetoId);
     },
