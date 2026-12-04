@@ -46,6 +46,20 @@ describe("extrator de planilha", () => {
     expect(resultado.itens.every(item => item.descricao !== "Total")).toBe(true);
   });
 
+  it("lê a coluna de local quando a planilha declara ambiente", () => {
+    const pasta = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(pasta, XLSX.utils.aoa_to_sheet([
+      ["Serviço", "Und", "Qtde", "Local"],
+      ["Piso porcelanato", "m²", 96, "Térreo"],
+      ["Forro de gesso", "m²", 78, "Térreo"],
+      ["Porta de alumínio", "un", 2, "Fachada"],
+    ]), "S");
+    const buffer = XLSX.write(pasta, { type: "buffer", bookType: "xlsx" }) as Buffer;
+    const resultado = extrairDePlanilha(buffer, "com-local.xlsx");
+    expect(resultado.itens.map(item => item.local)).toEqual(["Térreo", "Térreo", "Fachada"]);
+    expect(resultado.itens[0]!.evidencia).toContain("local Térreo");
+  });
+
   it("declara pendência quando não há prazo em nenhuma linha", () => {
     const pasta = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(pasta, XLSX.utils.aoa_to_sheet([

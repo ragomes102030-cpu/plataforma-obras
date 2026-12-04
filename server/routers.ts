@@ -7003,6 +7003,95 @@ export const appRouter = router({
           semIndice,
         };
       }),
+    /**
+     * Define o local de execução de todos os serviços de uma vez.
+     *
+     * Obra de unidade única (loja, casa, galpão) tem UM local para todos os
+     * serviços. Sem esta ação, o engenheiro abria a ficha de cada atividade para
+     * digitar "Térreo" — e deixava "Local a definir" em 19 linhas, o que trava a
+     * Linha de Balanço e a leitura operacional do cronograma.
+     *
+     * Escreve nos dois lugares que a tela lê: `schedule_activities.pavimento`
+     * (campo operacional, usado pela LOB e pelo avanço) e `wbs_nodes.location`
+     * (dicionário da EAP). A unidade física é cadastrada se ainda não existir —
+     * sem unidade cadastrada, o local não é reconhecido como operacional.
+     */
+    definirLocalDosServicos: protectedProcedure
+      .input(z.object({
+        projectId: z.number().int().positive(),
+        local: z.string().trim().min(2).max(180),
+        sobrescrever: z.boolean().default(false),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const versao = await getCurrentPlanVersion(input.projectId);
+        if (!versao || !["draft", "proposed"].includes(versao.status)) {
+          throw conflict("Abra uma versão de trabalho antes de definir o local dos serviços.");
+        }
+        const local = input.local.trim();
+
+        const existentes = await db.select({ id: productionUnits.id, name: productionUnits.name, code: productionUnits.code })
+          .from(productionUnits).where(eq(productionUnits.projectId, input.projectId));
+        const jaExiste = existentes.find(unidade => unidade.name.trim().toLowerCase() === local.toLowerCase());
+        let unidadeId = jaExiste?.id ?? null;
+        let unidadeCriada = false;
+        if (!unidadeId) {
+          const proximoIndice = existentes.length + 1;
+          const [criada] = await db.insert(productionUnits).values({
+            projectId: input.projectId,
+            code: `U${proximoIndice}`.slice(0, 32),
+            name: local,
+            unitType: "Local de execução",
+            sortOrder: proximoIndice,
+          }).returning({ id: productionUnits.id });
+          unidadeId = criada.id;
+          unidadeCriada = true;
+        }
+
+        const atividades = await db.select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode, pavimento: scheduleActivities.pavimento })
+          .from(scheduleActivities)
+          .where(and(eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.versionId, versao.id)));
+        const alvo = atividades.filter(atividade => input.sobrescrever || !atividade.pavimento?.trim());
+
+        const nos = await db.select({ id: wbsNodes.id, code: wbsNodes.code, location: wbsNodes.location })
+          .from(wbsNodes)
+          .where(and(eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, versao.id)));
+        const alvoNos = nos.filter(no => input.sobrescrever || !no.location?.trim());
+
+        await db.transaction(async tx => {
+          for (const atividade of alvo) {
+            await tx.update(scheduleActivities).set({ pavimento: local }).where(eq(scheduleActivities.id, atividade.id));
+          }
+          for (const no of alvoNos) {
+            await tx.update(wbsNodes).set({ location: local }).where(eq(wbsNodes.id, no.id));
+          }
+          await tx.insert(projectAuditEvents).values({
+            projectId: input.projectId,
+            userId: ctx.user.id,
+            action: "activity_location_bulk_set",
+            payload: {
+              versionId: versao.id,
+              local,
+              unidadeId,
+              unidadeCriada,
+              atividadesAtualizadas: alvo.length,
+              eapAtualizadas: alvoNos.length,
+              sobrescrever: input.sobrescrever,
+              at: new Date().toISOString(),
+            },
+          });
+        });
+
+        return {
+          unidadeId,
+          unidadeCriada,
+          atividadesAtualizadas: alvo.length,
+          eapAtualizadas: alvoNos.length,
+          totalAtividades: atividades.length,
+        };
+      }),
     aprovarPesosFisicos: protectedProcedure
       .input(z.object({ projectId: z.number().int().positive() }))
       .mutation(async ({ ctx, input }) => {

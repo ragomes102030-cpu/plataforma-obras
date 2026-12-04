@@ -205,6 +205,36 @@
   padding:13px;
 }
 .planejamento-area .pl-atividades-metrics strong {font-size:19px}
+
+/* Local de execução em bloco: uma decisão para a obra inteira. */
+.pl-local-servicos {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:12px 14px;
+  border:1px solid #dbe6eb;
+  border-radius:9px;
+  background:#fff;
+}
+.pl-local-servicos>div:first-child {min-width:240px; flex:1 1 320px}
+.pl-local-servicos strong {display:block; font-size:12px; color:#3c5a66}
+.pl-local-servicos span {display:block; margin-top:3px; font-size:11px; color:#6d818b; line-height:1.45}
+.pl-local-servicos-form {display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+.pl-local-servicos-form input {
+  border:1px solid #cfdae0;
+  border-radius:6px;
+  padding:8px 10px;
+  font:inherit;
+  font-size:13px;
+  min-width:200px;
+  color:#2c3a47;
+}
+@media (max-width:720px) {
+  .pl-local-servicos-form,
+  .pl-local-servicos-form input {width:100%}
+}
 .planejamento-area .pl-atividades-toolbar {
   padding:10px 12px;
   min-height:45px;
