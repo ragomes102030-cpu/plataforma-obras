@@ -174,4 +174,26 @@ describe("dashboard não transforma dado ausente em desempenho zero", () => {
     expect(html).toContain("10/02/2027");
     expect(html).toContain("+19 dia(s) após o plano calculado");
   });
+
+  it("mostra a média de PPC quando a semana corrente ainda não foi avaliada", () => {
+    const html = renderToStaticMarkup(createElement(ControlTowerDashboard, {
+      ...props,
+      prontidao: prontidao("disponivel", "sem_orcamento"),
+      ppc: null,
+      ppcMedio: 84.6,
+      semana: {
+        numero: 9,
+        inicio: "2026-11-30",
+        fim: "2026-12-06",
+        situacao: "corrente",
+        bloqueadas: 0,
+        ppc: null,
+        pendentes: 2,
+        compromissos: 2,
+        atividades: [],
+      } as never,
+    }));
+    expect(html).toContain("PPC médio das semanas avaliadas: 84,6%");
+    expect(html).not.toContain("PPC não apurado");
+  });
 });
