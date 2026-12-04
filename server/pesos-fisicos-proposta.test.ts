@@ -120,10 +120,20 @@ describe("proposta de pesos físicos por esforço", () => {
     expect(atividades.every(item => item.physicalWeightApprovedAt != null)).toBe(true);
   });
 
-  it("recusa proposta em versão já aprovada, para não mexer em peso congelado", async () => {
+  it("propõe pesos na versão aprovada sem abrir versão nova — e não aprova sozinho", async () => {
+    // Peso é dado de medição: recalculá-lo não muda escopo, dependência nem
+    // prazo. Antes era preciso reabrir o plano (fork com ids novos) só para isso,
+    // e a produção já lançada ficava órfã no caminho.
     const db = drizzlePglite(pg);
     await db.update(projectPlanVersions).set({ status: "approved" })
       .where(eq(projectPlanVersions.projectId, projectId));
-    await expect(caller.planning.proporPesosFisicos({ projectId })).rejects.toThrow(/versão de trabalho/i);
+    const proposta = await caller.planning.proporPesosFisicos({ projectId });
+    expect(proposta.propostos).toBe(3);
+    const versoes = await db.select().from(projectPlanVersions).where(eq(projectPlanVersions.projectId, projectId));
+    expect(versoes).toHaveLength(1);
+    expect(versoes[0]!.status).toBe("approved");
+    const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
+    // Propôs, não aprovou: a decisão continua sendo do engenheiro.
+    expect(atividades.every(item => item.physicalWeightApprovedAt == null)).toBe(true);
   });
 });

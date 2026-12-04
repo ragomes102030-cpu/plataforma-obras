@@ -294,6 +294,7 @@ import {
   listPlanVersionDetails,
 } from "./construction/plan-versions";
 import { revincularProducaoAVersao } from "./construction/revinculo-producao";
+import { decidirEdicaoDaAtividade } from "./construction/edicao-em-vigor";
 import { redeDePrecedencia } from "../shared/sequenciamento";
 
 /** TTL cache para queries pesadas (catálogo SEINFRA ~11k itens, reconcile ~29s). */
@@ -6813,19 +6814,86 @@ export const appRouter = router({
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
-        const [activity] = await db.select().from(scheduleActivities).where(and(eq(scheduleActivities.id, input.atividadeId), eq(scheduleActivities.projectId, input.projectId))).limit(1);
-        if (!activity) throw notFound("Atividade não encontrada nesta obra.");
+        const [linhaEditada] = await db.select().from(scheduleActivities).where(and(eq(scheduleActivities.id, input.atividadeId), eq(scheduleActivities.projectId, input.projectId))).limit(1);
+        if (!linhaEditada) throw notFound("Atividade não encontrada nesta obra.");
+        let activity = linhaEditada;
+
+        // Atividade sem versão (nó adotado na criação da obra) é reconciliada
+        // antes de qualquer decisão: sem `versionId` não há versão para editar.
         if (activity.versionId == null) {
-          throw conflict("A atividade está sem versão de plano; ela precisa ser reconciliada antes de ser editada.");
+          await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+          const [reconciliada] = await db.select().from(scheduleActivities).where(eq(scheduleActivities.id, input.atividadeId)).limit(1);
+          if (!reconciliada) throw notFound("Atividade não encontrada nesta obra.");
+          activity = reconciliada;
         }
-        const [activityVersion] = await db
-          .select({ status: projectPlanVersions.status })
-          .from(projectPlanVersions)
-          .where(and(eq(projectPlanVersions.id, activity.versionId), eq(projectPlanVersions.projectId, input.projectId)))
+
+        /**
+         * A IDENTIDADE DA ATIVIDADE É O CÓDIGO DA EAP, NÃO O ID DA LINHA.
+         *
+         * Id muda a cada geração do plano. A tela pode estar mostrando a linha de
+         * uma versão anterior (bastidor aberto, cache de 3 s, aprovação feita em
+         * outra aba): em vez de recusar por "id não pertence à versão atual", a
+         * edição é aplicada na atividade do MESMO CÓDIGO na versão corrente.
+         */
+        const versaoCorrente = await getCurrentPlanVersion(input.projectId);
+        if (!versaoCorrente) {
+          throw conflict("A obra não tem versão de planejamento. Gere a EAP antes de editar atividades.");
+        }
+        if (activity.versionId !== versaoCorrente.id) {
+          const [naCorrente] = await db.select().from(scheduleActivities).where(and(
+            eq(scheduleActivities.projectId, input.projectId),
+            eq(scheduleActivities.versionId, versaoCorrente.id),
+            eq(scheduleActivities.wbsCode, activity.wbsCode),
+          )).limit(1);
+          if (!naCorrente) {
+            throw conflict(`A atividade ${activity.wbsCode} não existe na versão corrente do plano (v${versaoCorrente.versionNumber}). Recarregue a tela.`);
+          }
+          activity = naCorrente;
+        }
+
+        // Produção confirmada deste SERVIÇO, em qualquer geração do plano.
+        const [producaoDoServico] = await db.select({ id: productionEntries.id })
+          .from(productionEntries)
+          .innerJoin(scheduleActivities, eq(productionEntries.activityId, scheduleActivities.id))
+          .where(and(
+            eq(productionEntries.projectId, input.projectId),
+            eq(productionEntries.status, "confirmada"),
+            eq(scheduleActivities.wbsCode, activity.wbsCode),
+          ))
           .limit(1);
-        if (!activityVersion || !["draft", "proposed"].includes(activityVersion.status)) {
-          throw conflict("A versão aprovada/histórica está congelada. Abra uma nova versão de trabalho antes de editar a atividade.");
+
+        /**
+         * Onde esta edição cai — decidido pela regra do domínio
+         * (`construction/edicao-em-vigor`):
+         *   • dado de medição sem produção → na versão aprovada, com auditoria;
+         *   • prazo/marco, ou medição com produção → versão de trabalho, aberta
+         *     aqui mesmo (o engenheiro não precisa saber que ela existe).
+         */
+        const decisaoDeEdicao = decidirEdicaoDaAtividade({
+          campo: input.campo,
+          statusDaVersao: versaoCorrente.status,
+          temProducaoConfirmada: Boolean(producaoDoServico),
+        });
+        let versaoDeTrabalho: number | null = null;
+        if (
+          decisaoDeEdicao.destino === "versao_de_trabalho" &&
+          versaoCorrente.status !== "draft" &&
+          versaoCorrente.status !== "proposed"
+        ) {
+          const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+          const [naVersaoDeTrabalho] = await db.select().from(scheduleActivities).where(and(
+            eq(scheduleActivities.projectId, input.projectId),
+            eq(scheduleActivities.versionId, writable.id),
+            eq(scheduleActivities.wbsCode, activity.wbsCode),
+          )).limit(1);
+          if (!naVersaoDeTrabalho) {
+            throw conflict(`Não foi possível localizar ${activity.wbsCode} na versão de trabalho v${writable.versionNumber}.`);
+          }
+          activity = naVersaoDeTrabalho;
+          versaoDeTrabalho = writable.versionNumber;
         }
+        const editadoNaVersaoAprovada =
+          decisaoDeEdicao.destino === "em_vigor" && versaoCorrente.status === "approved";
         const patch: Record<string, unknown> = {};
         if (input.campo !== "peso_fisico" && input.evidenciaPesoFisico !== undefined) {
           throw badRequest("A evidência de peso só pode ser enviada ao editar o peso físico.");
@@ -6972,7 +7040,7 @@ export const appRouter = router({
             ));
           }
           await tx.update(scheduleActivities).set(schedulePatch).where(and(
-            eq(scheduleActivities.id, input.atividadeId),
+            eq(scheduleActivities.id, activity.id),
             eq(scheduleActivities.projectId, input.projectId),
              activity.versionId == null ? isNull(scheduleActivities.versionId) : eq(scheduleActivities.versionId, activity.versionId)
           ));
@@ -6983,7 +7051,7 @@ export const appRouter = router({
           await tx.insert(projectAuditEvents).values({
             projectId: input.projectId,
             userId: ctx.user.id,
-            action: "activity_updated",
+            action: editadoNaVersaoAprovada ? "activity_updated_in_approved_version" : "activity_updated",
             payload: {
               activityId: activity.id,
               externalId: activity.externalId,
@@ -6996,13 +7064,27 @@ export const appRouter = router({
               before,
               after: { ...before, ...patch, cpmInvalidated: invalidatesCpm },
               cpmInvalidated: invalidatesCpm,
+              // Por que gravou aqui: edição em vigor (versão aprovada) ou versão
+              // de trabalho aberta na hora. A trilha tem de responder isso sem
+              // depender de quem estava olhando a tela.
+              alterouVersaoAprovada: editadoNaVersaoAprovada,
+              versaoDeTrabalhoAberta: versaoDeTrabalho,
+              motivoDaDecisao: decisaoDeEdicao.motivo,
               updatedAt: new Date().toISOString(),
             },
           });
         });
 
         await recomputeProjectProgress(db, input.projectId);
-        return { updated: true as const, cpmInvalidated: invalidatesCpm };
+        return {
+          updated: true as const,
+          cpmInvalidated: invalidatesCpm,
+          // A tela repete isto: onde a edição caiu e por quê.
+          motivo: decisaoDeEdicao.motivo,
+          editadoNaVersaoAprovada,
+          versaoDeTrabalhoAberta: versaoDeTrabalho,
+          versaoDaEdicao: activity.versionId,
+        };
       }),
     /**
      * Propõe o peso físico de cada atividade a partir de QUANTIDADE × ESFORÇO.
@@ -7020,9 +7102,7 @@ export const appRouter = router({
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
         const versao = await getCurrentPlanVersion(input.projectId);
-        if (!versao || !["draft", "proposed"].includes(versao.status)) {
-          throw conflict("Abra uma versão de trabalho antes de calcular os pesos físicos.");
-        }
+        if (!versao) throw conflict("A obra não tem versão de planejamento para calcular os pesos físicos.");
         const atividades = await db.select({
           id: scheduleActivities.id,
           wbsCode: scheduleActivities.wbsCode,
@@ -7129,9 +7209,7 @@ export const appRouter = router({
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
         const versao = await getCurrentPlanVersion(input.projectId);
-        if (!versao || !["draft", "proposed"].includes(versao.status)) {
-          throw conflict("Abra uma versão de trabalho antes de definir o local dos serviços.");
-        }
+        if (!versao) throw conflict("A obra não tem versão de planejamento para receber o local dos serviços.");
         const local = input.local.trim();
 
         const existentes = await db.select({ id: productionUnits.id, name: productionUnits.name, code: productionUnits.code })
@@ -7201,7 +7279,7 @@ export const appRouter = router({
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
         const versao = await getCurrentPlanVersion(input.projectId);
-        if (!versao || !["draft", "proposed"].includes(versao.status)) throw conflict("Abra uma versão de trabalho antes de aprovar os pesos físicos.");
+        if (!versao) throw conflict("A obra não tem versão de planejamento para aprovar os pesos físicos.");
         const atividades = await db.select({ id: scheduleActivities.id, peso: scheduleActivities.physicalWeight, quantidade: scheduleActivities.plannedQuantity, evidencia: scheduleActivities.physicalWeightEvidence }).from(scheduleActivities).where(and(
           eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.versionId, versao.id), eq(scheduleActivities.exemplo, 0),
         ));
@@ -9144,6 +9222,7 @@ export const appRouter = router({
           .select({
             id: scheduleActivities.id,
             versionId: scheduleActivities.versionId,
+            wbsCode: scheduleActivities.wbsCode,
           })
           .from(scheduleActivities)
           .where(
@@ -9167,15 +9246,45 @@ export const appRouter = router({
             )
           )
           .limit(1);
+        /**
+         * Dependência é COMPROMISSO de prazo: muda a rede, então vive numa
+         * versão de trabalho. Quando a versão corrente está aprovada, o sistema
+         * abre a versão de trabalho sozinho e resolve as duas pontas pelo CÓDIGO
+         * da EAP — o engenheiro não precisa saber que ela existe, e a versão
+         * aprovada (com a baseline) continua congelada.
+         */
+        let versaoDaEdicao = rows[0].versionId!;
+        let predecessorId = input.predecessorId;
+        let successorId = input.successorId;
+        let versaoDeTrabalho: number | null = null;
         if (!version || !["draft", "proposed"].includes(version.status)) {
-          throw conflict("A versão aprovada/histórica está congelada. Crie uma versão de trabalho antes de criar dependências.");
+          const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+          const codigos = rows.map(row => row.wbsCode);
+          const novas = await db
+            .select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode })
+            .from(scheduleActivities)
+            .where(and(
+              eq(scheduleActivities.projectId, input.projectId),
+              eq(scheduleActivities.versionId, writable.id),
+              inArray(scheduleActivities.wbsCode, codigos),
+            ));
+          const idPorCodigo = new Map(novas.map(item => [item.wbsCode, item.id]));
+          const predecessor = idPorCodigo.get(rows.find(row => row.id === input.predecessorId)!.wbsCode);
+          const successor = idPorCodigo.get(rows.find(row => row.id === input.successorId)!.wbsCode);
+          if (!predecessor || !successor) {
+            throw conflict(`A versão de trabalho v${writable.versionNumber} não tem as duas atividades por código da EAP. Recarregue a tela.`);
+          }
+          predecessorId = predecessor;
+          successorId = successor;
+          versaoDaEdicao = writable.id;
+          versaoDeTrabalho = writable.versionNumber;
         }
-        const writable = { id: rows[0].versionId!, versionNumber: 0, status: version.status as "draft" | "proposed" };
+        const writable = { id: versaoDaEdicao, versionNumber: versaoDeTrabalho ?? 0, status: (version?.status ?? "draft") as "draft" | "proposed" };
         const activities = await db
           .select()
           .from(scheduleActivities)
           .where(and(eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.versionId, writable.id)));
-        const selected = activities.filter(activity => [input.predecessorId, input.successorId].includes(activity.id));
+        const selected = activities.filter(activity => [predecessorId, successorId].includes(activity.id));
         if (selected.some(activity => Number(activity.durationDays) < 1)) {
           throw badRequest("Todas as atividades da rede precisam ter duração válida antes de criar dependências.");
         }
@@ -9184,8 +9293,8 @@ export const appRouter = router({
           .from(scheduleDependencies)
           .where(and(eq(scheduleDependencies.projectId, input.projectId), eq(scheduleDependencies.versionId, writable.id)));
         const duplicate = current.some(item =>
-          item.predecessorId === input.predecessorId &&
-          item.successorId === input.successorId &&
+          item.predecessorId === predecessorId &&
+          item.successorId === successorId &&
           item.type === input.type &&
           Number(item.lag ?? 0) === input.lag
         );
@@ -9194,8 +9303,8 @@ export const appRouter = router({
           id: "candidate",
           projectId: input.projectId,
           externalId: null,
-          predecessorId: String(input.predecessorId),
-          successorId: String(input.successorId),
+          predecessorId: String(predecessorId),
+          successorId: String(successorId),
           type: input.type,
           lag: input.lag,
         };
@@ -9206,10 +9315,17 @@ export const appRouter = router({
         if (!validation.valid) {
           throw badRequest(validation.issues.find(issue => issue.severity === "error")?.message ?? "A dependência criaria uma rede inválida.");
         }
-        const [createdId] = await db.insert(scheduleDependencies).values({ projectId: input.projectId, predecessorId: input.predecessorId, successorId: input.successorId, type: input.type, lag: input.lag, versionId: writable.id }).returning({ id: scheduleDependencies.id });
+        const [createdId] = await db.insert(scheduleDependencies).values({ projectId: input.projectId, predecessorId, successorId, type: input.type, lag: input.lag, versionId: writable.id }).returning({ id: scheduleDependencies.id });
         await markCpmStaleForVersion(db, input.projectId, writable.id);
         const warning = validation.issues.find(issue => issue.code === "disconnected_network")?.message ?? null;
-        return { id: createdId.id, warning };
+        return {
+          id: createdId.id,
+          warning,
+          versaoDeTrabalhoAberta: versaoDeTrabalho,
+          motivo: versaoDeTrabalho
+            ? `Dependência é compromisso de prazo: a versão de trabalho v${versaoDeTrabalho} foi aberta e a versão aprovada anterior continua congelada para comparação.`
+            : "Dependência registrada na versão de trabalho já aberta.",
+        };
       }),
     deleteDependency: protectedProcedure
       .input(z.object({ projectId: z.number().int().positive(), dependencyId: z.number().int().positive() }))
@@ -9224,16 +9340,76 @@ export const appRouter = router({
           .from(projectPlanVersions)
           .where(and(eq(projectPlanVersions.id, versionId), eq(projectPlanVersions.projectId, input.projectId)))
           .limit(1);
+        let versaoDaRemocao = versionId;
+        let dependencyId = input.dependencyId;
+        let versaoDeTrabalho: number | null = null;
+        // Remover vínculo também é mudança de compromisso: na versão aprovada a
+        // versão de trabalho é aberta automaticamente. O vínculo é reencontrado
+        // lá pelos CÓDIGOS das duas pontas, porque o fork recria as dependências
+        // com ids novos.
         if (!version || !["draft", "proposed"].includes(version.status)) {
-          throw conflict("A versão aprovada/histórica está congelada. Crie uma versão de trabalho antes de editar dependências.");
+          const [original] = await db
+            .select({
+              predecessorId: scheduleDependencies.predecessorId,
+              successorId: scheduleDependencies.successorId,
+              type: scheduleDependencies.type,
+              lag: scheduleDependencies.lag,
+            })
+            .from(scheduleDependencies)
+            .where(and(
+              eq(scheduleDependencies.id, input.dependencyId),
+              eq(scheduleDependencies.projectId, input.projectId),
+            ));
+          if (!original) throw notFound("Dependência não encontrada nesta obra.");
+          const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+          const pontas = await db
+            .select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode, versionId: scheduleActivities.versionId })
+            .from(scheduleActivities)
+            .where(and(
+              eq(scheduleActivities.projectId, input.projectId),
+              inArray(scheduleActivities.id, [original.predecessorId, original.successorId]),
+            ));
+          const codigoDe = (id: number) => pontas.find(item => item.id === id)?.wbsCode ?? null;
+          const novasPontas = await db
+            .select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode })
+            .from(scheduleActivities)
+            .where(and(
+              eq(scheduleActivities.projectId, input.projectId),
+              eq(scheduleActivities.versionId, writable.id),
+              inArray(scheduleActivities.wbsCode, [codigoDe(original.predecessorId), codigoDe(original.successorId)].filter((codigo): codigo is string => codigo != null)),
+            ));
+          const idPorCodigo = new Map(novasPontas.map(item => [item.wbsCode, item.id]));
+          const predecessor = idPorCodigo.get(codigoDe(original.predecessorId) ?? "");
+          const successor = idPorCodigo.get(codigoDe(original.successorId) ?? "");
+          const [equivalente] = predecessor && successor
+            ? await db.select({ id: scheduleDependencies.id }).from(scheduleDependencies).where(and(
+                eq(scheduleDependencies.projectId, input.projectId),
+                eq(scheduleDependencies.versionId, writable.id),
+                eq(scheduleDependencies.predecessorId, predecessor),
+                eq(scheduleDependencies.successorId, successor),
+                eq(scheduleDependencies.type, original.type),
+                eq(scheduleDependencies.lag, original.lag),
+              )).limit(1)
+            : [];
+          if (!equivalente) {
+            return {
+              deleted: false as const,
+              versaoDeTrabalhoAberta: writable.versionNumber,
+              dependency: null,
+              motivo: `A versão de trabalho v${writable.versionNumber} foi aberta, mas o vínculo equivalente não existe nela. Recarregue a tela e remova na versão de trabalho.`,
+            };
+          }
+          versaoDaRemocao = writable.id;
+          dependencyId = equivalente.id;
+          versaoDeTrabalho = writable.versionNumber;
         }
         const result = await db.transaction(async tx => {
           const [removed] = await tx
             .delete(scheduleDependencies)
             .where(and(
-              eq(scheduleDependencies.id, input.dependencyId),
+              eq(scheduleDependencies.id, dependencyId),
               eq(scheduleDependencies.projectId, input.projectId),
-              eq(scheduleDependencies.versionId, versionId),
+              eq(scheduleDependencies.versionId, versaoDaRemocao),
             ))
             .returning({
               id: scheduleDependencies.id,
@@ -9253,14 +9429,21 @@ export const appRouter = router({
               successorId: removed.successorId,
               type: removed.type,
               lag: removed.lag,
-              versionId,
+              versionId: versaoDaRemocao,
               at: new Date().toISOString(),
             },
           });
           return removed;
         });
-        await markCpmStaleForVersion(db, input.projectId, versionId);
-        return { deleted: true as const, dependency: result };
+        await markCpmStaleForVersion(db, input.projectId, versaoDaRemocao);
+        return {
+          deleted: true as const,
+          dependency: result,
+          versaoDeTrabalhoAberta: versaoDeTrabalho,
+          motivo: versaoDeTrabalho
+            ? `Remover dependência é mudança de compromisso: a versão de trabalho v${versaoDeTrabalho} foi aberta e o vínculo foi removido nela. A versão aprovada e a baseline continuam congeladas.`
+            : "Dependência removida da versão de trabalho aberta.",
+        };
       }),
     createDependencies: protectedProcedure
       .input(

@@ -10,7 +10,12 @@ describe("activity editing regression contract", () => {
     const end = router.indexOf("control: protectedProcedure", start);
     const block = router.slice(start, end);
 
-    expect(block).toContain('action: "activity_updated"');
+    // A ação de auditoria continua "activity_updated" na edição comum; quando a
+    // gravação cai na versão aprovada ela é marcada
+    // "activity_updated_in_approved_version" — as duas formas estão no bloco.
+    expect(block).toContain('"activity_updated"');
+    expect(block).toContain("activity_updated_in_approved_version");
+    expect(block).toContain("motivoDaDecisao");
     expect(block).toContain("cpmInvalidated");
     expect(block).toContain("cpmCalculatedAt: null");
     expect(block).toContain("wbsNodeId: activity.wbsNodeId");

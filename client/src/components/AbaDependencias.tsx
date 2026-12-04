@@ -206,9 +206,11 @@ export function AbaDependencias({ projetoId }: Props) {
 
       {plano.data?.currentVersionStatus === "approved" && plano.data.hasApprovedEap && (
         <div className="pl-planejamento-box">
-          <strong>Versão aprovada/histórica em leitura</strong>
+          <strong>Versão aprovada — a rede muda em versão de trabalho</strong>
           <p className="pl-planejamento-vazio">
-            Para ajustar dependências ou recalcular o cronograma, abra uma versão de trabalho. A versão aprovada e a baseline permanecem preservadas.
+            Dependência é compromisso de prazo: registrar ou remover vínculo abre a versão de trabalho sozinho, pelo
+            código da EAP. A versão aprovada e a baseline continuam congeladas para comparação, e a produção já lançada
+            acompanha a atividade. O botão abaixo só abre a versão antes, quando você quiser revisar a rede inteira.
           </p>
           <button type="button" className="pl-planejamento-secondary" onClick={() => abrirVersao.mutate({ projectId: projetoId })} disabled={abrirVersao.isPending}>
             {abrirVersao.isPending ? "Abrindo versão…" : "Abrir versão de trabalho"}

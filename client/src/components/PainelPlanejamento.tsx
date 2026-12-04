@@ -125,7 +125,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
     },
     onError: error => setMensagem(error.message),
   });
-  const atualizarAtividade = trpc.planning.atualizarAtividade.useMutation({    onSuccess: async result => {
+  const atualizarAtividade = trpc.planning.atualizarAtividade.useMutation({    onSuccess: async resultado => {
       // Solta só a célula salva. O servidor pode ter ajustado o valor (ao mudar
       // a duração para fora da faixa otimista/pessimista ele alarga o lado
       // curto), e o texto digitado mascararia o valor real vindo do banco.
@@ -141,7 +141,16 @@ export function PainelPlanejamento({ projetoId }: Props) {
           return next;
         });
       }
-      setMensagem(result.cpmInvalidated ? "Atividade atualizada. O CPM ficou desatualizado e precisa ser recalculado antes da baseline." : "Atividade atualizada.");
+      // Onde a edição caiu e por quê. Antes a tela só dizia "salvo" e o
+      // engenheiro descobria depois que a versão aprovada estava congelada.
+      const ondeEditou = resultado.versaoDeTrabalhoAberta != null || resultado.editadoNaVersaoAprovada
+        ? ` ${resultado.motivo}`
+        : "";
+      setMensagem(
+        (resultado.cpmInvalidated
+          ? "Atividade atualizada. O CPM ficou desatualizado e precisa ser recalculado antes da baseline."
+          : "Atividade atualizada.") + ondeEditou
+      );
       await Promise.all([
         utils.planning.list.invalidate({ projectId: projetoId }),
         utils.planning.grade.invalidate({ projectId: projetoId }),
@@ -193,16 +202,6 @@ export function PainelPlanejamento({ projetoId }: Props) {
         utils.planning.list.invalidate({ projectId: projetoId }),
         utils.planning.grade.invalidate({ projectId: projetoId }),
         utils.planning.readiness.invalidate({ projectId: projetoId }),
-      ]);
-    },
-    onError: error => setMensagem(error.message),
-  });
-  const reabrirParaPesos = trpc.planning.abrirVersaoDeTrabalho.useMutation({
-    onSuccess: async () => {
-      setMensagem("Versão de trabalho aberta para informar os pesos. Calcule pela quantidade e aprove.");
-      await Promise.all([
-        utils.planning.list.invalidate({ projectId: projetoId }),
-        utils.planning.grade.invalidate({ projectId: projetoId }),
       ]);
     },
     onError: error => setMensagem(error.message),
@@ -474,11 +473,14 @@ export function PainelPlanejamento({ projetoId }: Props) {
             <button
               type="button"
               className="pl-atividades-btn"
-              disabled={reabrirParaPesos.isPending}
-              title="Local é dado de planejamento: precisa de versão de trabalho. Reabrir não apaga a versão aprovada nem a baseline."
-              onClick={() => reabrirParaPesos.mutate({ projectId: projetoId })}
+              disabled={localDosServicos.trim().length < 2 || definirLocal.isPending}
+              title="Local é identificação do serviço: grava na própria versão, com auditoria, sem abrir versão de trabalho."
+              onClick={() => {
+                setMensagem(null);
+                definirLocal.mutate({ projectId: projetoId, local: localDosServicos.trim() });
+              }}
             >
-              {reabrirParaPesos.isPending ? "Reabrindo…" : "Reabrir planejamento para definir o local"}
+              {definirLocal.isPending ? "Aplicando…" : "Aplicar a todos os serviços"}
             </button>
           ) : (
             <button
@@ -535,8 +537,10 @@ export function PainelPlanejamento({ projetoId }: Props) {
       {mensagem && <div className="pl-atividades-alerta" role="alert" data-testid="mensagem-atividades">{mensagem}</div>}
       {plano.data?.currentVersionStatus === "approved" && activities.length > 0 && (
         <div className="pl-atividades-alerta" role="status">
-          <strong>Versão aprovada: campos congelados.</strong> Unidade, quantidade e duração só mudam em versão de trabalho —
-          use <strong>Reabrir planejamento</strong> no bloco acima (a versão aprovada e a baseline continuam intactas).
+          <strong>Versão aprovada, editável no que importa.</strong> Unidade, quantidade, duração, produtividade e peso
+          corrigem aqui mesmo, sem abrir versão e sem nova baseline — fica registrado na auditoria. Só prazo declarado e
+          dependência abrem versão de trabalho; com produção já confirmada na atividade, o sistema abre a versão de
+          trabalho sozinho para não reescrever o realizado.
         </div>
       )}
       {activities.length > 0 && <details className="pl-atividades-fisico-opcional">
@@ -550,12 +554,12 @@ export function PainelPlanejamento({ projetoId }: Props) {
           {plano.data?.currentVersionStatus === "approved" && !resumoPesos.aprovados && (
             <button
               type="button"
-              className="pl-atividades-btn"
-              disabled={reabrirParaPesos.isPending}
-              title="Peso físico se informa em versão de trabalho. Reabrir não apaga a versão aprovada nem a baseline: cria uma versão editável para receber os pesos."
-              onClick={() => reabrirParaPesos.mutate({ projectId: projetoId })}
+              className="pl-atividades-btn secondary"
+              disabled={proporPesos.isPending}
+              title="Peso é dado de medição: calcula por quantidade × homem-hora na própria versão aprovada, com a memória de cálculo. Depois você aprova."
+              onClick={() => { setMensagem(null); proporPesos.mutate({ projectId: projetoId }); }}
             >
-              {reabrirParaPesos.isPending ? "Reabrindo…" : "Reabrir planejamento para informar pesos"}
+              {proporPesos.isPending ? "Calculando pesos…" : "Calcular pesos pela quantidade"}
             </button>
           )}
           {plano.data?.currentVersionStatus !== "approved" && !resumoPesos.aprovados && (
@@ -569,7 +573,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
               {proporPesos.isPending ? "Calculando pesos…" : "Calcular pesos pela quantidade"}
             </button>
           )}
-          {plano.data?.currentVersionStatus !== "approved" && <button type="button" className="pl-atividades-btn" disabled={resumoPesos.aprovados || resumoPesos.completos !== resumoPesos.total || resumoPesos.comQuantidade !== resumoPesos.total || resumoPesos.comEvidencia !== resumoPesos.total || Math.abs(resumoPesos.soma - 100) > 0.01 || aprovarPesos.isPending} onClick={() => aprovarPesos.mutate({ projectId: projetoId })}>Aprovar pesos físicos</button>}
+          {!resumoPesos.aprovados && <button type="button" className="pl-atividades-btn" disabled={resumoPesos.aprovados || resumoPesos.completos !== resumoPesos.total || resumoPesos.comQuantidade !== resumoPesos.total || resumoPesos.comEvidencia !== resumoPesos.total || Math.abs(resumoPesos.soma - 100) > 0.01 || aprovarPesos.isPending} onClick={() => aprovarPesos.mutate({ projectId: projetoId })}>Aprovar pesos físicos</button>}
           {plano.data?.currentVersionStatus === "approved" && !resumoPesos.aprovados && <button type="button" className="pl-atividades-btn secondary"
             disabled={liberandoPesosQa}
             onClick={() => {
@@ -772,8 +776,9 @@ export function PainelPlanejamento({ projetoId }: Props) {
                 </td>
                 <td className="unit-col">
                   {/* Unidade e quantidade nascem AQUI, antes da aprovação: o
-                      Controle recusa lançamento sem unidade planejada, e depois
-                      de aprovar a versão a edição é recusada (congelada). */}
+                      Controle recusa lançamento sem unidade planejada. Depois de
+                      aprovada, a correção continua possível na própria versão
+                      (sem produção confirmada) — ver edicao-em-vigor. */}
                   <input
                     className="pl-duracao-input"
                     type="text"
