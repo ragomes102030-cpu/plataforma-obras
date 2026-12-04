@@ -108,6 +108,7 @@ import { sameEapContent } from "./construction/eap-content";
 import { buildInitialEapProposal } from "./construction/eap-proposal";
 import { semearEapDoCatalogo } from "./construction/eap-seeder";
 import { applyEapProposalToDraft, eapProposalInput } from "./construction/eap-proposal-apply";
+import { planejarRegistroDoDia, registrarDiaInput } from "./construction/registro-do-dia";
 import { ehRecusa, extrairDeDocumento } from "./construction/extrator-documento";
 import { propostaDaExtracao } from "../shared/extracao-planta";
 import { duracaoProvisoria, produtividadeProvisoriaDoServico } from "../shared/produtividade-provisoria";
@@ -2803,8 +2804,143 @@ export const appRouter = router({
         }
         return { id: createdId.id };
       }),
-    createEntries: protectedProcedure
-      .input(
+    /**
+     * Registro do dia: produção e relato de prazo na MESMA ação.
+     *
+     * É a rotina do mestre de obras — "quanto executou" e "como está o serviço".
+     * As duas gravações caem na mesma transação, com as validações que já
+     * existiam em cada caminho (unidade compatível, data não futura, previsão
+     * para em andamento, motivo para bloqueio).
+     */
+    registrarDia: protectedProcedure
+      .input(registrarDiaInput)
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const [atividade] = await db
+          .select({
+            id: scheduleActivities.id,
+            versionId: scheduleActivities.versionId,
+            unit: scheduleActivities.unit,
+            exemplo: scheduleActivities.exemplo,
+            name: scheduleActivities.name,
+            wbsCode: scheduleActivities.wbsCode,
+          })
+          .from(scheduleActivities)
+          .where(and(eq(scheduleActivities.id, input.activityId), eq(scheduleActivities.projectId, input.projectId)))
+          .limit(1);
+        if (!atividade) throw badRequest("A atividade do registro não pertence a esta obra.");
+        const [eap] = await db.select({ id: wbsNodes.id }).from(wbsNodes).where(eq(wbsNodes.projectId, input.projectId)).limit(1);
+        if (!eap) throw badRequest("Monte e valide a EAP antes de registrar o dia.");
+
+        const [inicio] = await db
+          .select({ productionDate: productionEntries.productionDate })
+          .from(productionEntries)
+          .where(and(
+            eq(productionEntries.projectId, input.projectId),
+            eq(productionEntries.activityId, input.activityId),
+            eq(productionEntries.status, "confirmada"),
+          ))
+          .orderBy(productionEntries.productionDate)
+          .limit(1);
+        const [ultima] = await db
+          .select({ productionDate: productionEntries.productionDate })
+          .from(productionEntries)
+          .where(and(
+            eq(productionEntries.projectId, input.projectId),
+            eq(productionEntries.activityId, input.activityId),
+            eq(productionEntries.status, "confirmada"),
+          ))
+          .orderBy(desc(productionEntries.productionDate))
+          .limit(1);
+        const iso = (valor: unknown) => {
+          const data = valor instanceof Date ? valor.toISOString().slice(0, 10) : String(valor ?? "").slice(0, 10);
+          return /^\d{4}-\d{2}-\d{2}$/.test(data) ? data : null;
+        };
+
+        const plano = planejarRegistroDoDia({
+          input,
+          atividade: {
+            id: atividade.id,
+            versionId: atividade.versionId,
+            unidade: atividade.unit,
+            exemplo: Number(atividade.exemplo ?? 0),
+            nome: atividade.name,
+          },
+          hoje: hojeNoBrasil(),
+          inicioReal: iso(inicio?.productionDate),
+          ultimaProducao: iso(ultima?.productionDate),
+        });
+        if (!plano.ok) throw badRequest(plano.erro);
+
+        const gravado = await db.transaction(async tx => {
+          let lancamentoId: number | null = null;
+          if (plano.lancamento) {
+            const [linha] = await tx.insert(productionEntries).values({
+              projectId: input.projectId,
+              activityId: input.activityId,
+              productionDate: dataCivilDaProducao(new Date(`${plano.lancamento.productionDate}T00:00:00Z`)),
+              quantity: plano.lancamento.quantity.toFixed(3),
+              measurementUnit: plano.lancamento.measurementUnit,
+              notes: plano.lancamento.notes,
+              status: "confirmada",
+              exemplo: plano.lancamento.exemplo,
+              createdBy: ctx.user.id,
+            }).returning({ id: productionEntries.id });
+            lancamentoId = linha.id;
+          }
+          let relatoId: number | null = null;
+          if (plano.relato) {
+            const [linha] = await tx.insert(activityScheduleUpdates).values({
+              projectId: input.projectId,
+              activityId: input.activityId,
+              versionId: atividade.versionId,
+              positionDate: plano.relato.positionDate,
+              status: plano.relato.status,
+              actualStartDate: plano.relato.actualStartDate,
+              actualFinishDate: plano.relato.actualFinishDate,
+              remainingDurationDays: plano.relato.remainingDurationDays,
+              forecastFinishDate: plano.relato.forecastFinishDate,
+              blockerReason: plano.relato.blockerReason,
+              note: plano.relato.note,
+              authorUserId: ctx.user.id,
+            }).returning({ id: activityScheduleUpdates.id });
+            relatoId = linha.id;
+          }
+          await tx.insert(projectAuditEvents).values({
+            projectId: input.projectId,
+            userId: ctx.user.id,
+            action: "registro_do_dia",
+            payload: {
+              activityId: input.activityId,
+              wbsCode: atividade.wbsCode,
+              data: input.data,
+              quantidade: plano.lancamento?.quantity ?? null,
+              unidade: plano.lancamento?.measurementUnit ?? null,
+              status: plano.relato?.status ?? null,
+              previsao: plano.relato?.forecastFinishDate ?? null,
+              motivo: plano.relato?.blockerReason ?? null,
+              lancamentoId,
+              relatoId,
+              at: new Date().toISOString(),
+            },
+          });
+          return { lancamentoId, relatoId };
+        });
+
+        if (gravado.lancamentoId != null) {
+          await recalcularAvancoReal(db, input.projectId);
+          await recomputeProjectProgress(db, input.projectId);
+        }
+        return {
+          lancamentoId: gravado.lancamentoId,
+          relatoId: gravado.relatoId,
+          quantidade: plano.lancamento?.quantity ?? null,
+          status: plano.relato?.status ?? null,
+        };
+      }),
+    createEntries: protectedProcedure      .input(
         z.object({
           projectId: z.number().int().positive(),
           entries: z.array(

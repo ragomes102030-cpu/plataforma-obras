@@ -1,0 +1,251 @@
+import { useMemo, useState } from "react";
+import { trpc } from "@/lib/trpc";
+import { ClipboardCheck, Sunrise } from "lucide-react";
+
+/**
+ * REGISTRO DO DIA — duas perguntas para o mestre de obras.
+ *
+ * "Quanto executou hoje?" e "como está o serviço?" viram um registro só, que
+ * grava apontamento confirmado e relato de prazo juntos. O formulário longo
+ * (com início real, duração restante, evidência) continua no inspetor da
+ * atividade, para quem está analisando o cronograma.
+ */
+
+const hojeLocal = () => {
+  const agora = new Date();
+  return new Date(agora.getTime() - agora.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
+const dataBr = (iso: string | null | undefined) =>
+  iso ? new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString("pt-BR", { timeZone: "UTC" }) : "—";
+
+const ESTADOS = [
+  { valor: "em_andamento", rotulo: "Em andamento", dica: "Precisa da previsão de término" },
+  { valor: "concluida", rotulo: "Concluí", dica: "Fecha o serviço no dia do registro" },
+  { valor: "bloqueada", rotulo: "Parado", dica: "Precisa do motivo" },
+  { valor: "nao_iniciada", rotulo: "Não começou", dica: "Só registra o estado" },
+] as const;
+
+const MOTIVOS = [
+  ["material", "Falta material"],
+  ["mao_de_obra", "Falta mão de obra"],
+  ["equipamento", "Equipamento"],
+  ["projeto", "Projeto/detalhe"],
+  ["permissao", "Permissão/liberacão"],
+  ["clima", "Clima"],
+  ["cliente", "Cliente"],
+  ["fornecedor", "Fornecedor"],
+  ["retrabalho", "Retrabalho"],
+  ["frente_trabalho", "Frente não liberada"],
+  ["seguranca", "Segurança"],
+  ["outro", "Outro"],
+] as const;
+
+export function RegistroDoDia({ projetoId }: { projetoId: number }) {
+  const utils = trpc.useUtils();
+  const hoje = hojeLocal();
+  const [data, setData] = useState(hoje);
+  const [atividadeId, setAtividadeId] = useState<number | null>(null);
+  const [quantidade, setQuantidade] = useState("");
+  const [estado, setEstado] = useState<(typeof ESTADOS)[number]["valor"] | "">("");
+  const [previsao, setPrevisao] = useState("");
+  const [motivo, setMotivo] = useState<string>("");
+  const [observacao, setObservacao] = useState("");
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const plano = trpc.planning.list.useQuery({ projectId: projetoId }, { enabled: projetoId > 0 });
+  const situacao = trpc.planning.activityScheduleStatusSummary.useQuery(
+    { projectId: projetoId, asOf: hoje },
+    { enabled: projetoId > 0 },
+  );
+
+  const registrar = trpc.production.registrarDia.useMutation({
+    onSuccess: async resultado => {
+      const partes: string[] = [];
+      if (resultado.lancamentoId != null) partes.push("produção registrada");
+      if (resultado.relatoId != null) partes.push("relato de prazo registrado");
+      setFeedback(partes.length ? `${partes.join(" e ")}.` : "Registro gravado.");
+      setQuantidade("");
+      setObservacao("");
+      setMotivo("");
+      setPrevisao("");
+      await Promise.all([
+        utils.production.entries.invalidate({ projectId: projetoId }),
+        utils.planning.list.invalidate({ projectId: projetoId }),
+        utils.planning.grade.invalidate({ projectId: projetoId }),
+        utils.planning.readiness.invalidate({ projectId: projetoId }),
+        utils.planning.activityScheduleStatusSummary.invalidate({ projectId: projetoId, asOf: hoje }),
+        utils.planning.activityScheduleForecast.invalidate({ projectId: projetoId, asOf: hoje }),
+      ]);
+    },
+    onError: erro => setFeedback(erro.message),
+  });
+
+  const atividades = useMemo(() => {
+    const todas = (plano.data?.activities ?? []).filter(a => Number(a.exemplo ?? 0) !== 1);
+    const relatoPorAtividade = new Map(
+      (situacao.data?.currentStates ?? []).map(estado => [estado.activityId, estado]),
+    );
+    return todas
+      .map(a => ({
+        id: a.id,
+        codigo: a.wbsCode ?? "",
+        nome: a.name,
+        unidade: a.unit ?? "",
+        planejado: a.plannedQuantity == null ? null : Number(a.plannedQuantity),
+        relato: relatoPorAtividade.get(a.id) ?? null,
+      }))
+      .sort((a, b) => a.codigo.localeCompare(b.codigo));
+  }, [plano.data, situacao.data]);
+
+  const selecionada = atividades.find(a => a.id === atividadeId) ?? null;
+  const pendentes = atividades.filter(a => a.relato == null).length;
+  const podeEnviar = Boolean(
+    selecionada
+    && !registrar.isPending
+    && (quantidade.trim() !== "" || estado !== "")
+    && (estado !== "em_andamento" || previsao !== "")
+    && (estado !== "bloqueada" || motivo !== ""),
+  );
+
+  return (
+    <section className="ct-card rdd" aria-labelledby="rdd-titulo" data-testid="registro-do-dia">
+      <header className="rdd-head">
+        <div>
+          <span className="ct-overline"><Sunrise size={13} aria-hidden="true" /> ROTINA DO CANTEIRO</span>
+          <h3 id="rdd-titulo">Registrar o dia</h3>
+          <p>
+            Duas perguntas: quanto executou e como está o serviço. O apontamento entra confirmado
+            e o relato alimenta a previsão de término e o PPC. {pendentes > 0
+              ? `${pendentes} atividade(s) ainda sem relato.`
+              : "Todas as atividades já têm relato."}
+          </p>
+        </div>
+      </header>
+
+      <div className="rdd-form">
+        <label className="rdd-campo">
+          <span>Dia</span>
+          <input type="date" value={data} max={hoje} onChange={evento => setData(evento.target.value)} />
+        </label>
+
+        <label className="rdd-campo rdd-campo-atividade">
+          <span>Serviço</span>
+          <select
+            value={atividadeId ?? ""}
+            onChange={evento => {
+              const id = Number(evento.target.value) || null;
+              setAtividadeId(id);
+              setFeedback(null);
+              const atividade = atividades.find(a => a.id === id);
+              const previsto = atividade?.relato?.forecastFinishDate;
+              setPrevisao(previsto ? String(previsto).slice(0, 10) : "");
+            }}
+          >
+            <option value="">Escolha o serviço…</option>
+            {atividades.map(a => (
+              <option key={a.id} value={a.id}>
+                {a.codigo} — {a.nome}{a.relato ? ` (${a.relato.status.replace("_", " ")})` : " (sem relato)"}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="rdd-campo">
+          <span>Quanto executou hoje?{selecionada?.unidade ? ` (${selecionada.unidade})` : ""}</span>
+          <input
+            value={quantidade}
+            onChange={evento => setQuantidade(evento.target.value)}
+            placeholder="0"
+            inputMode="decimal"
+            aria-label="Quantidade executada hoje"
+          />
+          {selecionada?.planejado != null && (
+            <small>Planejado no serviço: {selecionada.planejado} {selecionada.unidade}</small>
+          )}
+        </label>
+
+        <fieldset className="rdd-estado">
+          <legend>Como está o serviço?</legend>
+          <div className="rdd-estado-linha">
+            {ESTADOS.map(opcao => (
+              <button
+                key={opcao.valor}
+                type="button"
+                className={`rdd-pill${estado === opcao.valor ? " ativo" : ""}`}
+                title={opcao.dica}
+                onClick={() => { setEstado(estado === opcao.valor ? "" : opcao.valor); setFeedback(null); }}
+              >
+                {opcao.rotulo}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {estado === "em_andamento" && (
+          <label className="rdd-campo">
+            <span>Previsão para terminar</span>
+            <input
+              type="date"
+              value={previsao}
+              min={data}
+              onChange={evento => setPrevisao(evento.target.value)}
+            />
+          </label>
+        )}
+
+        {estado === "bloqueada" && (
+          <label className="rdd-campo">
+            <span>Motivo da parada</span>
+            <select value={motivo} onChange={evento => setMotivo(evento.target.value)}>
+              <option value="">Escolha o motivo…</option>
+              {MOTIVOS.map(([valor, rotulo]) => <option key={valor} value={rotulo}>{rotulo}</option>)}
+            </select>
+          </label>
+        )}
+
+        <label className="rdd-campo rdd-campo-obs">
+          <span>Observação</span>
+          <input
+            value={observacao}
+            onChange={evento => setObservacao(evento.target.value)}
+            placeholder="opcional — o que a equipe relatou"
+          />
+        </label>
+
+        <button
+          type="button"
+          className="eap-btn rdd-enviar"
+          disabled={!podeEnviar}
+          onClick={() => {
+            if (!selecionada) return;
+            registrar.mutate({
+              projectId: projetoId,
+              activityId: selecionada.id,
+              data,
+              quantidade: quantidade.trim() ? Number(quantidade.replace(",", ".")) : null,
+              unidade: selecionada.unidade || null,
+              status: estado || null,
+              previsaoTermino: estado === "em_andamento" ? previsao || null : null,
+              motivoBloqueio: estado === "bloqueada" ? motivo || null : null,
+              observacao: observacao.trim() || null,
+            });
+          }}
+        >
+          <ClipboardCheck size={14} aria-hidden="true" />
+          {registrar.isPending ? "Registrando…" : "Registrar o dia"}
+        </button>
+      </div>
+
+      {feedback && <p className="rdd-feedback" role="status">{feedback}</p>}
+
+      {selecionada?.relato && (
+        <p className="rdd-nota">
+          Último relato deste serviço: <strong>{selecionada.relato.status.replace("_", " ")}</strong>
+          {selecionada.relato.forecastFinishDate ? ` · previsão ${dataBr(selecionada.relato.forecastFinishDate)}` : ""}
+          {selecionada.relato.blockerReason ? ` · ${selecionada.relato.blockerReason}` : ""}
+        </p>
+      )}
+    </section>
+  );
+}
