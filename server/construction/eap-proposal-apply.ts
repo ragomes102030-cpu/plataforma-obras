@@ -92,7 +92,18 @@ export async function applyEapProposalToDraft(args: {
     .where(and(eq(wbsNodes.projectId, args.projectId), eq(wbsNodes.versionId, writable.id)));
   const proposal = validateAndNormalizeEapProposal(currentNodes, args.proposal);
   if (!proposal.validation?.valid) {
-    throw badRequest("A proposta mudou ou contém inconsistências. Atualize a análise da EAP antes de aplicá-la.");
+    // Dizer SÓ "a proposta contém inconsistências" deixava o engenheiro sem
+    // saída: era exatamente o que a tela mostrava quando 20 itens caíam sob um
+    // pacote de trabalho (que é terminal). O motivo tem de vir junto.
+    const erros = (proposal.validation?.issues ?? [])
+      .filter(item => item.severity === "error")
+      .slice(0, 5)
+      .map(item => item.message);
+    throw badRequest(
+      "A proposta não pode ser aplicada como está"
+      + (erros.length ? `: ${erros.join(" ")}` : ".")
+      + " Atualize a análise da EAP e revise a estrutura antes de aplicar."
+    );
   }
 
   // ---------------------------------------------------------------- revisão

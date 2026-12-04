@@ -244,7 +244,8 @@ describe("aplicarPropostaEap", () => {
         itemCriado({ nodeType: "pacote" }),
         itemCriado({ parentCode: "1.1", name: "Execução", nodeType: "entrega" }),
       ]),
-    })).rejects.toThrow(/inconsistências/i);
+    // O motivo vai junto: "contém inconsistências" sozinho não diz o que mexer.
+    })).rejects.toThrow(/não pode ser aplicada[\s\S]*pacote/i);
 
     const nodes = await db.select().from(wbsNodes);
     expect(nodes).toHaveLength(1);
