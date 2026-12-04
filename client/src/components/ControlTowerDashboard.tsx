@@ -77,6 +77,8 @@ type Props = {
   semana?: SemanaControl;
   ultimos: LancamentoControl[];
   ppc: number | null;
+  /** Média das semanas já avaliadas; a semana corrente pode não ter PPC ainda. */
+  ppcMedio?: number | null;
   bloqueadas: number | null;
   compromissosPendentes: number | null;
   carregandoComplementos: boolean;
@@ -105,7 +107,7 @@ const destinos: Record<Detalhe, string> = {
 
 export function ControlTowerDashboard({
   projetoId, nomeObra, codigosExemplo, prontidao, prontidaoPesos, simulacaoQa, hoje, resumo, prazoConfianca, prazoOperacional, alertas, valorSemDestino,
-  semana, ultimos, ppc, bloqueadas, compromissosPendentes,
+  semana, ultimos, ppc, ppcMedio, bloqueadas, compromissosPendentes,
   carregandoComplementos, erroComplementos, orcamentoEstado, producaoEstado, semanaEstado, abrirAba,
   roteiroReadiness, roteiroForecast,
 }: Props) {
@@ -205,6 +207,16 @@ export function ControlTowerDashboard({
     : selo.tipo === "atrasada" ? "Atraso identificado" : selo.rotulo;
   const comprometidos = semana?.compromissos ?? null;
   const ppcDaSemana = semana ? semana.ppc : ppc;
+  // A semana corrente pode não ter compromisso avaliado ainda (é normal na
+  // segunda-feira). Nesse caso o card mostra a média das semanas JÁ avaliadas,
+  // rotulada como média — em vez de "não apurado" numa obra com 8 semanas
+  // medidas.
+  const ppcHistorico = ppcDaSemana == null && ppcMedio != null ? ppcMedio : null;
+  const textoPpc = ppcDaSemana != null
+    ? `PPC avaliado: ${numero.format(ppcDaSemana)}%`
+    : ppcHistorico != null
+      ? `PPC médio das semanas avaliadas: ${numero.format(ppcHistorico)}%`
+      : "PPC não apurado";
   const bloqueadasDaSemana = semana ? semana.bloqueadas : bloqueadas;
   const pendentesDaSemana = semana ? semana.pendentes : compromissosPendentes;
   const detalhes: Record<Detalhe, { titulo: string; desc: string; itens: [string, string][]; acao: string }> = {
@@ -221,7 +233,7 @@ export function ControlTowerDashboard({
       ["Total", String(prazoOperacional.totalAtividades)], ["Concluídas", String(prazoOperacional.concluidas ?? "Sem consulta")], ["Em andamento", String(prazoOperacional.emAndamento ?? "Sem consulta")], ["Bloqueadas", String(prazoOperacional.bloqueadas ?? "Sem consulta")], ["Não iniciadas (relato)", String(prazoOperacional.naoIniciadas ?? "Sem consulta")], ["Sem atualização", String(prazoOperacional.semAtualizacao ?? "Sem consulta")], ["Previsão vencida", String(prazoOperacional.atrasadas ?? "Sem consulta")],
     ], acao: "Abrir atividades" },
     semana: { titulo: "Compromissos da semana", desc: "O PPC só deve aparecer quando compromissos tenham sido avaliados; sem registro não significa zero de produção.", itens: [
-      ["Compromissos", comprometidos == null ? "Carregando" : String(comprometidos)], ["PPC", ppc == null ? "Não apurado" : numero.format(ppc) + "%"], ["Restrições abertas", bloqueadas == null ? "Sem dado" : String(bloqueadas)], ["Pendentes", compromissosPendentes == null ? "Sem dado" : String(compromissosPendentes)],
+      ["Compromissos", comprometidos == null ? "Carregando" : String(comprometidos)], ["PPC", ppcDaSemana != null ? numero.format(ppcDaSemana) + "%" : ppcHistorico != null ? numero.format(ppcHistorico) + "% (média das semanas avaliadas)" : "Não apurado"], ["Restrições abertas", bloqueadas == null ? "Sem dado" : String(bloqueadas)], ["Pendentes", compromissosPendentes == null ? "Sem dado" : String(compromissosPendentes)],
     ], acao: "Ver controle da produção" },
     cpm: { titulo: "Impacto no caminho crítico", desc: "Desvio físico não comprova mudança no fim da obra. Verifique precedências, calendário, folgas e baseline no módulo CPM.", itens: [
       ["Status do prazo", prazo.rotulo], ["Desvio de avanço", textoDesvio],
@@ -313,7 +325,7 @@ export function ControlTowerDashboard({
         <button className="ct-kpi ct-card" type="button" onClick={() => abrir("prazo")}><span className="ct-kpi-head">{prazoConfianca.confiavel ? "TÉRMINO CALCULADO" : "PRAZO EM REVISÃO"} <CalendarDays size={18}/></span><strong>{prazoConfianca.confiavel ? dataBr(prazo.fim) : "Não validado"}</strong><small>{prazoConfianca.confiavel ? (prazo.diasRestantes == null ? "Sem prazo definido" : prazo.diasRestantes >= 0 ? prazo.diasRestantes + " dias restantes" : "Prazo vencido") + " · " + percentual(prazo.fracaoDecorrida) + " transcorrido" : prazoConfianca.motivo}</small><span className="ct-kpi-hint">Ver contexto <ArrowUpRight size={13}/></span></button>
         {exibirEv && <button className="ct-kpi ct-card" type="button" onClick={() => abrir("valor")}><span className="ct-kpi-head">VALOR AGREGADO (EV) <Wallet size={18}/></span><strong>{textoEv}</strong><small>{detalheEv}</small>{exibirEvQa && <small data-testid="ev-qa-simulation">EV QA (simulação): {textoEvQa} · {simulacaoQa.lancamentosValidos} lançamento(s) compatível(is){simulacaoQa.lancamentosUnidadeIncompativel > 0 ? ` · ${simulacaoQa.lancamentosUnidadeIncompativel} excluído(s) por unidade` : ""}{simulacaoQa.lancamentosForaDaVersao > 0 ? ` · ${simulacaoQa.lancamentosForaDaVersao} excluído(s) por vínculo de versão` : ""}</small>}<span className="ct-kpi-hint">Ver contexto <ArrowUpRight size={13}/></span></button>}
         <button className="ct-kpi ct-card" type="button" onClick={() => abrir("atividades")}><span className="ct-kpi-head">ATIVIDADES DO PLANO <ListChecks size={18}/></span><strong>{prazoOperacional.totalAtividades} {prazoOperacional.totalAtividades===1?"atividade":"atividades"}</strong><small>{prazoOperacional.semAtualizacao == null ? "Relatos temporais indisponíveis" : `${prazoOperacional.semAtualizacao} sem atualização · ${prazoOperacional.concluidas ?? 0} concluídas por relato`}</small><span className="ct-kpi-hint">Ver contexto <ArrowUpRight size={13}/></span></button>
-        <button className="ct-kpi ct-card" type="button" onClick={() => abrir("semana")}><span className="ct-kpi-head">{semana?.situacao === "futura" ? "COMPROMISSOS DA PRÓXIMA SEMANA" : "COMPROMISSOS DA SEMANA"} <ClipboardList size={18}/></span><strong>{semanaEstado === "erro" ? "Indisponível" : semanaEstado === "pendente" ? "Consultando…" : comprometidos == null ? "Sem dados" : comprometidos === 0 ? "Nenhum compromisso" : comprometidos + " compromissos"}</strong><small>{ppcDaSemana != null ? "PPC avaliado: " + numero.format(ppcDaSemana) + "%" : "PPC não apurado"}{semana ? " · " + dataBr(semana.inicio) + " a " + dataBr(semana.fim) : ""}{bloqueadasDaSemana != null ? " · " + bloqueadasDaSemana + " bloqueadas" : ""}</small><span className="ct-kpi-hint">Ver contexto <ArrowUpRight size={13}/></span></button>
+        <button className="ct-kpi ct-card" type="button" onClick={() => abrir("semana")}><span className="ct-kpi-head">{semana?.situacao === "futura" ? "COMPROMISSOS DA PRÓXIMA SEMANA" : "COMPROMISSOS DA SEMANA"} <ClipboardList size={18}/></span><strong>{semanaEstado === "erro" ? "Indisponível" : semanaEstado === "pendente" ? "Consultando…" : comprometidos == null ? "Sem dados" : comprometidos === 0 ? "Nenhum compromisso" : comprometidos + " compromissos"}</strong><small>{textoPpc}{semana ? " · " + dataBr(semana.inicio) + " a " + dataBr(semana.fim) : ""}{bloqueadasDaSemana != null ? " · " + bloqueadasDaSemana + " bloqueadas" : ""}</small><span className="ct-kpi-hint">Ver contexto <ArrowUpRight size={13}/></span></button>
       </section>
 
       <div className="ct-columns">

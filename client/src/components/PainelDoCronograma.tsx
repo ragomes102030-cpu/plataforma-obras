@@ -602,6 +602,7 @@ export function PainelDoCronograma({
           : "rascunho",
       }))}
       ppc={semana?.ppc ?? null}
+      ppcMedio={lookahead.data?.ppcMedio ?? null}
       bloqueadas={semana?.bloqueadas ?? null}
       compromissosPendentes={semana?.pendentes ?? null}
       carregandoComplementos={carregandoComplementos}
