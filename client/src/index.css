@@ -6552,6 +6552,35 @@ input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
 .scopo-detail-body p { margin:0 0 5px; }
 .scopo-detail-body p:last-child { margin-bottom:0; }
 .scopo-detail-body strong { color:#425c73; }
+/**
+ * O formulário do escopo não tinha layout nenhum.
+ *
+ * `<label>` é INLINE por padrão, e nenhuma regra mudava isso aqui: os campos
+ * corriam como texto na mesma linha, o textarea empurrava os rótulos vizinhos e
+ * o resultado era texto sobre texto — o campo de descrição aparecia por cima de
+ * "Localização" e "Natureza". Uma grade de duas colunas (que vira uma no
+ * celular) resolve o formulário inteiro.
+ */
+.scopo-edit-form .scopo-detail-body {
+  display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));
+  gap:10px 18px; align-items:start; font-size:11px;
+}
+.scopo-edit-form .scopo-detail-body > label,
+.scopo-edit-form .scopo-detail-body > div {
+  display:flex; flex-direction:column; gap:3px; min-width:0;
+}
+.scopo-edit-form .scopo-detail-body > label > strong,
+.scopo-edit-form .scopo-detail-body > div > strong { font-size:10px; }
+.scopo-edit-form .scopo-detail-body input,
+.scopo-edit-form .scopo-detail-body select,
+.scopo-edit-form .scopo-detail-body textarea {
+  width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid #cfdae4;
+  border-radius:4px; font-size:11px; line-height:1.35; background:#fff; color:#22384d;
+}
+.scopo-edit-form .scopo-detail-body textarea { resize:vertical; min-height:96px; }
+/* Campos largos ocupam a linha inteira em vez de espremer a coluna vizinha. */
+.scopo-edit-form .scopo-detail-body > .scopo-campo-largo { grid-column:1 / -1; }
+.scopo-edit-form .scopo-detail-body small { font-size:9.5px; color:#667786; }
 .scopo-trace {
   display:flex; align-items:center; gap:5px; margin-bottom:7px; overflow:auto; white-space:nowrap;
 }

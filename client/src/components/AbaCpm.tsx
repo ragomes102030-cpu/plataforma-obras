@@ -53,14 +53,26 @@ export function AbaCpm({ projetoId }: Props) {
     return { validas, calculadas, criticas, desatualizado, projectDuration, hasStoredCpm, critical };
   }, [activities]);
 
+  const grade = trpc.planning.grade.useQuery(
+    { projectId: projetoId },
+    { enabled: projetoId > 0 }
+  );
+  // O CPM converte dia de trabalho (earlyStart) em DATA a partir do início
+  // planejado da obra. Sem essa data o servidor recusa — e a tela ficava com o
+  // botão habilitado, o clique não produzia nada visível e ninguém dizia que
+  // faltava o início da obra.
+  const inicioDefinido = grade.data?.inicioObra != null;
+
   const problemaRede =
     activities.length === 0
       ? "Crie atividades a partir da EAP aprovada antes de calcular o CPM."
       : resumo.validas.length !== activities.length
         ? `${activities.length - resumo.validas.length} atividade(s) ainda possuem duração inválida.`
-        : activities.length > 1 && dependencies.length === 0
-          ? "A rede ainda não possui dependências. Com mais de uma atividade, o CPM bloqueia redes desconectadas; registre as precedências e os marcos comuns que representem a lógica da obra."
-          : null;
+        : !inicioDefinido
+          ? "Falta o início planejado da obra (aba ESCOPO). O CPM conta dias úteis a partir dessa data; sem ela não existe dia zero para transformar inicio cedo em data."
+          : activities.length > 1 && dependencies.length === 0
+            ? "A rede ainda não possui dependências. Com mais de uma atividade, o CPM bloqueia redes desconectadas; registre as precedências e os marcos comuns que representem a lógica da obra."
+            : null;
 
   if (plano.isPending) {
     return (
@@ -98,13 +110,15 @@ export function AbaCpm({ projetoId }: Props) {
             setMensagem(null);
             calcular.mutate({ projectId: projetoId });
           }}
-          disabled={calcular.isPending || activities.length === 0 || resumo.validas.length !== activities.length}
+          disabled={calcular.isPending || activities.length === 0 || resumo.validas.length !== activities.length || !inicioDefinido}
           title={
             activities.length === 0
               ? "Crie atividades primeiro."
               : resumo.validas.length !== activities.length
                 ? "Todas as atividades precisam de duração válida."
-                : "Executar o cálculo determinístico do CPM."
+                : !inicioDefinido
+                  ? "Defina o início planejado da obra na aba ESCOPO."
+                  : "Executar o cálculo determinístico do CPM."
           }
         >
           <Calculator size={13} />

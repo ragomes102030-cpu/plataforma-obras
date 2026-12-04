@@ -799,7 +799,7 @@ function Obra({
         ) : aba === "riscos" ? (
           <AbaRiscos projetoId={projetoId} />
         ) : aba === "curva-s" ? (
-          <AbaCurvaS projetoId={projetoId} hoje={hoje} />
+          <AbaCurvaS projetoId={projetoId} hoje={hoje} codigosExemplo={exemploPorCodigo} />
         ) : aba === "catalogo" ? (
           <AbaCatalogo />
         ) : aba === "comando" ? (
@@ -852,6 +852,15 @@ function EscopoInicial({ projetoId, obra, localizacao, descricao, tipoDeObra, cu
   const [bdiEditado, setBdiEditado] = useState(bdiDeclarado);
   const [inicioObraEditado, setInicioObraEditado] = useState(() => dataIsoDoProjeto(plannedStart));
   useEffect(() => {
+    // NÃO sobrescreve o que está sendo digitado.
+    //
+    // Este efeito rodava a cada mudança de prop e reescrevia os campos com o
+    // valor do servidor. Como qualquer mutation da obra invalida `projects.list`
+    // e dispara um refetch, digitar a data era impossível: o campo recebia o
+    // valor antigo no meio da digitação e a tecla "sumia". Data é o caso mais
+    // visível (vários caracteres, com o navegador normalizando cada segmento);
+    // descrição e local sofriam do mesmo apagamento em silêncio.
+    if (editando) return;
     setDescricaoEditada(descricao);
     setLocalizacaoEditada(localizacao);
     setTipoDeObraEditado(tipoDeObra);
@@ -860,7 +869,7 @@ function EscopoInicial({ projetoId, obra, localizacao, descricao, tipoDeObra, cu
     setCubMesEditado(cubMes);
     setBdiEditado(bdiDeclarado);
     setInicioObraEditado(dataIsoDoProjeto(plannedStart));
-  }, [descricao, localizacao, tipoDeObra, cubValor, cubUf, cubMes, bdiDeclarado, plannedStart, plannedFinish]);
+  }, [editando, descricao, localizacao, tipoDeObra, cubValor, cubUf, cubMes, bdiDeclarado, plannedStart, plannedFinish]);
   const salvarEscopo = trpc.projects.updateScope.useMutation({
     onSuccess: async (salvo) => {
       // Só encerra a edição depois de confirmar que o período retornado pelo
@@ -1085,7 +1094,7 @@ function EscopoInicial({ projetoId, obra, localizacao, descricao, tipoDeObra, cu
                 <option value="todos">Múltiplas frentes</option>
               </select>
             </label>
-            <label><strong>Descrição de referência e limites da obra</strong>
+            <label className="scopo-campo-largo"><strong>Descrição de referência e limites da obra</strong>
               <textarea value={descricaoEditada} onChange={event => setDescricaoEditada(event.target.value)} maxLength={4000} rows={7} placeholder="Entregas esperadas, limites, premissas, exclusões e pendências." />
               <small>{descricaoEditada.length}/4000 caracteres. Separe fatos informados, premissas didáticas e pendências.</small>
             </label>

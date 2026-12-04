@@ -226,34 +226,60 @@ export async function ensureWritablePlanVersion(
         .orderBy(wbsNodes.level, wbsNodes.sortOrder, wbsNodes.id);
 
       const wbsIdMap = new Map<number, number>();
-      for (const node of baseNodes) {
-        const [inserted] = await tx
+      // Clone em LOTES por nível, não linha a linha.
+      //
+      // Cada `insert` é uma ida e volta ao banco. Na obra 37 (19 nós, 19
+      // atividades, 33 vínculos) o clone linha a linha levava 19 SEGUNDOS —
+      // e como a primeira edição de uma versão aprovada abre o fork, o
+      // engenheiro sentia isso como "cada save leva 30 segundos".
+      //
+      // O lote obriga a mapear os IDs novos sem depender da ordem em que o
+      // banco devolve as linhas: o mapa é por CÓDIGO (a identidade da EAP) e
+      // código repetido no lote é recusado em vez de adivinhado.
+      const niveis = [...new Set(baseNodes.map(node => Number(node.level)))].sort((a, b) => a - b);
+      for (const nivel of niveis) {
+        const lote = baseNodes.filter(node => Number(node.level) === nivel);
+        if (!lote.length) continue;
+        const inseridos = await tx
           .insert(wbsNodes)
-          .values({
-            projectId: node.projectId,
-            externalId: node.externalId,
-            externalUid: node.externalUid,
-            parentId: node.parentId == null ? null : (wbsIdMap.get(node.parentId) ?? null),
-            code: node.code,
-            name: node.name,
-            description: node.description,
-            inclusions: node.inclusions,
-            exclusions: node.exclusions,
-            location: node.location,
-            responsible: node.responsible,
-            acceptanceCriteria: node.acceptanceCriteria,
-            decompositionBasis: node.decompositionBasis,
-            scopeStatus: node.scopeStatus,
-            level: node.level,
-            nodeType: node.nodeType,
-            unit: node.unit,
-            plannedQuantity: node.plannedQuantity,
-            versionId: created,
-            sortOrder: node.sortOrder,
-          })
-          .$returningIds();
-        if (!inserted) throw new Error(`Falha ao clonar o nó EAP ${node.code}.`);
-        wbsIdMap.set(node.id, inserted);
+          .values(lote.map(node => {
+            const paiAntigo = node.parentId;
+            const idDoPaiAntigo = paiAntigo == null ? null : paiAntigo;
+            return {
+              projectId: node.projectId,
+              externalId: node.externalId,
+              externalUid: node.externalUid,
+              // O pai está no nível anterior: já tem ID novo no mapa.
+              parentId: idDoPaiAntigo == null ? null : (wbsIdMap.get(idDoPaiAntigo) ?? null),
+              code: node.code,
+              name: node.name,
+              description: node.description,
+              inclusions: node.inclusions,
+              exclusions: node.exclusions,
+              location: node.location,
+              responsible: node.responsible,
+              acceptanceCriteria: node.acceptanceCriteria,
+              decompositionBasis: node.decompositionBasis,
+              scopeStatus: node.scopeStatus,
+              level: node.level,
+              nodeType: node.nodeType,
+              unit: node.unit,
+              plannedQuantity: node.plannedQuantity,
+              versionId: created,
+              sortOrder: node.sortOrder,
+            };
+          }))
+          .returning({ id: wbsNodes.id, code: wbsNodes.code });
+        for (const node of lote) {
+          const codigo = (node.code ?? "").trim();
+          const achados = inseridos.filter(item => (item.code ?? "").trim() === codigo);
+          if (achados.length !== 1) {
+            throw new Error(
+              `Falha ao clonar o nó EAP ${node.code}: ${achados.length} códigos correspondentes no lote.`
+            );
+          }
+          wbsIdMap.set(node.id, achados[0]!.id);
+        }
       }
 
       const baseActivities = await tx
@@ -268,58 +294,78 @@ export async function ensureWritablePlanVersion(
         .orderBy(scheduleActivities.sortOrder, scheduleActivities.id);
 
       const activityIdMap = new Map<number, number>();
-      for (const activity of baseActivities) {
+      // Código da EAP é único por versão; se não for (EAP legada com código
+      // repetido), cai no clone linha a linha em vez de adivinhar o par.
+      const codigosDaBase = baseActivities.map(activity => (activity.wbsCode ?? "").trim());
+      const codigoUnico = new Set(codigosDaBase).size === codigosDaBase.length && codigosDaBase.every(Boolean);
+      const valoresDaAtividade = (activity: (typeof baseActivities)[number]) => {
         const newWbsId = wbsIdMap.get(activity.wbsNodeId);
         if (!newWbsId) {
           throw new Error(`Atividade ${activity.name} sem nó EAP correspondente na versão base.`);
         }
-        const [inserted] = await tx
+        return {
+          projectId: activity.projectId,
+          wbsNodeId: newWbsId,
+          externalId: activity.externalId,
+          eapRef: activity.eapRef,
+          wbsCode: activity.wbsCode,
+          name: activity.name,
+          phase: activity.phase,
+          pavimento: activity.pavimento,
+          startOffset: activity.startOffset,
+          durationDays: activity.durationDays,
+          durationOptimisticDays: activity.durationOptimisticDays,
+          durationPessimisticDays: activity.durationPessimisticDays,
+          plannedQuantity: activity.plannedQuantity,
+          physicalWeight: activity.physicalWeight,
+          // Peso é herdado como proposta; aprovação é uma decisão da nova
+          // versão e nunca pode atravessar o fork histórico.
+          physicalWeightApprovedAt: null,
+          // A memória de cálculo acompanha o peso. Sem ela, reabrir a versão
+          // obrigava a redigitar 32 justificativas (obra 28) antes de poder
+          // aprovar de novo — e sem memória o peso nem pode ser aprovado.
+          physicalWeightEvidence: activity.physicalWeightEvidence,
+          unit: activity.unit,
+          productivity: activity.productivity,
+          budgetItemId: activity.budgetItemId,
+          progress: activity.progress,
+          isMilestone: activity.isMilestone,
+          exemplo: activity.exemplo,
+          status: activity.status,
+          critical: activity.critical,
+          earlyStart: activity.earlyStart,
+          earlyFinish: activity.earlyFinish,
+          lateStart: activity.lateStart,
+          lateFinish: activity.lateFinish,
+          totalFloat: activity.totalFloat,
+          freeFloat: activity.freeFloat,
+          mustStartOn: activity.mustStartOn,
+          finishNoLaterThan: activity.finishNoLaterThan,
+          cpmCalculatedAt: activity.cpmCalculatedAt,
+          versionId: created,
+          sortOrder: activity.sortOrder,
+        };
+      };
+      if (baseActivities.length && codigoUnico) {
+        const inseridas = await tx
           .insert(scheduleActivities)
-          .values({
-            projectId: activity.projectId,
-            wbsNodeId: newWbsId,
-            externalId: activity.externalId,
-            eapRef: activity.eapRef,
-            wbsCode: activity.wbsCode,
-            name: activity.name,
-            phase: activity.phase,
-            pavimento: activity.pavimento,
-            startOffset: activity.startOffset,
-            durationDays: activity.durationDays,
-            durationOptimisticDays: activity.durationOptimisticDays,
-            durationPessimisticDays: activity.durationPessimisticDays,
-            plannedQuantity: activity.plannedQuantity,
-            physicalWeight: activity.physicalWeight,
-            // Peso é herdado como proposta; aprovação é uma decisão da nova
-            // versão e nunca pode atravessar o fork histórico.
-            physicalWeightApprovedAt: null,
-            // A memória de cálculo acompanha o peso. Sem ela, reabrir a versão
-            // obrigava a redigitar 32 justificativas (obra 28) antes de poder
-            // aprovar de novo — e sem memória o peso nem pode ser aprovado.
-            physicalWeightEvidence: activity.physicalWeightEvidence,
-            unit: activity.unit,
-            productivity: activity.productivity,
-            budgetItemId: activity.budgetItemId,
-            progress: activity.progress,
-            isMilestone: activity.isMilestone,
-            exemplo: activity.exemplo,
-            status: activity.status,
-            critical: activity.critical,
-            earlyStart: activity.earlyStart,
-            earlyFinish: activity.earlyFinish,
-            lateStart: activity.lateStart,
-            lateFinish: activity.lateFinish,
-            totalFloat: activity.totalFloat,
-            freeFloat: activity.freeFloat,
-            mustStartOn: activity.mustStartOn,
-            finishNoLaterThan: activity.finishNoLaterThan,
-            cpmCalculatedAt: activity.cpmCalculatedAt,
-            versionId: created,
-            sortOrder: activity.sortOrder,
-          })
-          .$returningIds();
-        if (!inserted) throw new Error(`Falha ao clonar a atividade ${activity.name}.`);
-        activityIdMap.set(activity.id, inserted);
+          .values(baseActivities.map(valoresDaAtividade))
+          .returning({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode });
+        const idPorCodigo = new Map(inseridas.map(item => [(item.wbsCode ?? "").trim(), item.id]));
+        for (const activity of baseActivities) {
+          const novo = idPorCodigo.get((activity.wbsCode ?? "").trim());
+          if (!novo) throw new Error(`Falha ao clonar a atividade ${activity.name}.`);
+          activityIdMap.set(activity.id, novo);
+        }
+      } else {
+        for (const activity of baseActivities) {
+          const [inserted] = await tx
+            .insert(scheduleActivities)
+            .values(valoresDaAtividade(activity))
+            .$returningIds();
+          if (!inserted) throw new Error(`Falha ao clonar a atividade ${activity.name}.`);
+          activityIdMap.set(activity.id, inserted);
+        }
       }
 
       // Cada versão herda as parcelas físicas da versão base usando os novos
@@ -328,15 +374,16 @@ export async function ensureWritablePlanVersion(
         eq(lobActivityLocations.projectId,projectId),
         eq(lobActivityLocations.versionId,decision.baseVersionId)
       ));
-      for(const parcela of parcelasBase){
-        const novaAtividade=activityIdMap.get(parcela.activityId);
-        if(!novaAtividade)throw new Error("Parcela LOB sem atividade correspondente no fork.");
-        await tx.insert(lobActivityLocations).values({
+      const parcelasNovas = parcelasBase.map(parcela => {
+        const novaAtividade = activityIdMap.get(parcela.activityId);
+        if (!novaAtividade) throw new Error("Parcela LOB sem atividade correspondente no fork.");
+        return {
           projectId,versionId:created,activityId:novaAtividade,
           unitId:parcela.unitId,plannedQuantity:parcela.plannedQuantity,
           startDate:parcela.startDate,finishDate:parcela.finishDate,
-        });
-      }
+        };
+      });
+      if (parcelasNovas.length) await tx.insert(lobActivityLocations).values(parcelasNovas);
 
       const baseDependencies = await tx
         .select()
@@ -347,13 +394,13 @@ export async function ensureWritablePlanVersion(
             eq(scheduleDependencies.versionId, decision.baseVersionId)
           )
         );
-      for (const dependency of baseDependencies) {
+      const dependenciasNovas = baseDependencies.map(dependency => {
         const predecessorId = activityIdMap.get(dependency.predecessorId);
         const successorId = activityIdMap.get(dependency.successorId);
         if (!predecessorId || !successorId) {
           throw new Error("Dependência da versão base aponta para atividade ausente no fork.");
         }
-        await tx.insert(scheduleDependencies).values({
+        return {
           projectId: dependency.projectId,
           externalId: dependency.externalId,
           predecessorId,
@@ -361,8 +408,9 @@ export async function ensureWritablePlanVersion(
           type: dependency.type,
           lag: dependency.lag,
           versionId: created,
-        });
-      }
+        };
+      });
+      if (dependenciasNovas.length) await tx.insert(scheduleDependencies).values(dependenciasNovas);
 
       // A classificação "fora da LOB" é uma decisão sobre o SERVIÇO, não sobre a
       // geração da atividade. Ela vive em evento de auditoria com `versionId`,
