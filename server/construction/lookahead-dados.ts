@@ -9,6 +9,7 @@ import {
 import type { getDb } from "../db";
 import { carregarCalendarioDoPeriodo, localIso, isoToLocalDate } from "./calendario-obra";
 import { dateAt } from "../../shared/work-calendar";
+import { indexarAtividadesPorCodigo } from "../../shared/producao-vinculo";
 import { unitsCompatible } from "../../shared/price-sources/reconciliation";
 import {
   segundaFeira,
@@ -221,11 +222,39 @@ export async function coletarDadosLookahead(
       )
     );
 
+  // Compromisso nasce preso a um id de atividade. Quando o plano é reaberto as
+  // atividades ganham ids novos e o compromisso antigo deixa de casar — foi o
+  // que zerou o PPC (e o histórico de 8 semanas) da obra 35 ao informar o local.
+  // A ponte é o código da EAP: mesmo serviço, mesmo compromisso.
+  // Só atividade OPERACIONAL entra: compromisso de atividade de demonstração
+  // (exemplo = 1) não pode voltar pela ponte do código.
+  const idPorCodigoAtual = indexarAtividadesPorCodigo(
+    linhasDeAtividade
+      .filter(linha => Number(linha.exemplo ?? 0) !== 1)
+      .map(linha => ({ id: linha.id, wbsCode: linha.wbsCode })),
+  );
+  const codigoPorIdAntigo = new Map<number, string | null>();
+  if (compromissos.length) {
+    const idsAntigos = [...new Set(compromissos.map(compromisso => compromisso.activityId))];
+    const anteriores = await db
+      .select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode })
+      .from(scheduleActivities)
+      .where(and(eq(scheduleActivities.projectId, projectId), inArray(scheduleActivities.id, idsAntigos)));
+    for (const atividade of anteriores) codigoPorIdAntigo.set(atividade.id, atividade.wbsCode);
+  }
+  const atividadeAtualDoCompromisso = (activityId: number): number | null => {
+    if (idsDeAtividadesOperacionais.has(activityId)) return activityId;
+    const codigo = (codigoPorIdAntigo.get(activityId) ?? "").trim();
+    if (!codigo) return null;
+    return idPorCodigoAtual.get(codigo) ?? null;
+  };
+
   const compromissosTipados: LookaheadCommitment[] = compromissos
-    .filter(compromisso => idsDeAtividadesOperacionais.has(compromisso.activityId))
-    .map(compromisso => ({
+    .map(compromisso => ({ compromisso, activityIdAtual: atividadeAtualDoCompromisso(compromisso.activityId) }))
+    .filter(({ activityIdAtual }) => activityIdAtual != null)
+    .map(({ compromisso, activityIdAtual }) => ({
     id: compromisso.id,
-    activityId: compromisso.activityId,
+    activityId: activityIdAtual!,
     weekStartIso: isoUtc(compromisso.weekStart),
     status: compromisso.status,
     reason: (compromisso.reason as LookaheadReason | null) ?? null,
