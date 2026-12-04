@@ -132,3 +132,59 @@ describe("redeDePrecedencia", () => {
     expect(redeDePrecedencia(invertidas)).toEqual(redeDePrecedencia(atividades));
   });
 });
+
+/**
+ * OS 20 SERVIÇOS DA PROPOSTA DE REFORMA DO ARQUIMEDES.
+ *
+ * Nenhum pode ficar sem fase: atividade sem fase entra na rede sem nenhum
+ * vínculo, a rede sai desconectada em blocos e o CPM de uma obra recém-criada
+ * vem inválido (foi o que aconteceu na prova "obra do zero").
+ */
+describe("sequenciamento da proposta de reforma", () => {
+  const SERVICOS: Array<[string, string]> = [
+    ["1.1.1", "Mobilização, canteiro e sinalização"],
+    ["1.1.2", "Proteção da loja e das áreas comuns do edifício"],
+    ["1.2.1", "Demolição de alvenarias internas"],
+    ["1.2.2", "Remoção de revestimentos, louças e metais"],
+    ["1.2.3", "Remoção de esquadrias e forros existentes"],
+    ["1.3.1", "Adequação da rede de água fria"],
+    ["1.3.2", "Adequação da rede de esgoto e ventilação"],
+    ["1.3.3", "Testes de estanqueidade"],
+    ["1.4.1", "Adequação de circuitos e quadro de distribuição"],
+    ["1.4.2", "Infraestrutura de conduítes, caixas e pontos"],
+    ["1.5.1", "Alvenaria de vedação e encunhamento"],
+    ["1.5.2", "Forro de gesso, sancas e iluminação"],
+    ["1.6.1", "Revestimento cerâmico de piso"],
+    ["1.6.2", "Revestimento cerâmico de parede"],
+    ["1.7.1", "Instalação de esquadrias de alumínio"],
+    ["1.7.2", "Instalação de balcão e mobiliário fixo do atendimento"],
+    ["1.8.1", "Preparação de superfícies e pintura"],
+    ["1.8.2", "Rejuntes, silicone e acabamentos"],
+    ["1.9.1", "Limpeza fina"],
+    ["1.9.2", "Testes finais e entrega"],
+  ];
+
+  it("todo serviço tem fase — nenhum fica fora da rede", () => {
+    for (const [codigo, nome] of SERVICOS) {
+      expect({ codigo, fase: faseDeExecucao(nome) }).toEqual({ codigo, fase: expect.not.stringMatching(/nao_classificado/) });
+    }
+  });
+
+  it("a rede dos 20 serviços é um componente conexo e a entrega fecha a obra", () => {
+    const rede = redeDePrecedencia(SERVICOS.map(([wbsCode, name], indice) => ({ id: indice + 1, wbsCode, name })));
+    expect(rede.semFase).toEqual([]);
+    const ligadas = new Set(rede.vinculos.flatMap(vinculo => [vinculo.predecessorId, vinculo.successorId]));
+    expect(ligadas.size).toBe(SERVICOS.length);
+    expect(rede.fases.at(-1)?.chave).toBe("limpeza_entrega");
+    expect(rede.fases.map(fase => fase.chave)).toEqual([
+      "preliminares", "alvenaria", "instalacoes", "acabamento", "esquadrias_loucas", "pintura", "limpeza_entrega",
+    ]);
+  });
+
+  it("remoção é preliminar, revestimento cerâmico de parede é acabamento", () => {
+    expect(faseDeExecucao("Remoção de esquadrias e forros existentes")).toBe("preliminares");
+    expect(faseDeExecucao("Remoção de revestimentos, louças e metais")).toBe("preliminares");
+    expect(faseDeExecucao("Revestimento cerâmico de parede")).toBe("acabamento");
+    expect(faseDeExecucao("Alvenaria de vedação e encunhamento")).toBe("alvenaria");
+  });
+});

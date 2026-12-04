@@ -51,7 +51,8 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
     rotulo: "Serviços preliminares, mobilização e demolição",
     termos: [
       "mobilizacao", "canteiro", "tapume", "placa de obra", "ligacao provisoria",
-      "demolicao", "retirada de entulho", "remocao de entulho", "limpeza do terreno",
+      "demolicao", "retirada de entulho", "remocao de", "remocao", "limpeza do terreno",
+      "protecao", "sinalizacao",
       "administracao", "engenheiro responsavel", "mestre de obras", "epi", "alvara", "art",
     ],
     grupos: ["Serviços preliminares", "Administração da obra"],
@@ -79,7 +80,7 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
     // e hidráulica correm juntas — são frentes independentes na mesma fase.
     chave: "instalacoes",
     rotulo: "Instalações embutidas (elétrica, hidráulica, gás)",
-    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "eletroduto", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "agua fria", "agua quente", "esgoto", "ralo", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "gas"],
+    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "eletroduto", "conduite", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "agua fria", "agua quente", "esgoto", "ralo", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "gas", "estanqueidade"],
     grupos: ["Instalações elétricas", "Instalações hidrossanitárias", "Instalações"],
   },
   {
@@ -99,13 +100,16 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
   {
     chave: "acabamento",
     rotulo: "Pisos, forro e revestimento cerâmico",
-    termos: ["piso", "porcelanato", "ceramica", "azulejo", "rodape", "soleira", "peitoril", "forro", "gesso", "sanca", "lambri"],
+    termos: ["piso", "porcelanato", "ceramica", "azulejo", "rodape", "soleira", "peitoril", "forro", "gesso", "sanca", "lambri", "rejunte", "silicone", "acabamento",
+      // "revestimento cerâmico de parede" é acabamento, não alvenaria: sem estes
+      // termos o "parede" da frase mandava o serviço para a fase de vedação.
+      "revestimento ceramico", "revestimento de parede"],
     grupos: [],
   },
   {
     chave: "esquadrias_loucas",
     rotulo: "Esquadrias, louças e metais",
-    termos: ["porta", "janela", "portao", "esquadria", "vidro", "box", "guarda corpo", "gradil", "basculante", "bacia sanitaria", "lavatorio", "chuveiro", "torneira", "cuba", "loucas", "metais", "tanque", "vaso sanitario"],
+    termos: ["porta", "janela", "portao", "esquadria", "vidro", "box", "guarda corpo", "gradil", "basculante", "bacia sanitaria", "lavatorio", "chuveiro", "torneira", "cuba", "loucas", "metais", "tanque", "vaso sanitario", "balcao", "mobiliario"],
     grupos: ["Esquadrias", "Louças e metais"],
   },
   {
@@ -119,7 +123,7 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
     // sozinha é do começo (limpeza do terreno), por isso o termo longo.
     chave: "limpeza_entrega",
     rotulo: "Limpeza final e entrega",
-    termos: ["limpeza final", "limpeza geral", "limpeza pos obra", "entrega da obra", "entrega", "desmobilizacao", "as built"],
+    termos: ["limpeza final", "limpeza geral", "limpeza fina", "limpeza pos obra", "entrega da obra", "entrega", "testes finais", "desmobilizacao", "as built"],
     grupos: [],
   },
 ];
