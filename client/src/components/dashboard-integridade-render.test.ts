@@ -153,4 +153,25 @@ describe("dashboard não transforma dado ausente em desempenho zero", () => {
     expect(html).toContain("Previsão pelos relatos: 04/01/2027");
     expect(html).toContain("1 de 2 serviços atualizados");
   });
+
+  it("mostra a previsão pelos relatos no topo, com o desvio contra o plano", () => {
+    const html = renderToStaticMarkup(createElement(ControlTowerDashboard, {
+      ...props,
+      prontidao: prontidao("sem_producao", "sem_orcamento"),
+      roteiroForecast: {
+        loading: false,
+        available: true,
+        plannedFinishDate: "2027-01-22",
+        forecastFinishDate: "2027-02-10",
+        activitiesWithUpdate: 11,
+        totalActivities: 19,
+        outOfSequenceActivityIds: [],
+        warnings: [],
+        unavailableReason: null,
+      },
+    }));
+    expect(html).toContain("PREVISÃO PELOS RELATOS");
+    expect(html).toContain("10/02/2027");
+    expect(html).toContain("+19 dia(s) após o plano calculado");
+  });
 });

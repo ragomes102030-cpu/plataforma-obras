@@ -4,7 +4,7 @@ import {
   ChartNoAxesCombined, CheckCircle2, ClipboardList, Clock3, Layers3,
   ListChecks, ShieldAlert, Wallet, X,
 } from "lucide-react";
-import type { AlertaDoPainel, ResumoDoPainel } from "@shared/painel-obra";
+import { diasEntre, type AlertaDoPainel, type ResumoDoPainel } from "@shared/painel-obra";
 import type { ProntidaoDeAvanco } from "@shared/progress-readiness";
 import type { ResultadoProducaoQa } from "@shared/qa-production-simulation";
 import { CurvaFisicaDashboard } from "./CurvaFisicaDashboard";
@@ -146,6 +146,23 @@ export function ControlTowerDashboard({
   // está acompanhando prazo e execução.
   const orientacoesDoPainel = prontidao.orientacoes.filter(o => exibirEv || o.id !== "orcamento-sem-referencia");
   const cenarioQa = prontidaoPesos?.cenarioQa === true;
+  // Previsão pelos relatos: o número que diz se a obra em execução fecha depois
+  // do plano. Ficava só dentro do acordeão de etapas, onde ninguém olha no dia
+  // a dia.
+  const previsaoDeCampo = (() => {
+    const previsto = roteiroForecast?.available ? roteiroForecast.forecastFinishDate : null;
+    if (!previsto) return null;
+    const planejado = roteiroForecast?.plannedFinishDate ?? null;
+    const dias = planejado ? diasEntre(planejado, previsto) : null;
+    const detalhe = planejado == null || dias == null
+      ? "Projeção a partir dos relatos de campo"
+      : dias > 0
+        ? `+${dias} dia(s) após o plano calculado`
+        : dias < 0
+          ? `${Math.abs(dias)} dia(s) antes do plano calculado`
+          : "Igual ao plano calculado";
+    return { previsto, detalhe };
+  })();
   const exibirEvQa = cenarioQa || simulacaoQa.lancamentosValidos > 0 || simulacaoQa.lancamentosUnidadeIncompativel > 0 || simulacaoQa.lancamentosForaDaVersao > 0;
   const textoEvQa = simulacaoQa.lancamentosValidos > 0 ? dinheiro(simulacaoQa.valorAgregado) : "Sem apontamento QA compatível";
   // A meta planejada continua sendo informativa quando os pesos existem,
@@ -241,6 +258,13 @@ export function ControlTowerDashboard({
           <article><small>VARIAÇÃO DA BASELINE</small><strong>{prazoOperacional.variacaoBaseline == null ? "Sem comparação" : `${prazoOperacional.variacaoBaseline > 0 ? "+" : ""}${prazoOperacional.variacaoBaseline} dias`}</strong><span>{prazoOperacional.variacaoBaseline == null ? "Aprovar uma baseline de prazo após revisar a programação" : "Previsão atual comparada ao plano congelado"}</span></article>
           <article><small>REDE E PRAZO</small><strong>{prazoOperacional.criticas} críticas · {prazoOperacional.atrasadas == null ? "previsão vencida sem consulta" : `${prazoOperacional.atrasadas} previsões vencidas`}</strong><span>{prazoOperacional.proximas == null ? "Janela futura indisponível sem data inicial" : `${prazoOperacional.proximas} atividade(s) na próxima janela`}</span></article>
           <article><small>RELATOS DE CAMPO</small><strong>{prazoOperacional.semAtualizacao == null ? "Consulta indisponível" : `${prazoOperacional.totalAtividades - prazoOperacional.semAtualizacao}/${prazoOperacional.totalAtividades} atualizadas`}</strong><span>{prazoOperacional.dataUltimaPosicao ? `Última posição: ${dataBr(prazoOperacional.dataUltimaPosicao)}` : "Nenhuma atualização de prazo registrada"}</span></article>
+          {previsaoDeCampo && (
+            <article data-testid="previsao-relatos">
+              <small>PREVISÃO PELOS RELATOS</small>
+              <strong>{dataBr(previsaoDeCampo.previsto)}</strong>
+              <span>{previsaoDeCampo.detalhe}</span>
+            </article>
+          )}
         </div>
         <div className="ct-prazo-status" aria-label="Estado informado das atividades"><span><b>{prazoOperacional.emAndamento ?? "—"}</b> em andamento</span><span><b>{prazoOperacional.bloqueadas ?? "—"}</b> bloqueadas</span><span><b>{prazoOperacional.concluidas ?? "—"}</b> concluídas</span><span><b>{prazoOperacional.semAtualizacao ?? "—"}</b> sem atualização</span></div>
         {semana?.atividades.length ? <div className="ct-prazo-proximas"><strong>Próximas atividades</strong><ul>{semana.atividades.slice(0,4).map(atividade=><li key={atividade.id}><span>{atividade.wbsCode}</span>{atividade.name}<small>{dataBr(atividade.startIso)} – {dataBr(atividade.finishIso)}</small></li>)}</ul></div>:null}

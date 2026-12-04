@@ -250,6 +250,8 @@ export type EntradaDosAlertas = {
   riscosAltos?: number;
   /** Desvio de avanço físico em pontos percentuais (realizado − planejado). */
   desvioFisicoPontos?: number | null;
+  /** Dias que a previsão pelos relatos empurra o término em relação ao plano. */
+  previsaoAtrasoDias?: number | null;
 };
 
 const PESO_DO_NIVEL: Record<NivelDeAlerta, number> = { critico: 0, atencao: 1, info: 2 };
@@ -304,6 +306,18 @@ export function montarAlertas(entrada: EntradaDosAlertas): AlertaDoPainel[] {
       detalhe: `Prazo de fim já passou e o serviço não fechou.${maior}`,
       aba: "gantt",
       acao: "Ver no Gantt",
+    });
+  }
+
+  if (entrada.previsaoAtrasoDias != null && entrada.previsaoAtrasoDias > 0) {
+    lista.push({
+      id: "previsao-apos-plano",
+      nivel: entrada.previsaoAtrasoDias >= 5 ? "critico" : "atencao",
+      titulo: `Previsão pelos relatos empurra o término em ${contarDias(entrada.previsaoAtrasoDias)}`,
+      detalhe:
+        "Os relatos de campo projetam o fim depois do plano calculado. Veja no cronograma quais serviços empurram o término e decida entre corrigir a lógica, reforçar a frente ou revisar o prazo.",
+      aba: "cronograma",
+      acao: "Abrir cronograma",
     });
   }
 
