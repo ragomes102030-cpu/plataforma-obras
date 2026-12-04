@@ -266,7 +266,7 @@ export function ControlTowerDashboard({
             </article>
           )}
         </div>
-        <div className="ct-prazo-status" aria-label="Estado informado das atividades"><span><b>{prazoOperacional.emAndamento ?? "—"}</b> em andamento</span><span><b>{prazoOperacional.bloqueadas ?? "—"}</b> bloqueadas</span><span><b>{prazoOperacional.concluidas ?? "—"}</b> concluídas</span><span><b>{prazoOperacional.semAtualizacao ?? "—"}</b> sem atualização</span></div>
+        <div className="ct-prazo-status" aria-label="Estado informado das atividades"><span><b>{prazoOperacional.emAndamento ?? "—"}</b> em andamento</span><span><b>{prazoOperacional.bloqueadas ?? "—"}</b> bloqueadas</span><span><b>{prazoOperacional.concluidas ?? "—"}</b> concluídas</span><span><b>{prazoOperacional.naoIniciadas ?? "—"}</b> não iniciadas</span><span><b>{prazoOperacional.semAtualizacao ?? "—"}</b> sem atualização</span></div>
         {semana?.atividades.length ? <div className="ct-prazo-proximas"><strong>Próximas atividades</strong><ul>{semana.atividades.slice(0,4).map(atividade=><li key={atividade.id}><span>{atividade.wbsCode}</span>{atividade.name}<small>{dataBr(atividade.startIso)} – {dataBr(atividade.finishIso)}</small></li>)}</ul></div>:null}
       </section>
 
