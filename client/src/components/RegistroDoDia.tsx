@@ -99,9 +99,11 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
   }, [plano.data, situacao.data]);
 
   const selecionada = atividades.find(a => a.id === atividadeId) ?? null;
+  const semUnidade = Boolean(selecionada && !selecionada.unidade.trim());
   const pendentes = atividades.filter(a => a.relato == null).length;
   const podeEnviar = Boolean(
     selecionada
+    && !semUnidade
     && !registrar.isPending
     && (quantidade.trim() !== "" || estado !== "")
     && (estado !== "em_andamento" || previsao !== "")
@@ -237,6 +239,12 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
         </button>
       </div>
 
+      {semUnidade && (
+        <p className="rdd-feedback rdd-feedback-erro" role="alert">
+          <strong>Atividade sem unidade planejada.</strong> Registre quantidade exigiria unidade:
+          abra ATIVIDADES, informe unidade e quantidade da atividade e volte aqui.
+        </p>
+      )}
       {feedback && <p className="rdd-feedback" role="status">{feedback}</p>}
 
       {selecionada?.relato && (

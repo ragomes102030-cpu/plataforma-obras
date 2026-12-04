@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { projects, projectPlanVersions, users, wbsNodes } from "../drizzle/schema";
+import { projects, projectPlanVersions, scheduleActivities, users, wbsNodes } from "../drizzle/schema";
 import type { TrpcContext } from "./_core/context";
 import { pgliteComSchema } from "./test-helpers/pglite";
 
@@ -139,6 +139,28 @@ describe("proposta de atividades com duração provisória", () => {
     // Sem estimativa: a produtividade fica em branco, quem mandou foi o documento.
     expect(comPrazo.productivity).toBeNull();
     expect(comPrazo.rationale).toContain("Duração lida no documento da obra: 6 dia(s)");
+  });
+
+  it("unidade e quantidade informadas na proposta são gravadas na atividade", async () => {
+    // O Controle recusa lançamento sem unidade planejada. A proposta é o último
+    // lugar onde dá para informar isso ANTES de aprovar — depois a versão
+    // congela e só reabrindo.
+    const proposta = await caller.planning.generateFromEap({ projectId });
+    expect(proposta.proposal.map(item => item.unit)).toContain("m²");
+
+    const itens = [
+      { codigo: "1.1.1", durationDays: 5, plannedQuantity: 62, unit: "m²" },
+      { codigo: "1.1.2", durationDays: 3, unit: "vb", plannedQuantity: 1 },
+    ];
+    const resultado = await caller.planning.criarAtividadesDaProposta({ projectId, itens });
+    expect(resultado.criadas.map(item => item.codigo)).toEqual(["1.1.1", "1.1.2"]);
+
+    const db = drizzlePglite(pg);
+    const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
+    const alvenaria = atividades.find(item => item.wbsCode === "1.1.1")!;
+    expect(alvenaria.unit).toBe("m²");
+    expect(Number(alvenaria.plannedQuantity)).toBe(62);
+    expect(alvenaria.durationDays).toBe(5);
   });
 
   it("a atividade criada nasce com a produtividade que gerou a duração", async () => {

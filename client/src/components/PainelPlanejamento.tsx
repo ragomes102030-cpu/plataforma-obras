@@ -26,6 +26,14 @@ type ProposalItem = {
 
 type Filtro = "todos" | "pendentes" | "criadas";
 
+/** Quantidade digitada ("60", "60,5", "1.200,5") → número; vazio/inválido → null. */
+function quantityDoCampo(texto: string): number | null {
+  const limpo = texto.trim().replace(/\./g, "").replace(",", ".");
+  if (!limpo) return null;
+  const numero = Number(limpo);
+  return Number.isFinite(numero) && numero > 0 ? numero : null;
+}
+
 /** Campos editáveis célula a célula na tabela de atividades. */
 type CampoEditavel =
   | "frente"
@@ -50,6 +58,8 @@ export function PainelPlanejamento({ projetoId }: Props) {
   const [fonteAprovada, setFonteAprovada] = useState(false);
   const [versaoDaProposta, setVersaoDaProposta] = useState<number | null>(null);
   const [duracoes, setDuracoes] = useState<Record<number, string>>({});
+  const [unidadesProposta, setUnidadesProposta] = useState<Record<number, string>>({});
+  const [quantidadesProposta, setQuantidadesProposta] = useState<Record<number, string>>({});
   const [edicoes, setEdicoes] = useState<Record<string, string>>({});
   const [liberandoPesosQa, setLiberandoPesosQa] = useState(false);
   const [busca, setBusca] = useState("");
@@ -72,6 +82,10 @@ export function PainelPlanejamento({ projetoId }: Props) {
           .filter(item => item.duration != null)
           .map(item => [item.eapNodeId, String(item.duration)]),
       ));
+      // Unidade e quantidade vêm do pacote da EAP; o que o engenheiro digitar
+      // nelas sobrepõe — os mapas começam vazios para não mascarar a proposta.
+      setUnidadesProposta({});
+      setQuantidadesProposta({});
       setMensagem(result.message);
     },
     onError: error => setMensagem(error.message),
@@ -127,7 +141,25 @@ export function PainelPlanejamento({ projetoId }: Props) {
         utils.planning.grade.invalidate({ projectId: projetoId }),
       ]);
     },
-    onError: error => setMensagem(error.message),
+    onError: error => {
+      // A edição não foi gravada: devolve a célula ao valor do banco em vez de
+      // deixar na tela um texto que não existe em lugar nenhum. Antes, o campo
+      // mantinha o valor digitado e a mensagem ficava no topo, fora de vista —
+      // o usuário só descobria no recarregamento.
+      const vars = atualizarAtividade.variables;
+      if (vars) {
+        const key = vars.atividadeId + "|" + vars.campo;
+        const evidenceKey = vars.atividadeId + "|evidencia_peso_fisico";
+        setEdicoes(atual => {
+          if (!(key in atual) && !(evidenceKey in atual)) return atual;
+          const next = { ...atual };
+          delete next[key];
+          delete next[evidenceKey];
+          return next;
+        });
+      }
+      setMensagem(`Edição não gravada: ${error.message}`);
+    },
   });
   const proporPesos = trpc.planning.proporPesosFisicos.useMutation({
     onSuccess: async resultado => {
@@ -258,8 +290,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
     projetoId,
   ]);
 
-  const resumo = useMemo(() => {
-    const total = activities.length + proposta.length;
+  const resumo = useMemo(() => {    const total = activities.length + proposta.length;
     const prontas = activities.length;
     const pendentes = proposta.length;
     const decomposicoes = proposta.filter(item => item.requiresDecompositionReview).length;
@@ -306,8 +337,8 @@ export function PainelPlanejamento({ projetoId }: Props) {
       projectId: projetoId,
       wbsNodeId: item.eapNodeId,
       durationDays,
-      plannedQuantity: item.plannedQuantity ?? undefined,
-      unit: item.unit ?? undefined,
+      plannedQuantity: quantityDoCampo(quantidadesProposta[item.eapNodeId] ?? (item.plannedQuantity == null ? "" : String(item.plannedQuantity))) ?? undefined,
+      unit: (unidadesProposta[item.eapNodeId] ?? item.unit ?? "").trim() || undefined,
       // Vai junto a produtividade que gerou a duração: assim a atividade nasce
       // com a memória do cálculo, e não só com o número final.
       productivity: item.productivity ?? undefined,
@@ -354,16 +385,24 @@ export function PainelPlanejamento({ projetoId }: Props) {
               onClick={() => {
                 const itens = proposta.map(item => {
                   const duracao = Number(duracoes[item.eapNodeId] ?? item.duration ?? 0);
+                  const unidade = (unidadesProposta[item.eapNodeId] ?? item.unit ?? "").trim();
+                  const quantidadeTexto = quantidadesProposta[item.eapNodeId] ?? (item.plannedQuantity == null ? "" : String(item.plannedQuantity));
+                  const quantidade = quantityDoCampo(quantidadeTexto);
                   return {
                     codigo: item.wbsCode,
                     durationDays: Number.isInteger(duracao) && duracao > 0 ? duracao : undefined,
-                    plannedQuantity: item.plannedQuantity ?? undefined,
+                    plannedQuantity: quantidade ?? undefined,
                     productivity: item.productivity ?? undefined,
-                    unit: item.unit ?? undefined,
+                    unit: unidade || undefined,
                   };
                 });
                 const semDuracao = itens.filter(item => item.durationDays == null).length;
-                if (semDuracao > 0 && !window.confirm(`${semDuracao} linha(s) estão sem duração e serão ignoradas. Criar as demais?`)) return;
+                const semUnidade = itens.filter(item => !item.unit).length;
+                const avisos = [
+                  semDuracao > 0 ? `${semDuracao} linha(s) sem duração serão ignoradas` : null,
+                  semUnidade > 0 ? `${semUnidade} linha(s) sem unidade: o Controle vai recusar lançamento até você definir` : null,
+                ].filter(Boolean).join("; ");
+                if (avisos && !window.confirm(`${avisos}. Criar as demais?`)) return;
                 setMensagem(null);
                 criarEmLote.mutate({ projectId: projetoId, itens });
               }}
@@ -487,7 +526,13 @@ export function PainelPlanejamento({ projetoId }: Props) {
           anterior é a que está pendente.
         </div>
       )}
-      {mensagem && <div className="pl-atividades-alerta">{mensagem}</div>}
+      {mensagem && <div className="pl-atividades-alerta" role="alert" data-testid="mensagem-atividades">{mensagem}</div>}
+      {plano.data?.currentVersionStatus === "approved" && activities.length > 0 && (
+        <div className="pl-atividades-alerta" role="status">
+          <strong>Versão aprovada: campos congelados.</strong> Unidade, quantidade e duração só mudam em versão de trabalho —
+          use <strong>Reabrir planejamento</strong> no bloco acima (a versão aprovada e a baseline continuam intactas).
+        </div>
+      )}
       {activities.length > 0 && <details className="pl-atividades-fisico-opcional">
         <summary>Avanço físico (opcional) · {resumoPesos.completos}/{resumoPesos.total} pesos informados</summary>
         <div className="pl-atividades-alerta" role="status">
@@ -719,13 +764,38 @@ export function PainelPlanejamento({ projetoId }: Props) {
                     aria-label={`Duração de ${item.name}`}
                   />
                 </td>
-                <td className="unit-col">{item.unit ?? "—"}</td>
+                <td className="unit-col">
+                  {/* Unidade e quantidade nascem AQUI, antes da aprovação: o
+                      Controle recusa lançamento sem unidade planejada, e depois
+                      de aprovar a versão a edição é recusada (congelada). */}
+                  <input
+                    className="pl-duracao-input"
+                    type="text"
+                    value={unidadesProposta[item.eapNodeId] ?? item.unit ?? ""}
+                    onChange={event => setUnidadesProposta(atual => ({ ...atual, [item.eapNodeId]: event.target.value }))}
+                    disabled={!propostaAprovada}
+                    placeholder="un"
+                    aria-label={`Unidade de ${item.name}`}
+                  />
+                </td>
                 <td className="prod-col">{item.durationSource === "documento"
                   ? <span title="Prazo lido no documento enviado; confira contra a sua produtividade antes de aprovar.">prazo do documento</span>
                   : item.productivity != null
                     ? <span title={item.rationale}>{item.productivity} {item.unit ?? ""}/dia{item.productivityProvisional ? " · provisório" : ""}</span>
                     : "—"}</td>
-                <td className="qtd-col">{item.plannedQuantity != null ? `${item.plannedQuantity}${item.unit ? ` ${item.unit}` : ""}` : "—"}</td>
+                <td className="qtd-col">
+                  <input
+                    className="pl-duracao-input"
+                    type="number"
+                    min={0}
+                    step="0.001"
+                    value={quantidadesProposta[item.eapNodeId] ?? (item.plannedQuantity == null ? "" : String(item.plannedQuantity))}
+                    onChange={event => setQuantidadesProposta(atual => ({ ...atual, [item.eapNodeId]: event.target.value }))}
+                    disabled={!propostaAprovada}
+                    placeholder="qtde"
+                    aria-label={`Quantidade de ${item.name}`}
+                  />
+                </td>
                 <td className="qtd-col">—</td>
                 <td className="status-col"><span className="pl-status-badge revisar">Revisar</span></td>
                 <td className="action-col">
