@@ -248,6 +248,8 @@ export type EntradaDosAlertas = {
   ppc?: number | null;
   atrasoBaselineDias?: number | null;
   riscosAltos?: number;
+  /** Desvio de avanço físico em pontos percentuais (realizado − planejado). */
+  desvioFisicoPontos?: number | null;
 };
 
 const PESO_DO_NIVEL: Record<NivelDeAlerta, number> = { critico: 0, atencao: 1, info: 2 };
@@ -260,6 +262,23 @@ const PESO_DO_NIVEL: Record<NivelDeAlerta, number> = { critico: 0, atencao: 1, i
  */
 export function montarAlertas(entrada: EntradaDosAlertas): AlertaDoPainel[] {
   const lista: AlertaDoPainel[] = [];
+
+  // Desvio físico é o alerta que o engenheiro espera ver primeiro: a obra está
+  // medida e abaixo do plano. Sem ele, o card do painel dizia "abaixo do
+  // planejado" e o radar logo abaixo dizia "nenhum alerta".
+  if (entrada.desvioFisicoPontos != null && entrada.desvioFisicoPontos <= -0.5) {
+    const pontos = Math.abs(entrada.desvioFisicoPontos);
+    lista.push({
+      id: "avanco-abaixo-do-plano",
+      nivel: pontos >= 5 ? "critico" : "atencao",
+      titulo: `Execução ${pontos.toFixed(1)} p.p. abaixo do planejado`,
+      detalhe:
+        "A produção confirmada está atrás da meta física acumulada na data de referência. "
+        + "Confira os serviços que explicam a diferença antes de revisar o plano: pode ser ritmo de equipe, frente liberada tarde ou apontamento faltando.",
+      aba: "producao",
+      acao: "Conferir produção",
+    });
+  }
 
   if ((entrada.foraDoPlano ?? 0) > 0) {
     lista.push({

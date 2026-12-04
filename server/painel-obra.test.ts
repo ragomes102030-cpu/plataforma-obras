@@ -111,6 +111,19 @@ describe("montarAlertas", () => {
   it("não inventa alerta quando não há problema", () => {
     expect(montarAlertas({})).toEqual([]);
     expect(montarAlertas({ atrasadas: 0, bloqueadas: 0, ppc: 100 })).toEqual([]);
+    // Meio ponto percentual de desvio é ruído de arredondamento, não alerta.
+    expect(montarAlertas({ desvioFisicoPontos: -0.3 })).toEqual([]);
+  });
+
+  it("transforma desvio físico em alerta com a aba que resolve", () => {
+    const critico = montarAlertas({ desvioFisicoPontos: -9.6 });
+    expect(critico[0]).toMatchObject({ id: "avanco-abaixo-do-plano", nivel: "critico", aba: "producao" });
+    expect(critico[0]!.titulo).toContain("9.6 p.p.");
+    expect(critico[0]!.titulo).toContain("abaixo do planejado");
+
+    // Desvio pequeno é atenção, não crítico.
+    const atencao = montarAlertas({ desvioFisicoPontos: -2 });
+    expect(atencao[0]).toMatchObject({ id: "avanco-abaixo-do-plano", nivel: "atencao" });
   });
 
   it("põe crítico na frente e limita a seis", () => {
