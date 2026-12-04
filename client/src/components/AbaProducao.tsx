@@ -439,6 +439,20 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
           foi enviado continua no histórico), depois <strong>Editar</strong> e
           confirme de novo.
         </p>
+        {/* O erro morava só no topo da página: quem clicava em "Registrar" aqui
+            embaixo via o botão voltar a ficar habilitado e nada acontecer. */}
+        {atividadeSelecionada && !atividadeSelecionada.unit && (
+          <div className="xl-aviso-erro" role="alert">
+            <strong>Atividade sem unidade planejada.</strong> O Controle não aceita lançamento
+            até a unidade ser definida — abra ATIVIDADES e informe a unidade e a quantidade
+            da atividade.
+          </div>
+        )}
+        {erro && (
+          <div className="xl-aviso-erro" role="alert" data-testid="erro-producao">
+            <strong>Lançamento recusado:</strong> {erro}
+          </div>
+        )}
       </div>
       {temLancamentoRevinculavel(todosLancamentos.map(l => l.vinculo)) && (
         <div className="prod-revinculo-aviso" role="status">
