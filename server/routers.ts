@@ -835,7 +835,7 @@ async function semearRedeDePrecedencias(
       wbsNodeId: scheduleActivities.wbsNodeId,
     }).from(scheduleActivities)
       .where(and(eq(scheduleActivities.projectId, projectId), eq(scheduleActivities.versionId, versionId))),
-    db.select({ id: wbsNodes.id, name: wbsNodes.name }).from(wbsNodes)
+    db.select({ id: wbsNodes.id, name: wbsNodes.name, parentId: wbsNodes.parentId }).from(wbsNodes)
       .where(and(eq(wbsNodes.projectId, projectId), eq(wbsNodes.versionId, versionId))),
     db.select({ predecessorId: scheduleDependencies.predecessorId, successorId: scheduleDependencies.successorId })
       .from(scheduleDependencies)
@@ -843,13 +843,27 @@ async function semearRedeDePrecedencias(
   ]);
   if (atividades.length < 2) return { vinculos: 0, fases: [], semFase: [] };
 
-  const nomeDoNo = new Map(nos.map(no => [no.id, no.name]));
-  const rede = redeDePrecedencia(atividades.map(atividade => ({
-    id: atividade.id,
-    wbsCode: atividade.wbsCode,
-    name: atividade.name,
-    grupo: atividade.wbsNodeId == null ? null : nomeDoNo.get(atividade.wbsNodeId) ?? null,
-  })));
+  /**
+   * O GRUPO DO SERVIÇO É O NÓ PAI, NÃO O PRÓPRIO NÓ.
+   *
+   * Aqui estava `nomeDoNo.get(atividade.wbsNodeId)` — o nome da própria folha,
+   * igual ao nome da atividade. Como a classificação usa o grupo só quando o
+   * nome não decide, essa metade da regra nunca funcionava: "Testes de
+   * estanqueidade", "Rejuntes, silicone e acabamentos" e "Limpeza fina" caíam em
+   * "sem fase", ficavam sem nenhum vínculo e a rede saía desconectada em 7
+   * blocos (CPM inválido numa obra recém-criada).
+   */
+  const noPorId = new Map(nos.map(no => [no.id, no]));
+  const rede = redeDePrecedencia(atividades.map(atividade => {
+    const no = atividade.wbsNodeId == null ? undefined : noPorId.get(atividade.wbsNodeId);
+    const pai = no?.parentId == null ? undefined : noPorId.get(no.parentId);
+    return {
+      id: atividade.id,
+      wbsCode: atividade.wbsCode,
+      name: atividade.name,
+      grupo: pai?.name ?? null,
+    };
+  }));
 
   const jaExiste = new Set(existentes.map(item => `${item.predecessorId}->${item.successorId}`));
   const novos = rede.vinculos.filter(vinculo => !jaExiste.has(`${vinculo.predecessorId}->${vinculo.successorId}`));
