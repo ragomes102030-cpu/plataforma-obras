@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { productionEntries, projects, projectPlanVersions, scheduleActivities, users, wbsNodes } from "../drizzle/schema";
+import { agentDecisions, productionEntries, projects, projectPlanVersions, scheduleActivities, users, wbsNodes } from "../drizzle/schema";
 import type { TrpcContext } from "./_core/context";
 import { pgliteComSchema } from "./test-helpers/pglite";
 import { lancamentosDaVersaoAtual } from "../shared/producao-vinculo";
@@ -25,12 +25,15 @@ vi.mock("./db", async importOriginal => {
 });
 
 const { appRouter } = await import("./routers");
+const { approveCurrentPlanVersion } = await import("./construction/plan-versions");
+const { revincularProducaoAVersao } = await import("./construction/revinculo-producao");
 let pg: PGlite;
 
 describe("produção depois do fork do plano", () => {
   let caller: ReturnType<typeof appRouter.createCaller>;
   let projectId: number;
   let atividadeV1: number;
+  let donoId: number;
 
   beforeEach(async () => {
     pg = await pgliteComSchema();
@@ -43,6 +46,7 @@ describe("produção depois do fork do plano", () => {
       descricao: "Escopo", tipoDeObra: "reforma", plannedStart: new Date("2027-01-11T00:00:00Z"),
     }).returning({ id: projects.id });
     projectId = obra.id;
+    donoId = dono.id;
 
     const [versao] = await db.insert(projectPlanVersions)
       .values({ projectId, versionNumber: 1, status: "approved", approvedAt: new Date() })
@@ -73,6 +77,64 @@ describe("produção depois do fork do plano", () => {
   afterEach(async () => {
     await pg.close();
     estado.db = null;
+  });
+
+  /** A decisão que aprova a versão: `decisionId` tem FK para `agentDecisions`. */
+  async function decisaoDeAprovacao(): Promise<number> {
+    const db = drizzlePglite(pg);
+    const [decisao] = await db
+      .insert(agentDecisions)
+      .values({ projectId, userId: donoId, stage: "EAP", decision: "approved", scopeJson: "{}" })
+      .returning({ id: agentDecisions.id });
+    return decisao!.id;
+  }
+
+  /**
+   * O ENGENHEIRO APROVA A VERSÃO — E A MEDIÇÃO VAI JUNTO.
+   *
+   * Era o buraco do bloqueador 3: depois de aprovar, as 45 medições da obra
+   * continuavam rotuladas "plano anterior", a curva física dizia "0 de 19
+   * atividades têm produção confirmada" e o Controle dizia 48,3%. As duas telas
+   * liam o mesmo banco: uma casava por código da EAP, a outra por id. Religar na
+   * aprovação é o que faz as duas concordarem sem ninguém clicar em "revincular".
+   */
+  it("aprovar a versão religa a produção sozinho, pelo código da EAP", async () => {
+    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const db = drizzlePglite(pg);
+    const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
+    const daNovaVersao = atividades.find(item => item.versionId === nova.id && item.wbsCode === "1.1.1")!;
+
+    const aprovada = await approveCurrentPlanVersion(projectId, await decisaoDeAprovacao(), donoId);
+    expect(aprovada.revinculo).toEqual({ jaNaVersao: 0, relinked: 1, unresolved: 0 });
+
+    const [gravado] = await db.select().from(productionEntries).where(eq(productionEntries.projectId, projectId));
+    expect(gravado!.activityId).toBe(daNovaVersao.id);
+
+    const [lancamento] = await caller.production.entries({ projectId });
+    expect(lancamento).toMatchObject({ activityId: daNovaVersao.id, vinculo: "atual" });
+  });
+
+  it("código fora do plano aprovado fica pendente, não vai para a atividade errada", async () => {
+    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const db = drizzlePglite(pg);
+    const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
+    const daNovaVersao = atividades.find(item => item.versionId === nova.id)!;
+    await db.update(scheduleActivities).set({ wbsCode: "2.1.1" }).where(eq(scheduleActivities.id, daNovaVersao.id));
+
+    const aprovada = await approveCurrentPlanVersion(projectId, await decisaoDeAprovacao(), donoId);
+    expect(aprovada.revinculo).toEqual({ jaNaVersao: 0, relinked: 0, unresolved: 1 });
+
+    const [gravado] = await db.select().from(productionEntries).where(eq(productionEntries.projectId, projectId));
+    expect(gravado!.activityId).toBe(atividadeV1);
+  });
+
+  it("rodar o revínculo de novo não muda o que já está na versão corrente", async () => {
+    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const db = drizzlePglite(pg);
+    const primeira = await revincularProducaoAVersao(db, projectId, nova.id);
+    expect(primeira).toEqual({ jaNaVersao: 0, relinked: 1, unresolved: 0 });
+    const segunda = await revincularProducaoAVersao(db, projectId, nova.id);
+    expect(segunda).toEqual({ jaNaVersao: 1, relinked: 0, unresolved: 0 });
   });
 
   it("o lançamento continua apontando para a atividade atual depois de reabrir o plano", async () => {

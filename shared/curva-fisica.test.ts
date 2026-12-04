@@ -4,6 +4,7 @@ import {
   acumularProducaoFisica,
   coberturaDeProducao,
 } from "./curva-fisica";
+import { lancamentosDaVersaoAtual } from "./producao-vinculo";
 
 describe("prepararInsumosDaCurvaFisica", () => {
   it("usa somente pesos físicos aprovados, sem depender de orçamento", () => {
@@ -70,6 +71,44 @@ describe("cobertura de produção", () => {
     const entradas = [{activityId: 1, dia: 2}, {activityId: 1, dia: 4}, {activityId: 2, dia: 8}];
     expect(coberturaDeProducao(entradas, pesos, 5)).toEqual({registradas: 1, total: 2, completa: false});
     expect(coberturaDeProducao(entradas, pesos, 8)).toEqual({registradas: 2, total: 2, completa: true});
+  });
+});
+
+/**
+ * A MEDIÇÃO DO PLANO ANTERIOR CONTA NA CURVA.
+ *
+ * A obra 35 tinha 48,3% no Controle e "0 de 19 atividades têm produção
+ * confirmada" na curva física. A diferença não era dado: o Controle casa o
+ * lançamento pela **código da EAP** e a curva filtrava pelo **id** gravado, que
+ * passou a apontar para a versão anterior depois que o plano foi reaberto. O
+ * servidor já devolve o id vigente (`activityAtualId`); quem soma tem que usá-lo.
+ */
+describe("produção de uma versão anterior do plano", () => {
+  it("entra na curva e na cobertura depois de resolvida pelo código da EAP", () => {
+    const base = prepararInsumosDaCurvaFisica([
+      { activityId: 10, quantidade: 10, pesoFisico: 100, pesoFisicoAprovado: true },
+    ]);
+    if (!base.disponivel) throw new Error("base deveria estar disponível");
+
+    const doPlanoAnterior = [
+      { activityId: 3, activityAtualId: 10, vinculo: "versao_anterior" as const, quantidade: 4, dia: 2 },
+    ];
+    // Sem resolver, o id 3 não existe no plano atual: a curva diz 0.
+    expect(coberturaDeProducao(doPlanoAnterior, base.porAtividade, 5)).toEqual({
+      registradas: 0,
+      total: 1,
+      completa: false,
+    });
+
+    const resolvidos = lancamentosDaVersaoAtual(doPlanoAnterior);
+    expect(coberturaDeProducao(resolvidos, base.porAtividade, 5)).toEqual({
+      registradas: 1,
+      total: 1,
+      completa: true,
+    });
+    expect(acumularProducaoFisica(resolvidos, base.porAtividade)).toEqual([
+      { dia: 2, percentual: 40 },
+    ]);
   });
 });
 

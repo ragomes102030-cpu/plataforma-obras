@@ -108,8 +108,14 @@ export function PainelPlanejamento({ projetoId }: Props) {
     onSuccess: async resultado => {
       const criadas = resultado.criadas.length;
       const ignoradas = resultado.ignoradas.length;
+      const rede = resultado.dependenciasCriadas > 0
+        ? ` Rede de execução criada com ${resultado.dependenciasCriadas} precedência(s) em ${resultado.fases.length} fase(s): ${resultado.fases.map(fase => fase.rotulo).join(" → ")}. Revise a rede antes de aprovar.`
+        : "";
+      const semFase = resultado.semFase.length > 0
+        ? ` ${resultado.semFase.length} atividade(s) sem fase reconhecida ficaram sem vínculo — informe a precedência à mão.`
+        : "";
       setMensagem(
-        `${criadas} atividade(s) criada(s)${ignoradas ? ` · ${ignoradas} ignorada(s): ${resultado.ignoradas.slice(0, 3).map(item => `${item.codigo} (${item.motivo})`).join("; ")}` : ""}.`
+        `${criadas} atividade(s) criada(s)${ignoradas ? ` · ${ignoradas} ignorada(s): ${resultado.ignoradas.slice(0, 3).map(item => `${item.codigo} (${item.motivo})`).join("; ")}` : ""}.${rede}${semFase}`
       );
       await Promise.all([
         utils.planning.list.invalidate({ projectId: projetoId }),

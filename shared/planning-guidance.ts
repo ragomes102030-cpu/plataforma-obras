@@ -111,6 +111,7 @@ export function orientarFluxoPlanejamento(input: EntradaDaOrientacao) {
       porQueBloqueia: "Uma rede com ciclos ou vínculos inválidos produz datas, folgas e caminho crítico incorretos.",
       passos: [
         "Abra Dependências e consulte as inconsistências indicadas.",
+        "Use \"Gerar precedências por fase de execução\" quando a rede estiver vazia ou toda na ordem dos códigos da EAP.",
         "Corrija ou remova somente os vínculos problemáticos.",
         "Valide novamente antes de calcular o CPM.",
       ],

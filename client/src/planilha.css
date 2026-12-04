@@ -3846,6 +3846,8 @@ tr:hover .xl-codigo {
 .pl-dep-remover:hover:not(:disabled){background:#fff4f2;border-color:#b74439}
 .pl-dep-remover:disabled{opacity:.55;cursor:wait}
 .pl-dependencias-layout{display:grid;grid-template-columns:1fr;gap:14px;min-width:0}
+.pl-dependencias-gerar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid #e3e8ee}
+.pl-dependencias-gerar span{flex:1 1 320px;font-size:11px;line-height:1.45;color:#5a6675}
 .pl-dependencias-formulario .pl-dependencia-form{grid-template-columns:minmax(220px,1.2fr) 90px minmax(220px,1.2fr) 90px auto}
 .pl-dependencias-rede{min-width:0}
 .pl-dependencias-filtros{display:flex;align-items:end;gap:10px;padding:10px;border-top:1px solid #e5edf1;background:#f8fbfc}

@@ -64,6 +64,26 @@ export function AbaDependencias({ projetoId }: Props) {
     onError: error => setMensagem(error.message),
   });
 
+  // Rede gerada pela fase de execução de cada serviço: é o caminho de saída para
+  // a obra que nasceu sem vínculo nenhum (CPM inválido) ou com uma cadeia única
+  // na ordem dos códigos da EAP (tudo crítico, limpeza final em 3º lugar).
+  const gerarRede = trpc.planning.gerarRedeDePrecedencias.useMutation({
+    onSuccess: async resultado => {
+      const fases = resultado.fases.map(fase => fase.rotulo).join(" → ");
+      setMensagem(
+        resultado.vinculos > 0
+          ? `${resultado.vinculos} precedência(s) criada(s) na versão v${resultado.versionNumber} por fase de execução: ${fases}.`
+            + (resultado.semFase.length > 0
+              ? ` ${resultado.semFase.length} atividade(s) sem fase reconhecida ficaram sem vínculo — informe à mão.`
+              : "")
+            + " Revise a rede e recalcule o CPM."
+          : "Nenhuma precedência nova: a rede já cobre todos os pares por fase."
+      );
+      await revalidarPlanejamentoDaObra(utils, projetoId);
+    },
+    onError: error => setMensagem(error.message),
+  });
+
   const remover = trpc.planning.deleteDependency.useMutation({
     onSuccess: async () => {
       setConfirmarRemocao(null);
@@ -164,6 +184,24 @@ export function AbaDependencias({ projetoId }: Props) {
         {plano.data.networkValidation.issues.length > 0
           ? <ul>{plano.data.networkValidation.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul>
           : <p className="pl-tabela-legenda">A validação confirma apenas ciclos, referências e conectividade. Confirme a sequência executiva conforme método construtivo, liberações e restrições antes de usar as datas como plano.</p>}
+        {!plano.data.networkValidation.valid && plano.data.currentVersionStatus !== "approved" && activities.length >= 2 && (
+          <div className="pl-dependencias-gerar">
+            <button
+              type="button"
+              className="pl-planejamento-secondary"
+              data-testid="gerar-rede-por-fase"
+              onClick={() => gerarRede.mutate({ projectId: projetoId, substituir: dependencies.length === 0 })}
+              disabled={gerarRede.isPending}
+            >
+              {gerarRede.isPending ? "Gerando rede…" : "Gerar precedências por fase de execução"}
+            </button>
+            <span>
+              {dependencies.length === 0
+                ? "Sem nenhum vínculo, cada atividade entra no CPM como se começasse no dia zero. Esta ação cria a rede pela ordem executiva (preliminares → … → limpeza final) e deixa em paralelo os serviços da mesma fase."
+                : "Acrescenta apenas os vínculos que faltam; não apaga os já registrados."}
+            </span>
+          </div>
+        )}
       </section>}
 
       {plano.data?.currentVersionStatus === "approved" && plano.data.hasApprovedEap && (

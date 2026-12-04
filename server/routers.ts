@@ -293,6 +293,8 @@ import {
   getCurrentPlanVersion,
   listPlanVersionDetails,
 } from "./construction/plan-versions";
+import { revincularProducaoAVersao } from "./construction/revinculo-producao";
+import { redeDePrecedencia } from "../shared/sequenciamento";
 
 /** TTL cache para queries pesadas (catálogo SEINFRA ~11k itens, reconcile ~29s). */
 const queryCache = new Map<string, { at: number; value: unknown }>();
@@ -809,6 +811,58 @@ async function mapaDeIdsPorCodigoDaEap(
   const daVersao = (item: { versionId: number | null }) =>
     versionId == null ? item.versionId == null : item.versionId === versionId;
   return mapearIdsPorCodigo(todas.filter(item => !daVersao(item)), todas.filter(daVersao));
+}
+
+/**
+ * Cria as precedências que faltam na versão, pela fase de execução de cada
+ * serviço (`shared/sequenciamento`).
+ *
+ * Não mexe no que já existe: vínculo registrado pelo engenheiro é decisão dele.
+ * Só acrescenta pares ainda ausentes, e devolve as fases para a tela explicar a
+ * ordem adotada em vez de apresentar uma cadeia sem justificativa.
+ */
+async function semearRedeDePrecedencias(
+  db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
+  projectId: number,
+  versionId: number,
+): Promise<{ vinculos: number; fases: ReturnType<typeof redeDePrecedencia>["fases"]; semFase: number[] }> {
+  const [atividades, nos, existentes] = await Promise.all([
+    db.select({
+      id: scheduleActivities.id,
+      wbsCode: scheduleActivities.wbsCode,
+      name: scheduleActivities.name,
+      wbsNodeId: scheduleActivities.wbsNodeId,
+    }).from(scheduleActivities)
+      .where(and(eq(scheduleActivities.projectId, projectId), eq(scheduleActivities.versionId, versionId))),
+    db.select({ id: wbsNodes.id, name: wbsNodes.name }).from(wbsNodes)
+      .where(and(eq(wbsNodes.projectId, projectId), eq(wbsNodes.versionId, versionId))),
+    db.select({ predecessorId: scheduleDependencies.predecessorId, successorId: scheduleDependencies.successorId })
+      .from(scheduleDependencies)
+      .where(and(eq(scheduleDependencies.projectId, projectId), eq(scheduleDependencies.versionId, versionId))),
+  ]);
+  if (atividades.length < 2) return { vinculos: 0, fases: [], semFase: [] };
+
+  const nomeDoNo = new Map(nos.map(no => [no.id, no.name]));
+  const rede = redeDePrecedencia(atividades.map(atividade => ({
+    id: atividade.id,
+    wbsCode: atividade.wbsCode,
+    name: atividade.name,
+    grupo: atividade.wbsNodeId == null ? null : nomeDoNo.get(atividade.wbsNodeId) ?? null,
+  })));
+
+  const jaExiste = new Set(existentes.map(item => `${item.predecessorId}->${item.successorId}`));
+  const novos = rede.vinculos.filter(vinculo => !jaExiste.has(`${vinculo.predecessorId}->${vinculo.successorId}`));
+  if (novos.length) {
+    await db.insert(scheduleDependencies).values(novos.map(vinculo => ({
+      projectId,
+      predecessorId: vinculo.predecessorId,
+      successorId: vinculo.successorId,
+      type: vinculo.type,
+      lag: vinculo.lag,
+      versionId,
+    })));
+  }
+  return { vinculos: novos.length, fases: rede.fases, semFase: rede.semFase };
 }
 
 async function loadActivityLobApplicability(
@@ -3220,53 +3274,16 @@ export const appRouter = router({
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
         const currentVersion = await getCurrentPlanVersion(input.projectId);
         if (!currentVersion) throw notFound("A obra não possui versão de planejamento.");
-        const entries = await db
-          .select({ id: productionEntries.id, activityId: productionEntries.activityId })
-          .from(productionEntries)
-          .where(eq(productionEntries.projectId, input.projectId));
-        const oldActivities = entries.length
-          ? await db
-              .select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode, eapRef: scheduleActivities.eapRef })
-              .from(scheduleActivities)
-              .where(inArray(scheduleActivities.id, entries.map((entry) => entry.activityId)))
-          : [];
-        const currentActivities = await db
-          .select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode, eapRef: scheduleActivities.eapRef })
-          .from(scheduleActivities)
-          .where(and(eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.versionId, currentVersion.id)));
-        // Mesma regra de vínculo da grade e do painel: o código da EAP decide, e
-        // código duplicado não é adivinhado. Antes daqui saía um Map simples de
-        // `eapRef`, em que código repetido ficava com a ÚLTIMA atividade — o
-        // revínculo reescrevia a medição na atividade errada em silêncio.
-        const porCodigo = indexarAtividadesPorCodigo(currentActivities);
-        const porEapRef = new Map<string, number | null>();
-        for (const atividade of currentActivities) {
-          const ref = (atividade.eapRef ?? "").trim();
-          if (!ref) continue;
-          porEapRef.set(ref, porEapRef.has(ref) ? null : atividade.id);
-        }
-        const oldById = new Map(oldActivities.map((activity) => [activity.id, activity]));
-        let relinked = 0;
-        let unresolved = 0;
-        for (const entry of entries) {
-          const antiga = oldById.get(entry.activityId);
-          const codigo = (antiga?.wbsCode ?? "").trim();
-          const ref = (antiga?.eapRef ?? "").trim();
-          const newActivityId =
-            (codigo ? porCodigo.get(codigo) : undefined) ??
-            (ref ? porEapRef.get(ref) ?? undefined : undefined);
-          if (newActivityId == null) {
-            unresolved += 1;
-            continue;
-          }
-          if (newActivityId !== entry.activityId) {
-            await db.update(productionEntries).set({ activityId: newActivityId, updatedAt: new Date() }).where(eq(productionEntries.id, entry.id));
-            relinked += 1;
-          }
-        }
+        // Mesma rotina da aprovação da versão: um só lugar decide o vínculo, para
+        // o botão manual e o automático não divergirem com o tempo.
+        const revinculo = await revincularProducaoAVersao(db, input.projectId, currentVersion.id);
         const avanco = await recalcularAvancoReal(db, input.projectId);
         await recomputeProjectProgress(db, input.projectId);
-        return { relinked, unresolved, atividadesAtualizadas: avanco.atualizadas };
+        return {
+          relinked: revinculo.relinked,
+          unresolved: revinculo.unresolved,
+          atividadesAtualizadas: avanco.atualizadas,
+        };
       }),
     deleteEntry: protectedProcedure
       .input(z.object({ projectId: z.number().int().positive(), entryId: z.number().int().positive() }))
@@ -6712,12 +6729,74 @@ export const appRouter = router({
         }
 
         if (criadas.length) {
+          // A rede de precedências nasce junto com as atividades — antes ela não
+          // nascia e a obra ficava com 19 blocos soltos, CPM de 0 dia e inválido.
+          const sequenciamento = await semearRedeDePrecedencias(db, input.projectId, writable.id);
           await recalcularAvancoReal(db, input.projectId);
           await recomputeProjectProgress(db, input.projectId);
+          return {
+            criadas,
+            ignoradas,
+            versionId: writable.id,
+            versionNumber: writable.versionNumber,
+            dependenciasCriadas: sequenciamento.vinculos,
+            fases: sequenciamento.fases,
+            semFase: sequenciamento.semFase,
+          };
         }
         return {
           criadas,
           ignoradas,
+          versionId: writable.id,
+          versionNumber: writable.versionNumber,
+          dependenciasCriadas: 0,
+          fases: [],
+          semFase: [],
+        };
+      }),
+    /**
+     * Cria a rede de precedências que falta, pela fase de execução do serviço.
+     *
+     * Existe porque a obra que nasceu sem rede (ou com uma cadeia única na ordem
+     * dos códigos) não tinha como se recuperar sem digitar vínculo por vínculo.
+     * Não apaga vínculo existente: só acrescenta o que falta, e `substituir`
+     * precisa ser explícito para trocar a rede inteira.
+     */
+    gerarRedeDePrecedencias: protectedProcedure
+      .input(z.object({
+        projectId: z.number().int().positive(),
+        substituir: z.boolean().default(false),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+        if (input.substituir) {
+          await db.delete(scheduleDependencies).where(and(
+            eq(scheduleDependencies.projectId, input.projectId),
+            eq(scheduleDependencies.versionId, writable.id),
+          ));
+        }
+        const resultado = await semearRedeDePrecedencias(db, input.projectId, writable.id);
+        if (resultado.vinculos > 0) {
+          await db.insert(projectAuditEvents).values({
+            projectId: input.projectId,
+            userId: ctx.user.id,
+            action: "schedule_precedence_generated",
+            payload: {
+              versionId: writable.id,
+              versionNumber: writable.versionNumber,
+              vinculos: resultado.vinculos,
+              substituiu: input.substituir,
+              fases: resultado.fases.map(fase => fase.chave),
+              semFase: resultado.semFase,
+              createdAt: new Date().toISOString(),
+            },
+          });
+        }
+        return {
+          ...resultado,
           versionId: writable.id,
           versionNumber: writable.versionNumber,
         };
@@ -7388,7 +7467,11 @@ export const appRouter = router({
         const versao = await getCurrentPlanVersion(input.projectId);
         if (!versao) throw badRequest("Este projeto ainda não tem versão de planejamento para aprovar.");
         if (versao.status === "approved") {
-          return { versionNumber: versao.versionNumber, jaEstavaAprovada: true as const };
+          return {
+            versionNumber: versao.versionNumber,
+            jaEstavaAprovada: true as const,
+            revinculo: { jaNaVersao: 0, relinked: 0, unresolved: 0 },
+          };
         }
 
         // Mesmas condições que a tela da EAP exige, checadas no servidor.
@@ -7437,7 +7520,11 @@ export const appRouter = router({
           })
           .returning({ id: agentDecisions.id });
         const aprovada = await approveCurrentPlanVersion(input.projectId, decisao.id, ctx.user.id);
-        return { versionNumber: aprovada.versionNumber, jaEstavaAprovada: false as const };
+        return {
+          versionNumber: aprovada.versionNumber,
+          jaEstavaAprovada: false as const,
+          revinculo: aprovada.revinculo,
+        };
       }),
     captureBaseline: protectedProcedure
       .input(z.object({ projectId: z.number().int().positive(), name: z.string().trim().min(2).max(160) }))

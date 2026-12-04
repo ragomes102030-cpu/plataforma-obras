@@ -67,6 +67,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
   const [quantidadeAtividade, setQuantidadeAtividade] = useState("");
   const [produtividadeAtividade, setProdutividadeAtividade] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  const [avisoVersao, setAvisoVersao] = useState<string | null>(null);
   const [confirmandoAprovacao, setConfirmandoAprovacao] = useState(false);
 
   const utils = trpc.useUtils();
@@ -133,8 +134,15 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
     onError: error => setErro(error.message),
   });
   const aprovarVersaoDeTrabalho = trpc.planning.aprovarVersaoDeTrabalho.useMutation({
-    onSuccess: async () => {
+    onSuccess: async resultado => {
       setErro(null);
+      // O revínculo da produção acontece na aprovação; dizer o número evita a
+      // leitura de que as medições ficaram no plano anterior.
+      setAvisoVersao(
+        resultado.revinculo.relinked > 0
+          ? `Versão v${resultado.versionNumber} aprovada. ${resultado.revinculo.relinked} medição(ões) religada(s) ao plano aprovado pelo código da EAP.`
+          : null
+      );
       await revalidarPlanejamentoDaObra(utils, projetoId);
     },
     onError: error => setErro(error.message),
@@ -500,6 +508,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
         <button type="button" className="eap-workspace-btn principal" onClick={() => { setModoRevisao(true); setEditor({mode:"create",parentId:null}); }}><Plus size={14}/> Adicionar manualmente</button>
       </div>
       {erro && <div className="eap-workspace-alert erro" role="alert">{erro}<button type="button" onClick={()=>setErro(null)}>fechar</button></div>}
+      {avisoVersao && !erro && <div className="eap-workspace-alert ok" role="status" data-testid="aviso-versao-aprovada">{avisoVersao}<button type="button" onClick={()=>setAvisoVersao(null)}>fechar</button></div>}
       <div className={`eap-workspace-validation ${validacao.data?.valid ? "ok" : "attention"}`}>
         <div><strong>{validacao.data?.valid ? <CheckCircle2 size={14}/> : <AlertTriangle size={14}/>} Validação da EAP</strong><span>{validacao.isPending?"Analisando estrutura…":validacao.data?`${validacao.data.summary.nodes} nós · ${validacao.data.summary.leaves} folhas · ${validacao.data.summary.errors} bloqueios · ${alertasEap} apontamentos`:"Validação indisponível"}</span></div>
         <div className="eap-workspace-validation-actions">{!!validacao.data?.issues.length&&<button type="button" onClick={()=>setValidacaoAberta(v=>!v)}>{validacaoAberta?"Ocultar apontamentos":`Ver ${validacao.data.issues.length} apontamentos`}</button>}<span className="eap-workspace-agent"><Bot size={12}/> Arquimedes coordena a análise</span></div>
