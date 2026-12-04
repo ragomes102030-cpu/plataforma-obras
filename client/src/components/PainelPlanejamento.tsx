@@ -53,6 +53,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
   const [edicoes, setEdicoes] = useState<Record<string, string>>({});
   const [liberandoPesosQa, setLiberandoPesosQa] = useState(false);
   const [busca, setBusca] = useState("");
+  const [localDosServicos, setLocalDosServicos] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [mensagem, setMensagem] = useState<string | null>(null);
   const propostaAutoDisparada = useRef(false);
@@ -137,6 +138,23 @@ export function PainelPlanejamento({ projetoId }: Props) {
       await Promise.all([
         utils.planning.list.invalidate({ projectId: projetoId }),
         utils.planning.grade.invalidate({ projectId: projetoId }),
+      ]);
+    },
+    onError: error => setMensagem(error.message),
+  });
+  const definirLocal = trpc.planning.definirLocalDosServicos.useMutation({
+    onSuccess: async resultado => {
+      setMensagem(
+        `Local "${localDosServicos.trim()}" aplicado em ${resultado.atividadesAtualizadas} atividade(s)`
+        + ` e ${resultado.eapAtualizadas} pacote(s) da EAP`
+        + `${resultado.unidadeCriada ? "; unidade física cadastrada" : ""}.`
+        + " Revise a Linha de Balanço se a obra tiver repetição por unidade.",
+      );
+      setLocalDosServicos("");
+      await Promise.all([
+        utils.planning.list.invalidate({ projectId: projetoId }),
+        utils.planning.grade.invalidate({ projectId: projetoId }),
+        utils.planning.readiness.invalidate({ projectId: projetoId }),
       ]);
     },
     onError: error => setMensagem(error.message),
@@ -247,6 +265,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
     const decomposicoes = proposta.filter(item => item.requiresDecompositionReview).length;
     return { total, prontas, pendentes, decomposicoes };
   }, [activities.length, proposta]);
+  const resumoSemLocal = activities.filter(activity => !activity.pavimento?.trim()).length;
   const resumoPesos = useMemo(() => {
     const operacionais = activities.filter(activity => Number(activity.exemplo ?? 0) !== 1);
     const soma = operacionais.reduce((total, activity) => total + Number(activity.physicalWeight ?? 0), 0);
@@ -386,6 +405,39 @@ export function PainelPlanejamento({ projetoId }: Props) {
         <div><span>Decomposição</span><strong>{resumo.decomposicoes}</strong><small>pacotes que pedem análise</small></div>
         <div><span>Próxima etapa</span><strong>Dependências</strong><small>após definir a rede lógica</small></div>
       </div>
+
+      {/* Local de execução: obra de unidade única tem UM local para todos os
+          serviços. Sem isso, cada atividade ficava "Local a definir" e a leitura
+          operacional (e a LOB) não fechava. */}
+      <section className="pl-local-servicos" aria-label="Local de execução dos serviços">
+        <div>
+          <strong>Local de execução</strong>
+          <span>
+            {resumoSemLocal > 0
+              ? `${resumoSemLocal} atividade(s) sem local. Obra de unidade única usa um local só — aplique aqui em vez de abrir ficha por ficha.`
+              : "Todas as atividades têm local definido."}
+          </span>
+        </div>
+        <div className="pl-local-servicos-form">
+          <input
+            value={localDosServicos}
+            onChange={evento => setLocalDosServicos(evento.target.value)}
+            placeholder="ex.: Térreo, Loja, Bloco A"
+            aria-label="Local de execução aplicado aos serviços"
+          />
+          <button
+            type="button"
+            className="pl-atividades-btn"
+            disabled={localDosServicos.trim().length < 2 || definirLocal.isPending}
+            onClick={() => {
+              setMensagem(null);
+              definirLocal.mutate({ projectId: projetoId, local: localDosServicos.trim() });
+            }}
+          >
+            {definirLocal.isPending ? "Aplicando…" : "Aplicar a todos os serviços"}
+          </button>
+        </div>
+      </section>
 
       <div className="pl-atividades-toolbar">
         <label className="pl-atividades-search">

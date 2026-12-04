@@ -32,6 +32,8 @@ export type ServicoCandidato = {
   confianca: number;
   /** Texto que a pessoa pode conferir no arquivo. */
   evidencia: string;
+  /** Local/ambiente declarado no documento (planilha com coluna de local). */
+  local?: string;
 };
 
 export type ResultadoDaExtracao = {
@@ -223,6 +225,8 @@ export type NoDaProposta = {
   plannedQuantity?: number | null;
   /** Prazo lido no documento; prevalece sobre a estimativa por produtividade. */
   plannedDurationDays?: number | null;
+  /** Local declarado no documento; sem ele, o pacote fica sem local. */
+  location?: string | null;
   decompositionBasis?: "project" | "discipline" | "deliverable" | "location" | null;
   /** Dicionário do pacote: o que o documento permite afirmar. */
   description?: string | null;
@@ -337,6 +341,7 @@ export function propostaDaExtracao(
         unit: item.unidade,
         plannedQuantity: item.quantidade,
         plannedDurationDays: item.duracaoDias,
+        location: item.local ?? null,
         decompositionBasis: "discipline",
         // Dicionário derivado do documento — o que a extração permite afirmar.
         // O que é decisão técnica (responsável, critério de aceitação específico

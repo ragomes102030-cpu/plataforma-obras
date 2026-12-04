@@ -28,6 +28,9 @@ const SINONIMOS = {
   duracao: ["prazo", "duracao", "dias", "prazo dias", "duracao dias"],
   produtividade: ["produtividade", "prod", "rendimento", "produtividade dia"],
   etapa: ["grupo", "disciplina", "frente", "categoria", "etapa"],
+  // Local/ambiente declarado na planilha: vira o local do pacote na EAP, que é o
+  // que a tela mostra e a Linha de Balanço usa.
+  local: ["local", "localizacao", "ambiente", "pavimento", "torre", "bloco", "setor"],
 } as const;
 
 type Coluna = keyof typeof SINONIMOS;
@@ -132,6 +135,7 @@ export function extrairDePlanilha(conteudo: Buffer, arquivo: string): ResultadoD
     ].reduce((soma, valor) => soma + valor, 0);
 
     const unidadeFinal = unidade ?? classificacao?.unidade ?? null;
+    const local = cabecalho.mapa.local == null ? "" : textoDaCelula(linha[cabecalho.mapa.local]).slice(0, 180);
     itens.push({
       codigo,
       descricao,
@@ -141,7 +145,8 @@ export function extrairDePlanilha(conteudo: Buffer, arquivo: string): ResultadoD
       grupo: classificacao?.grupo ?? "Serviços não classificados",
       origem: `planilha "${nomeDaAba}", linha ${indice + 1}`,
       confianca: Number(Math.min(0.95, 0.4 + fonteDaConfianca).toFixed(2)),
-      evidencia: `Linha ${indice + 1}: "${descricao}"${quantidade != null ? ` · ${quantidade} ${unidadeFinal ?? "sem unidade"}` : " · sem quantidade"}.`,
+      evidencia: `Linha ${indice + 1}: "${descricao}"${quantidade != null ? ` · ${quantidade} ${unidadeFinal ?? "sem unidade"}` : " · sem quantidade"}${local ? ` · local ${local}` : ""}.`,
+      ...(local ? { local } : {}),
     });
   }
 
