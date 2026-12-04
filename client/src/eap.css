@@ -602,7 +602,10 @@
 }
 
 @media (max-width: 720px) {
+  /* Em coluna, `flex: 1 1 280px` vira 280px de ALTURA no campo de serviço. */
   .rdd-form { flex-direction: column; align-items: stretch; }
+  .rdd-campo-atividade,
+  .rdd-campo-obs { flex: 0 0 auto; }
   .rdd-campo input,
   .rdd-campo select { min-height: 42px; font-size: 14px; }
   .rdd-pill { padding: 10px 14px; font-size: 13px; }
