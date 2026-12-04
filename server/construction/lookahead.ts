@@ -171,6 +171,14 @@ export type LookaheadResult = {
   semanas: SemanaLookahead[];
   /** Média do PPC das semanas já encerradas que têm medição. */
   ppcMedio: number | null;
+  /** PPC semana a semana das semanas anteriores à base (as já encerradas). */
+  historicoPpc: {
+    semana: string;
+    compromissos: number;
+    avaliados: number;
+    cumpridos: number;
+    ppc: number | null;
+  }[];
   /** PPC da semana corrente (pode ser parcial). */
   ppcCorrente: number | null;
   tendencia: "subindo" | "caindo" | "estavel" | "sem_dados";
@@ -336,23 +344,58 @@ export function computeLookahead(input: LookaheadInput): LookaheadResult {
   const encerradasComPpc = semanas.filter(
     semana => semana.situacao === "encerrada" && semana.ppc !== null
   );
+
+  // PPC HISTÓRICO: as semanas anteriores à base não entram na janela de 4
+  // semanas (que é para frente, é o que fazer segunda de manhã), mas são elas
+  // que dizem se a obra está cumprindo o que promete. Antes, a média só olhava
+  // "encerradas dentro da janela" — e uma janela que começa hoje nunca tem
+  // semana encerrada, então o PPC médio era sempre nulo.
+  const porSemanaAnterior = new Map<
+    string,
+    { concluidos: number; avaliados: number; compromissos: number }
+  >();
+  for (const compromisso of input.compromissos) {
+    const semanaDoCompromisso = compromisso.weekStartIso;
+    if (!semanaDoCompromisso || semanaDoCompromisso >= semanaBase) continue;
+    if (compromisso.status === "cancelado") continue;
+    const atual = porSemanaAnterior.get(semanaDoCompromisso) ?? { concluidos: 0, avaliados: 0, compromissos: 0 };
+    atual.compromissos += 1;
+    if (compromisso.status === "concluido") { atual.concluidos += 1; atual.avaliados += 1; }
+    if (compromisso.status === "nao_concluido") atual.avaliados += 1;
+    porSemanaAnterior.set(semanaDoCompromisso, atual);
+  }
+  const historicoPpc = [...porSemanaAnterior.entries()]
+    .filter(([, dados]) => dados.avaliados > 0)
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-8)
+    .map(([semana, dados]) => ({
+      semana,
+      compromissos: dados.compromissos,
+      avaliados: dados.avaliados,
+      cumpridos: dados.concluidos,
+      ppc: percentual(dados.concluidos, dados.avaliados),
+    }));
+
+  const paraMedia = historicoPpc.length > 0
+    ? historicoPpc.map(item => ({ ppc: item.ppc }))
+    : encerradasComPpc.map(semana => ({ ppc: semana.ppc }));
   const ppcMedio =
-    encerradasComPpc.length > 0
+    paraMedia.length > 0
       ? arredondar(
-          encerradasComPpc.reduce((soma, semana) => soma + (semana.ppc ?? 0), 0) /
-            encerradasComPpc.length
+          paraMedia.reduce((soma, item) => soma + (item.ppc ?? 0), 0) /
+            paraMedia.length
         )
       : null;
 
   const corrente = semanas.find(semana => semana.situacao === "corrente") ?? null;
 
-  // Tendência: compara as duas últimas semanas encerradas com medição. Abaixo
-  // de 5 pontos percentuais a diferença é ruído de amostra pequena (3 de 5
-  // compromissos dá 60%, 4 de 5 dá 80% — e isso não é tendência).
+  // Tendência: compara as duas últimas semanas com medição. Abaixo de 5 pontos
+  // percentuais a diferença é ruído de amostra pequena (3 de 5 compromissos dá
+  // 60%, 4 de 5 dá 80% — e isso não é tendência).
   let tendencia: LookaheadResult["tendencia"] = "sem_dados";
-  if (encerradasComPpc.length >= 2) {
-    const ultima = encerradasComPpc[encerradasComPpc.length - 1]!.ppc ?? 0;
-    const penultima = encerradasComPpc[encerradasComPpc.length - 2]!.ppc ?? 0;
+  if (paraMedia.length >= 2) {
+    const ultima = paraMedia[paraMedia.length - 1]!.ppc ?? 0;
+    const penultima = paraMedia[paraMedia.length - 2]!.ppc ?? 0;
     const delta = ultima - penultima;
     tendencia = delta >= 5 ? "subindo" : delta <= -5 ? "caindo" : "estavel";
   }
@@ -401,6 +444,7 @@ export function computeLookahead(input: LookaheadInput): LookaheadResult {
     hojeIso: hoje,
     semanas,
     ppcMedio,
+    historicoPpc,
     ppcCorrente: corrente ? corrente.ppc : null,
     tendencia,
     totalAtividades: semanas.reduce((soma, semana) => soma + semana.atividades.length, 0),

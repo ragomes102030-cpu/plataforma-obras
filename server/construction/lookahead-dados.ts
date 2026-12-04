@@ -197,6 +197,10 @@ export async function coletarDadosLookahead(
   // O filtro usa o instante exato (meia-noite UTC de segunda), que é como o
   // dado é gravado. `somarDias(base, 27)` cobre as 4 semanas da janela; a folga
   // de 3 dias absorve a semana extra que o relatório mostra como futura.
+  //
+  // O passado entra junto (`base - 84 dias`, 12 semanas): PPC é indicador de
+  // semana ENCERRADA. Carregando só da semana corrente em diante, a média do
+  // PPC nunca tinha o que medir.
   const compromissos = await db
     .select({
       id: weeklyCommitments.id,
@@ -212,7 +216,7 @@ export async function coletarDadosLookahead(
     .where(
       and(
         eq(weeklyCommitments.projectId, projectId),
-        gte(weeklyCommitments.weekStart, new Date(`${base}T00:00:00Z`)),
+        gte(weeklyCommitments.weekStart, new Date(`${somarDias(base, -84)}T00:00:00Z`)),
         lte(weeklyCommitments.weekStart, new Date(`${somarDias(base, 27)}T00:00:00Z`))
       )
     );

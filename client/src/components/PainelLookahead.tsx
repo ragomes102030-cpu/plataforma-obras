@@ -208,6 +208,11 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
               ? ` · ${dados.tendencia}`
               : ""}
           </span>
+          {(dados?.historicoPpc?.length ?? 0) > 0 && (
+            <span className="pl-look-mini" data-testid="ppc-historico" title="PPC das semanas já encerradas, da mais antiga para a mais recente">
+              {dados!.historicoPpc.map(item => `${dataCurta(item.semana)} ${percentual(item.ppc)}`).join(" · ")}
+            </span>
+          )}
         </div>
       </header>
 

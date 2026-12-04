@@ -288,6 +288,36 @@ describe("PPC — o número que não pode mentir", () => {
     expect(resultado.ppcCorrente).toBeNull();
   });
 
+  it("calcula o PPC das semanas ANTERIORES à janela (histórico)", () => {
+    // Janela começa em 02/11. As semanas de outubro já fecharam antes dela: são
+    // elas que dizem se a obra cumpre o que promete, e antes ficavam de fora
+    // porque o lookahead só carregava da semana corrente em diante.
+    const resultado = computeLookahead(
+      entrada({
+        semanaBaseIso: "2026-11-02",
+        hojeIso: "2026-11-04",
+        compromissos: [
+          compromisso({ id: 1, activityId: 1, weekStartIso: "2026-10-05", status: "concluido" }),
+          compromisso({ id: 2, activityId: 2, weekStartIso: "2026-10-12", status: "concluido" }),
+          compromisso({ id: 3, activityId: 3, weekStartIso: "2026-10-12", status: "nao_concluido", reason: "material" }),
+          compromisso({ id: 4, activityId: 4, weekStartIso: "2026-10-19", status: "concluido" }),
+          compromisso({ id: 5, activityId: 1, weekStartIso: "2026-11-02", status: "planejado" }),
+        ],
+      })
+    );
+
+    // 100%, 50% e 100% nas três semanas encerradas → média 83,3%.
+    expect(resultado.historicoPpc.map(item => [item.semana, item.ppc])).toEqual([
+      ["2026-10-05", 100],
+      ["2026-10-12", 50],
+      ["2026-10-19", 100],
+    ]);
+    expect(resultado.ppcMedio).toBeCloseTo(83.3, 1);
+    // A semana corrente continua sem PPC próprio: o compromisso está planejado.
+    expect(resultado.ppcCorrente).toBeNull();
+    expect(resultado.semanas[0]!.ppc).toBeNull();
+  });
+
   it("só declara tendência quando a diferença passa de 5 pontos", () => {
     const subindo = computeLookahead(
       entrada({
