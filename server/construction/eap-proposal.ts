@@ -203,6 +203,19 @@ function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], 
       nodeType: "grupo" as const,
       parentCode: null,
       rationale: "Raiz única da EAP da reforma, organizada por etapa construtiva.",
+      /**
+       * A RAIZ PRECISA DE ESCOPO DECLARADO, NÃO SÓ DE FILHOS.
+       *
+       * A captura de baseline recusa a EAP quando o pai não tem descrição ou
+       * inclusões: "a regra dos 100% não pode ser comprovada apenas pela
+       * hierarquia". Sem isso, a obra do zero andava até a aprovação e travava
+       * na hora de congelar a primeira baseline — justamente o passo que o
+       * engenheiro pede uma vez e espera que funcione.
+       */
+      description: `Escopo da reforma de ${comercial ? "unidade comercial (loja/sala)" : "unidade residencial"}`
+        + (project.descricao?.trim() ? `: ${project.descricao.trim()}` : "."),
+      inclusions: `Inclui ${fases.map(fase => fase.nome).join("; ")}.`,
+      exclusions: "Não inclui fundação, estrutura nova, cobertura nem urbanização: reforma de unidade existente não alcança essas fases.",
     },
   ];
 
@@ -354,6 +367,10 @@ export function buildInitialEapProposal(
           rationale: hasBuildingCue
             ? "Raiz única da EAP, decomposta em componentes do escopo. Sistemas e entregas não informados permanecem como decisões pendentes, sem serem presumidos pela tipologia."
             : "Raiz única da EAP. Abaixo dela o escopo é organizado em componentes macro para revisão técnica.",
+          // A raiz também precisa declarar o que cobre (regra dos 100%).
+          description: project.descricao?.trim()
+            || "Escopo da obra declarado no cadastro, decomposto nas fases abaixo.",
+          inclusions: `Inclui ${phaseNodes.map(([, name]) => name).join("; ")}.`,
         },
         ...phaseNodes.map(([code, name, rationale]) => ({
           operation: "create" as const,

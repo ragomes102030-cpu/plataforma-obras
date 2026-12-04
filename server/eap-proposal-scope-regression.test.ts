@@ -114,6 +114,26 @@ describe("proposta de reforma aplicável", () => {
     });
     expect(escopo.issues.some(item => item.code === "eap_leaf_not_ready")).toBe(true);
   });
+
+  /**
+   * A RAIZ PRECISA DECLARAR ESCOPO PARA A BASELINE.
+   *
+   * A captura de baseline recusa quando o pai não tem descrição/inclusões ("a
+   * regra dos 100% não é comprovada só pela hierarquia"). A proposta nascia só
+   * com `rationale` na raiz, então a obra do zero aprovava a versão e travava
+   * exatamente no passo que o engenheiro pede uma vez: congelar a baseline.
+   */
+  it("a raiz da proposta declara o escopo que os filhos cobrem", () => {
+    for (const caso of [
+      { name: "Loja 60 m²", descricao: "Reforma de loja: demolição, instalações, piso, pintura.", tipoDeObra: "reforma" },
+      { name: "Edifício", descricao: "Edificação residencial com quatro pavimentos.", tipoDeObra: "Edificação / construção nova" },
+    ] as const) {
+      const proposta = buildInitialEapProposal(caso, false);
+      const raiz = proposta.nodes.find(node => node.code === "1")!;
+      expect(String(raiz.description ?? "").trim().length).toBeGreaterThan(20);
+      expect(String(raiz.inclusions ?? "").trim().length).toBeGreaterThan(20);
+    }
+  });
 });
 
 describe("proposta inicial de EAP sensível ao escopo", () => {
