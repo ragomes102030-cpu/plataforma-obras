@@ -11,6 +11,7 @@ import {
 import { indexOf } from "@shared/work-calendar";
 import { selectConfirmedProductionEntries } from "@shared/production-entries";
 import { calcularPesosDaCurva } from "@/lib/curva-s-pesos";
+import { CurvaFisicaDashboard } from "./CurvaFisicaDashboard";
 import { EstadoCarregando } from "./EstadoCarregando";
 
 /** Percentual em pt-BR, com vírgula. `toFixed` imprimia "29.0%". */
@@ -39,9 +40,11 @@ function ppBr(valor: number): string {
 type Props = {
   projetoId: number;
   hoje: string | null;
+  /** Códigos de atividade de exemplo/QA — ficam fora da curva física. */
+  codigosExemplo?: ReadonlySet<string>;
 };
 
-export function AbaCurvaS({ projetoId, hoje }: Props) {
+export function AbaCurvaS({ projetoId, hoje, codigosExemplo = new Set<string>() }: Props) {
   const [mostrarDetalhes, setMostrarDetalhes] = useState(false);
 
   const planejamento = trpc.planning.list.useQuery(
@@ -307,6 +310,18 @@ export function AbaCurvaS({ projetoId, hoje }: Props) {
               {motivos.length > 0 ? ` Requisito financeiro: ${motivos.join("; ")}.` : ""}
             </p>
           </div>
+        </div>
+        {/* Sem orçamento a curva não some: ela vira a curva FÍSICA. O engenheiro
+            que acompanha a obra todo dia precisa ver planejado × realizado; exigir
+            preço aprovado para isso escondia a única curva que a obra 35 tinha
+            condições de mostrar. */}
+        <div className="xl-painel-curva-fisica" data-testid="curva-s-fisica-sem-orcamento">
+          <CurvaFisicaDashboard
+            projetoId={Number(projetoId)}
+            codigosExemplo={codigosExemplo}
+            hoje={hoje ?? ""}
+            abrirAba={aba => window.dispatchEvent(new CustomEvent("abrir-aba", { detail: { aba } }))}
+          />
         </div>
       </div>
     );
