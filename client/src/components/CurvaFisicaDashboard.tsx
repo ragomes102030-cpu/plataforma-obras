@@ -16,6 +16,7 @@ import {
   coberturaDeProducao,
 } from "@shared/curva-fisica";
 import { isPhysicalWeightQaEvidence } from "@shared/physical-weight-qa";
+import { cpmResultadoAusente } from "@shared/posicao-no-plano";
 import { dateAt, indexOf } from "@shared/work-calendar";
 
 export function CurvaFisicaDashboard({
@@ -75,14 +76,17 @@ export function CurvaFisicaDashboard({
       !inicio ||
       !calendario.data ||
       !producao.data ||
+      // "CPM atual" é o RESULTADO existir, não o carimbo de updatedAt ser mais
+      // novo: aprovar pesos e confirmar produção reescrevem a atividade e o
+      // trigger carimba updatedAt, o que escondia a curva inteira numa obra com
+      // planejamento e execução corretos.
       atividades.some(
         a =>
-          !a.cpmCalculatedAt ||
-          !a.updatedAt ||
-          !Number.isFinite(new Date(a.cpmCalculatedAt).getTime()) ||
-          !Number.isFinite(new Date(a.updatedAt).getTime()) ||
-          new Date(a.cpmCalculatedAt).getTime() <
-            new Date(a.updatedAt).getTime() ||
+          cpmResultadoAusente({
+            cpmCalculatedAt: a.cpmCalculatedAt ?? null,
+            earlyStart: a.earlyStart ?? null,
+            earlyFinish: a.earlyFinish ?? null,
+          }) ||
           !a.durationDays ||
           a.durationDays <= 0 ||
           a.earlyStart == null

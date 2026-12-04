@@ -286,6 +286,11 @@ export function PainelDoCronograma({
         valorSemAtividade: custo.valorSemDestino,
         ppc: lookahead.data?.ppcCorrente ?? null,
         atrasoBaselineDias: baseline.data?.resumo?.atrasoNoFim ?? null,
+        // Desvio físico só entra quando há medição: sem produção confirmada o
+        // "atraso" seria leitura de dado ausente como zero.
+        desvioFisicoPontos: integridade.prontidao.fisico === "disponivel"
+          ? (agregadoDaObra?.desvio ?? null) != null ? (agregadoDaObra!.desvio! * 100) : null
+          : null,
       },
     });
 
