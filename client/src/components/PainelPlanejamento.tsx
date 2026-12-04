@@ -425,17 +425,29 @@ export function PainelPlanejamento({ projetoId }: Props) {
             placeholder="ex.: Térreo, Loja, Bloco A"
             aria-label="Local de execução aplicado aos serviços"
           />
-          <button
-            type="button"
-            className="pl-atividades-btn"
-            disabled={localDosServicos.trim().length < 2 || definirLocal.isPending}
-            onClick={() => {
-              setMensagem(null);
-              definirLocal.mutate({ projectId: projetoId, local: localDosServicos.trim() });
-            }}
-          >
-            {definirLocal.isPending ? "Aplicando…" : "Aplicar a todos os serviços"}
-          </button>
+          {plano.data?.currentVersionStatus === "approved" ? (
+            <button
+              type="button"
+              className="pl-atividades-btn"
+              disabled={reabrirParaPesos.isPending}
+              title="Local é dado de planejamento: precisa de versão de trabalho. Reabrir não apaga a versão aprovada nem a baseline."
+              onClick={() => reabrirParaPesos.mutate({ projectId: projetoId })}
+            >
+              {reabrirParaPesos.isPending ? "Reabrindo…" : "Reabrir planejamento para definir o local"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="pl-atividades-btn"
+              disabled={localDosServicos.trim().length < 2 || definirLocal.isPending}
+              onClick={() => {
+                setMensagem(null);
+                definirLocal.mutate({ projectId: projetoId, local: localDosServicos.trim() });
+              }}
+            >
+              {definirLocal.isPending ? "Aplicando…" : "Aplicar a todos os serviços"}
+            </button>
+          )}
         </div>
       </section>
 
