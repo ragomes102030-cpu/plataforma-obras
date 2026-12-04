@@ -221,6 +221,8 @@ function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], 
       parentCode: "1",
       decompositionBasis: "phase" as const,
       rationale: fase.rationale,
+      description: fase.rationale,
+      inclusions: `Inclui ${fase.atividades.map(item => item.nome).join("; ")}.`,
     });
     fase.atividades.forEach((atividade, indiceAtividade) => {
       nodes.push({
@@ -231,6 +233,24 @@ function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], 
         parentCode: codigoFase,
         decompositionBasis: "system" as const,
         rationale: atividade.rationale,
+        /**
+         * DICIONÁRIO NA PRÓPRIA PROPOSTA — senão a obra trava antes de começar.
+         *
+         * A EAP só é aprovada com o dicionário das folhas preenchido, e a
+         * proposta chegava com as folhas vazias: aplicar dava certo, aprovar
+         * recusava com "folha ainda não está pronta", e o botão "completar
+         * dicionário" não reconhecia os nomes da proposta de reforma (não estão
+         * no template da tipologia). O engenheiro ficava com 20 folhas para
+         * preencher à mão antes de ver a primeira atividade.
+         *
+         * O texto é o que a própria fase já afirma — não inventa medição nem
+         * prazo. Responsável continua em branco de propósito: quem executa é
+         * decisão do engenheiro, e a tela oferece preencher de uma vez.
+         */
+        description: atividade.rationale,
+        inclusions: `Execução de ${atividade.nome} conforme o projeto e o escopo aprovado.`,
+        exclusions: "Não inclui serviço fora desta fase, fornecimento não previsto no contrato nem retrabalho de execução de terceiros.",
+        acceptanceCriteria: `${atividade.nome} concluído e conferido no local, sem pendência aberta, com o registro fotográfico quando aplicável.`,
       });
     });  });
 
@@ -343,6 +363,13 @@ export function buildInitialEapProposal(
           parentCode: "1",
           decompositionBasis: hasBuildingCue ? "deliverable" as const : "phase" as const,
           rationale,
+          // Fase terminal também é folha: sem dicionário a EAP não aprova e a
+          // obra para antes da primeira atividade (ver o comentário na proposta
+          // de reforma). O texto é o que a própria fase já declara.
+          description: rationale,
+          inclusions: `Inclui os serviços de ${name.toLowerCase()} previstos no escopo desta obra.`,
+          exclusions: "Não inclui serviço fora desta fase nem fornecimento não previsto no contrato.",
+          acceptanceCriteria: `${name} concluído e conferido, com os registros de execução que o escopo exigir.`,
         })),
       ];
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildInitialEapProposal } from "./construction/eap-proposal";
-import { validateAndNormalizeEapProposal } from "./construction/eap-validator";
+import { validateAndNormalizeEapProposal, validateEapScope } from "./construction/eap-validator";
+import { validateEapForApproval } from "./construction/eap-approval-validator";
 
 /**
  * A PROPOSTA TEM QUE SER APLICÁVEL, NÃO SÓ BONITA.
@@ -42,6 +43,77 @@ describe("proposta de reforma aplicável", () => {
       if (caso.tipoDeObra === "reforma") expect(comFilhos).toHaveLength(fases.length);
     });
   }
+
+  /**
+   * APLICAR NÃO BASTA: A OBRA DO ZERO TEM QUE CONSEGUIR APROVAR.
+   *
+   * A proposta chegava com as folhas sem dicionário. Aplicar dava certo e a
+   * aprovação recusava com 20 × "folha ainda não está pronta"; o botão
+   * "completar dicionário" não cobria esses nomes (a proposta de reforma não é
+   * o template da tipologia) e a obra travava antes da primeira atividade.
+   * Este teste materializa a proposta como nós da EAP e roda o validador de
+   * aprovação real, do jeito que o servidor roda.
+   */
+  it("a proposta de reforma vira EAP aprovável, com o dicionário das folhas", () => {
+    for (const caso of [
+      { nome: "Loja 60 m² — Reforma", descricao: "Reforma de loja: demolição, instalações, piso, pintura e vitrine.", tipoDeObra: "reforma" },
+      { nome: "Edifício residencial", descricao: "Edificação residencial com quatro pavimentos.", tipoDeObra: "Edificação / construção nova" },
+    ] as const) {
+      const proposta = buildInitialEapProposal(caso, false);
+      const nos = proposta.nodes.map((item, indice) => {
+        const id = indice + 1;
+        return {
+          id,
+          projectId: 1,
+          code: item.code ?? "",
+          name: item.name,
+          parentId: item.parentCode == null ? null : (proposta.nodes.findIndex(outro => outro.code === item.parentCode) + 1),
+          level: (item.code ?? "").split(".").length,
+          nodeType: item.nodeType,
+          unit: item.unit ?? null,
+          plannedQuantity: item.plannedQuantity == null ? null : String(item.plannedQuantity),
+          sortOrder: indice,
+          description: item.description ?? null,
+          inclusions: item.inclusions ?? null,
+          exclusions: item.exclusions ?? null,
+          acceptanceCriteria: item.acceptanceCriteria ?? null,
+          responsible: item.responsible ?? null,
+          location: item.location ?? null,
+          scopeStatus: "rascunho",
+          decompositionBasis: item.decompositionBasis ?? null,
+        };
+      });
+
+      // Padrão de dicionário que a tela oferece por padrão nesta obra.
+      const aprovacao = validateEapForApproval(nos as never, [
+        "description", "inclusions", "exclusions", "acceptanceCriteria",
+      ]);
+      const bloqueios = aprovacao.issues.filter(item => item.code === "eap_leaf_not_ready" || item.severity === "error");
+      expect({ caso: caso.nome, bloqueios: bloqueios.map(item => item.message) }).toEqual({ caso: caso.nome, bloqueios: [] });
+      expect(aprovacao.valid).toBe(true);
+    }
+
+    // O que continua pendente de propósito é o que é decisão do engenheiro.
+    const proposta = buildInitialEapProposal(
+      { name: "Loja", descricao: "Reforma de loja.", tipoDeObra: "reforma" },
+      false
+    );
+    const nos = proposta.nodes.map((item, indice) => ({
+      id: indice + 1, projectId: 1, code: item.code ?? "", name: item.name,
+      parentId: item.parentCode == null ? null : (proposta.nodes.findIndex(outro => outro.code === item.parentCode) + 1),
+      level: (item.code ?? "").split(".").length, nodeType: item.nodeType,
+      unit: item.unit ?? null, plannedQuantity: null, sortOrder: indice,
+      description: item.description ?? null, inclusions: item.inclusions ?? null,
+      exclusions: item.exclusions ?? null, acceptanceCriteria: item.acceptanceCriteria ?? null,
+      responsible: item.responsible ?? null, location: item.location ?? null,
+      scopeStatus: "rascunho", decompositionBasis: item.decompositionBasis ?? null,
+    }));
+    const escopo = validateEapScope(nos as never, {
+      requireDictionaryForLeaves: true,
+      requiredDictionaryFields: ["responsible"],
+    });
+    expect(escopo.issues.some(item => item.code === "eap_leaf_not_ready")).toBe(true);
+  });
 });
 
 describe("proposta inicial de EAP sensível ao escopo", () => {
