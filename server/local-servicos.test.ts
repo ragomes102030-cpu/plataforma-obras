@@ -106,10 +106,16 @@ describe("planning.definirLocalDosServicos", () => {
     expect(terceira.atividadesAtualizadas).toBe(2);
   });
 
-  it("recusa definir local em versão já aprovada", async () => {
+  it("define o local na versão aprovada, sem criar versão nova", async () => {
+    // O local é identificação do serviço: não muda medição nem prazo. Antes esta
+    // rota exigia reabrir o planejamento (fork completo) só para escrever
+    // "Térreo" em dez atividades.
     const db = drizzlePglite(pg);
     await db.update(projectPlanVersions).set({ status: "approved" }).where(eq(projectPlanVersions.projectId, projectId));
-    await expect(caller.planning.definirLocalDosServicos({ projectId, local: "Térreo" }))
-      .rejects.toThrow(/versão de trabalho/i);
+    const resultado = await caller.planning.definirLocalDosServicos({ projectId, local: "Térreo" });
+    expect(resultado.atividadesAtualizadas).toBeGreaterThan(0);
+    const versoes = await db.select().from(projectPlanVersions).where(eq(projectPlanVersions.projectId, projectId));
+    expect(versoes).toHaveLength(1);
+    expect(versoes[0]!.status).toBe("approved");
   });
 });

@@ -90,39 +90,47 @@ describe("produção depois do fork do plano", () => {
   }
 
   /**
-   * O ENGENHEIRO APROVA A VERSÃO — E A MEDIÇÃO VAI JUNTO.
+   * A MEDIÇÃO SEGUE O SERVIÇO, NÃO A LINHA.
    *
-   * Era o buraco do bloqueador 3: depois de aprovar, as 45 medições da obra
-   * continuavam rotuladas "plano anterior", a curva física dizia "0 de 19
-   * atividades têm produção confirmada" e o Controle dizia 48,3%. As duas telas
-   * liam o mesmo banco: uma casava por código da EAP, a outra por id. Religar na
-   * aprovação é o que faz as duas concordarem sem ninguém clicar em "revincular".
+   * Era o buraco do bloqueador 3: depois de reabrir/aprovar, as 45 medições da
+   * obra 35 continuavam rotuladas "plano anterior", a curva física dizia "0 de
+   * 19 atividades têm produção confirmada" e o Controle dizia 48,3%. As duas
+   * telas liam o mesmo banco: uma casava por código da EAP, a outra por id.
+   *
+   * Com a mudança de modelo, a religação acontece na própria abertura da versão
+   * (e de novo, idempotente, na aprovação): em nenhum momento existe medição
+   * órfã esperando alguém clicar em "revincular".
    */
-  it("aprovar a versão religa a produção sozinho, pelo código da EAP", async () => {
+  it("reabrir o plano já religa a produção pelo código da EAP", async () => {
     const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
     const db = drizzlePglite(pg);
     const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
     const daNovaVersao = atividades.find(item => item.versionId === nova.id && item.wbsCode === "1.1.1")!;
-
-    const aprovada = await approveCurrentPlanVersion(projectId, await decisaoDeAprovacao(), donoId);
-    expect(aprovada.revinculo).toEqual({ jaNaVersao: 0, relinked: 1, unresolved: 0 });
 
     const [gravado] = await db.select().from(productionEntries).where(eq(productionEntries.projectId, projectId));
     expect(gravado!.activityId).toBe(daNovaVersao.id);
 
     const [lancamento] = await caller.production.entries({ projectId });
     expect(lancamento).toMatchObject({ activityId: daNovaVersao.id, vinculo: "atual" });
+
+    // A aprovação não tem mais o que religar: já está preso à versão corrente.
+    const aprovada = await approveCurrentPlanVersion(projectId, await decisaoDeAprovacao(), donoId);
+    expect(aprovada.revinculo).toEqual({ jaNaVersao: 1, relinked: 0, unresolved: 0 });
   });
 
-  it("código fora do plano aprovado fica pendente, não vai para a atividade errada", async () => {
+  it("medição apontando para versão antiga é religada na hora; código fora do plano fica pendente", async () => {
     const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
     const db = drizzlePglite(pg);
     const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
     const daNovaVersao = atividades.find(item => item.versionId === nova.id)!;
+
+    // Cenário legado: a medição ainda aponta para a linha da versão anterior,
+    // e o serviço trocou de código na versão nova (nada de adivinhar destino).
+    await db.update(productionEntries).set({ activityId: atividadeV1 }).where(eq(productionEntries.projectId, projectId));
     await db.update(scheduleActivities).set({ wbsCode: "2.1.1" }).where(eq(scheduleActivities.id, daNovaVersao.id));
 
-    const aprovada = await approveCurrentPlanVersion(projectId, await decisaoDeAprovacao(), donoId);
-    expect(aprovada.revinculo).toEqual({ jaNaVersao: 0, relinked: 0, unresolved: 1 });
+    const resultado = await revincularProducaoAVersao(db, projectId, nova.id);
+    expect(resultado).toEqual({ jaNaVersao: 0, relinked: 0, unresolved: 1 });
 
     const [gravado] = await db.select().from(productionEntries).where(eq(productionEntries.projectId, projectId));
     expect(gravado!.activityId).toBe(atividadeV1);
@@ -132,12 +140,12 @@ describe("produção depois do fork do plano", () => {
     const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
     const db = drizzlePglite(pg);
     const primeira = await revincularProducaoAVersao(db, projectId, nova.id);
-    expect(primeira).toEqual({ jaNaVersao: 0, relinked: 1, unresolved: 0 });
+    expect(primeira).toEqual({ jaNaVersao: 1, relinked: 0, unresolved: 0 });
     const segunda = await revincularProducaoAVersao(db, projectId, nova.id);
     expect(segunda).toEqual({ jaNaVersao: 1, relinked: 0, unresolved: 0 });
   });
 
-  it("o lançamento continua apontando para a atividade atual depois de reabrir o plano", async () => {
+  it("depois de reabrir, o lançamento aponta para a atividade da versão nova", async () => {
     const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
     expect(nova.versionNumber).toBe(2);
 
@@ -150,24 +158,22 @@ describe("produção depois do fork do plano", () => {
     const lancamentos = await caller.production.entries({ projectId });
     expect(lancamentos).toHaveLength(1);
     const [lancamento] = lancamentos;
-    // O id gravado é da versão anterior — o fato não é escondido.
-    expect(lancamento!.activityId).toBe(atividadeV1);
-    expect(lancamento!.vinculo).toBe("versao_anterior");
-    // E o painel recebe o id da atividade vigente, encontrado pelo código.
+    // A medição acompanhou o serviço: mesma quantidade, mesma unidade, id novo.
+    expect(lancamento!.activityId).toBe(daNovaVersao.id);
     expect(lancamento!.activityAtualId).toBe(daNovaVersao.id);
+    expect(lancamento!.vinculo).toBe("atual");
     expect(lancamento!.unidadePlanejada).toBe("m2");
-
-    const paraOPainel = lancamentosDaVersaoAtual(lancamentos);
-    expect(paraOPainel[0]).toMatchObject({ activityId: daNovaVersao.id, vinculo: "atual" });
   });
 
   it("não inventa vínculo quando o código da EAP saiu do plano", async () => {
-    await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
     const db = drizzlePglite(pg);
     const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
     const atual = atividades.find(item => item.wbsCode === "1.1.1" && item.id !== atividadeV1)!;
-    // O serviço mudou de código na nova versão: nada de adivinhar destino.
+    // O serviço mudou de código na nova versão e a medição voltou para a linha
+    // antiga: nada de adivinhar destino.
     await db.update(scheduleActivities).set({ wbsCode: "2.1.1" }).where(eq(scheduleActivities.id, atual.id));
+    await db.update(productionEntries).set({ activityId: atividadeV1 }).where(eq(productionEntries.projectId, projectId));
 
     const [lancamento] = await caller.production.entries({ projectId });
     expect(lancamento!.activityAtualId).toBeNull();
@@ -179,6 +185,8 @@ describe("produção depois do fork do plano", () => {
     const db = drizzlePglite(pg);
     const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
     const daNovaVersao = atividades.find(item => item.versionId === nova.id && item.wbsCode === "1.1.1")!;
+    // Cenário legado: a medição ficou para trás e o botão manual resolve.
+    await db.update(productionEntries).set({ activityId: atividadeV1 }).where(eq(productionEntries.projectId, projectId));
 
     const resultado = await caller.production.revincularVersaoAtual({ projectId });
     expect(resultado.relinked).toBe(1);
@@ -206,6 +214,7 @@ describe("produção depois do fork do plano", () => {
       name: "Alvenaria de bloco (repetida)", phase: "Execução", startOffset: 0, durationDays: 3,
       plannedQuantity: "10.000", unit: "m2", earlyStart: 0, earlyFinish: 3, cpmCalculatedAt: new Date(),
     });
+    await db.update(productionEntries).set({ activityId: atividadeV1 }).where(eq(productionEntries.projectId, projectId));
 
     const resultado = await caller.production.revincularVersaoAtual({ projectId });
     expect(resultado.relinked).toBe(0);

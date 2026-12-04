@@ -37,6 +37,15 @@ export type WritableVersionDecision =
  * A versão identifica a GERAÇÃO dos nós (EAP/atividades/dependências):
  * o versionId é fixado na criação do nó; edições de atributos não trocam o nó
  * de versão. Aprovação congela a versão corrente (approvedAt + decisionId).
+ *
+ * O QUE UMA VERSÃO NOVA **NÃO** FAZ MAIS:
+ *
+ * Corrigir unidade, quantidade, duração, produtividade ou peso físico de uma
+ * atividade. Isso é dado de medição do serviço e se corrige na própria versão
+ * aprovada, com auditoria (ver `edicao-em-vigor.ts`). Versão nova existe para
+ * mudança de ESCOPO (EAP), DEPENDÊNCIA ou PRAZO declarado — e para quando o
+ * engenheiro aprova. É o que evita o ciclo de quatro etapas para trocar "m²"
+ * por "un" e o que impede a medição de ficar órfã a cada reabertura.
  */
 export function resolveWritablePlanVersion(
   versions: PlanVersionSummary[]
@@ -145,13 +154,18 @@ export async function ensureWritablePlanVersion(
   const decision = resolveWritablePlanVersion(versions);
   if (decision.kind === "reuse") {
     await associateOrphanPlanNodes(projectId, decision.version.id);
+    // Reabrir/aproveitar a versão de trabalho religa a produção pelo CÓDIGO da
+    // EAP. Sem isso, a medição já lançada continua presa às linhas da geração
+    // anterior e a tela a chama de "plano anterior" até alguém aprovar — e no
+    // meio do caminho a curva física e o Controle divergem.
+    await revincularProducaoAVersao(db, projectId, decision.version.id);
     return {
       id: decision.version.id,
       versionNumber: decision.version.versionNumber,
       status: decision.version.status,
     };
   }
-  return db.transaction(async tx => {
+  const criada = await db.transaction(async tx => {
     const [created] = await tx
       .insert(projectPlanVersions)
       .values({
@@ -453,6 +467,11 @@ export async function ensureWritablePlanVersion(
       status: "draft" as const,
     };
   });
+  // A versão nova nasceu com ids próprios: a produção que apontava para a
+  // geração anterior é religada aqui, pelo código da EAP, para não existir
+  // medição órfã nem "plano anterior" na tela de uma obra em execução.
+  await revincularProducaoAVersao(db, projectId, criada.id);
+  return criada;
 }
 
 /**
