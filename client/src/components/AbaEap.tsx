@@ -68,6 +68,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
   const [produtividadeAtividade, setProdutividadeAtividade] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [avisoVersao, setAvisoVersao] = useState<string | null>(null);
+  const [confirmarPropostaArquimedes, setConfirmarPropostaArquimedes] = useState(false);
   const [confirmandoAprovacao, setConfirmandoAprovacao] = useState(false);
 
   const utils = trpc.useUtils();
@@ -521,7 +522,20 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
         {propostaMudancas.length>0&&<section className="eap-workspace-proposal-changes" aria-label="Alterações propostas antes de aplicar"><h3>Confira cada alteração antes de aplicar</h3>{propostaMudancas.map(({item,atual,mudancas},index)=><article key={`${item.operation}-${item.nodeId??item.code??index}`}><header><strong>{atual?.code??item.code??`Novo item sob ${item.parentCode??"raiz"}`} · {atual?.name??item.name}</strong><span>{item.operation==="create"?"CRIAR":"ATUALIZAR"}</span></header>{mudancas.length>0?<ul>{mudancas.map(mudanca=><li key={mudanca.label}><b>{mudanca.label}</b>{mudanca.antes!==null&&<><span className="eap-proposal-before">{mudanca.antes}</span><span aria-hidden="true">→</span></>}<span className="eap-proposal-after">{mudanca.depois}</span></li>)}</ul>:<p>Sem diferença de campo em relação ao cadastro atual.</p>}<p className="eap-proposal-rationale">Motivo: {item.rationale}</p></article>)}</section>}
         {!!resumoCorrecao.length&&<div className="eap-workspace-review-list">{resumoCorrecao.map((item,index)=><div key={index}><span>{String(index+1).padStart(2,"0")}</span><p>{item}</p></div>)}</div>}
         {propostaArquimedes.missingInformation.length>0&&<div className="eap-workspace-pending"><strong>Decisões do engenheiro</strong><span>{propostaArquimedes.missingInformation.join(" · ")}</span></div>}
-        {propostaArquimedes.nodes.length>0&&!cicloRevisaoAplicado&&propostaArquimedes.validation?.valid!==false&&propostaArquimedes.nodes.every(item=>item.operation==="create"||item.operation==="update")&&<button type="button" className="eap-workspace-btn principal" disabled={aplicarPropostaEap.isPending} onClick={()=>{if(!window.confirm("Aplicar a proposta do Arquimedes como rascunho?\n\nA EAP continuará editável e não será aprovada nem congelada."))return;aplicarPropostaEap.mutate({projectId:projetoId,confirm:true,proposal:propostaArquimedes});}}>{aplicarPropostaEap.isPending?"Aplicando rascunho…":"Aplicar proposta como rascunho"}</button>}</div></details>}
+        {propostaArquimedes.nodes.length>0&&!cicloRevisaoAplicado&&propostaArquimedes.validation?.valid!==false&&propostaArquimedes.nodes.every(item=>item.operation==="create"||item.operation==="update")&&<div className="eap-workspace-apply"><button type="button" className="eap-workspace-btn principal" disabled={aplicarPropostaEap.isPending} onClick={()=>setConfirmarPropostaArquimedes(true)} data-testid="aplicar-proposta-arquimedes">{aplicarPropostaEap.isPending?"Aplicando rascunho…":"Aplicar proposta como rascunho"}</button></div>}
+        {confirmarPropostaArquimedes&&propostaArquimedes&&(
+          <ConfirmacaoDeAplicacao
+            titulo={`Aplicar a proposta do Arquimedes (${propostaArquimedes.nodes.length} ações) como rascunho?`}
+            consequencia="A EAP continuará editável e não será aprovada nem congelada."
+            rotulo="Aplicar proposta"
+            ocupado={aplicarPropostaEap.isPending}
+            onCancelar={()=>setConfirmarPropostaArquimedes(false)}
+            onConfirmar={()=>{
+              setConfirmarPropostaArquimedes(false);
+              aplicarPropostaEap.mutate({projectId:projetoId,confirm:true,proposal:propostaArquimedes});
+            }}
+          />
+        )}</div></details>}
       {atividadeAlvo&&<form className="eap-activity-estimate" onSubmit={event=>{event.preventDefault();if(!podeCriarAtividade||!entradaDuracaoAtividade.valid)return;trazer.mutate({projectId:projetoId,wbsNodeId:atividadeAlvo.id,...entradaDuracaoAtividade.payload,...(atividadeAlvo.unit?{unit:atividadeAlvo.unit}:{})});}}>
         <div className="eap-activity-estimate-copy"><strong>Estimativa da atividade · {atividadeAlvo.code} {atividadeAlvo.name}</strong><span>Informe duração em dias úteis ou quantidade e produtividade. A conversão depende de uma produtividade compatível com a unidade do pacote.</span></div>
         <label>Duração (dias úteis)<input type="number" min="1" step="1" inputMode="numeric" value={duracaoAtividade} onChange={event=>setDuracaoAtividade(event.target.value)} placeholder="Ex.: 5" /></label>
@@ -905,12 +919,51 @@ function EditorEapPanel({
   );
 }
 
+/**
+ * Confirmação de aplicação NA TELA, não em `window.confirm`.
+ *
+ * O botão "Aplicar N aceitos como rascunho" não fazia nada: o clique abria um
+ * `window.confirm`, e quando o navegador está com "impedir diálogos adicionais"
+ * — ou quando a página é dirigida por automação, que descarta o diálogo — o
+ * `confirm` devolve `false` e a aplicação simplesmente não acontece, sem erro
+ * nenhum. Cinco cliques, nenhuma resposta. A decisão precisa ser visível,
+ * cancelável e registrada na própria página.
+ */
+function ConfirmacaoDeAplicacao({
+  titulo, consequencia, rotulo, ocupado, onConfirmar, onCancelar,
+}: {
+  titulo: string;
+  consequencia: string;
+  rotulo: string;
+  ocupado: boolean;
+  onConfirmar: () => void;
+  onCancelar: () => void;
+}) {
+  return (
+    <div className="eap-confirmacao" role="alertdialog" aria-label={titulo} data-testid="confirmacao-aplicacao">
+      <div>
+        <strong>{titulo}</strong>
+        <span>{consequencia}</span>
+      </div>
+      <div className="eap-confirmacao-acoes">
+        <button type="button" className="eap-btn" onClick={onConfirmar} disabled={ocupado} data-testid="confirmar-aplicacao">
+          {ocupado ? "Aplicando…" : rotulo}
+        </button>
+        <button type="button" className="eap-btn-secundario" onClick={onCancelar} disabled={ocupado}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Estado vazio: o escopo vem primeiro; o catálogo pode apenas sugerir uma semente. */
 function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: TipoDeObraEap | "" }) {
   const utils = trpc.useUtils();
   // Fila de revisão da extração: o que o extrator propõe só entra se for aceito.
   const [rejeitados, setRejeitados] = useState<Set<string>>(() => new Set());
   const [aceitarBaixaConfianca, setAceitarBaixaConfianca] = useState(false);
+  const [confirmacao, setConfirmacao] = useState<"proposta" | "template" | null>(null);
   const revisaoArquimedes = trpc.eap.eapArquimedesReview.useQuery({ projectId: projetoId }, { enabled: projetoId > 0 });
   const analisar = trpc.eap.analisarEapComArquimedes.useMutation({
     onSuccess: async () => {
@@ -1291,19 +1344,7 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
                     type="button"
                     className="eap-btn"
                     disabled={aplicarProposta.isPending || aceitosDaProposta.length === 0 || (aceitosDeBaixaConfianca.length > 0 && !aceitarBaixaConfianca)}
-                    onClick={() => {
-                      if (!window.confirm(`Aplicar ${aceitosDaProposta.length} de ${proposal.nodes.length} itens como rascunho?\n\nA EAP continuará editável e não será aprovada nem congelada.`)) return;
-                      aplicarProposta.mutate({
-                        projectId: projetoId,
-                        confirm: true,
-                        proposal: {
-                          ...proposal,
-                          rejeitados: Array.from(rejeitados),
-                          confiancaMinima: CONFIANCA_MINIMA,
-                          aceitarBaixaConfianca,
-                        },
-                      });
-                    }}
+                    onClick={() => setConfirmacao("proposta")}
                   >
                     {aplicarProposta.isPending ? "Aplicando rascunho…" : `Aplicar ${aceitosDaProposta.length} aceitos como rascunho`}
                   </button>
@@ -1321,8 +1362,40 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
             </div>
           </footer>
 
+          {confirmacao === "proposta" && (
+            <ConfirmacaoDeAplicacao
+              titulo={`Aplicar ${aceitosDaProposta.length} de ${proposal.nodes.length} itens como rascunho?`}
+              consequencia="A EAP continuará editável e não será aprovada nem congelada."
+              rotulo={`Aplicar ${aceitosDaProposta.length} itens`}
+              ocupado={aplicarProposta.isPending}
+              onCancelar={() => setConfirmacao(null)}
+              onConfirmar={() => {
+                setConfirmacao(null);
+                aplicarProposta.mutate({
+                  projectId: projetoId,
+                  confirm: true,
+                  proposal: {
+                    ...proposal,
+                    rejeitados: Array.from(rejeitados),
+                    confiancaMinima: CONFIANCA_MINIMA,
+                    aceitarBaixaConfianca,
+                  },
+                });
+              }}
+            />
+          )}
+
           {aplicarProposta.error && (
             <div className="eap-inicial-error"><AlertTriangle size={15} /><div><strong>Aplicação não concluída.</strong><span>{aplicarProposta.error.message}</span></div></div>
+          )}
+          {aplicarProposta.isSuccess && (
+            <div className="eap-inicial-success" role="status" data-testid="proposta-aplicada">
+              <CheckCircle2 size={15} />
+              <span>
+                {aplicarProposta.data.created} nó(s) criado(s) e {aplicarProposta.data.updated} atualizado(s) na versão
+                v{aplicarProposta.data.versionNumber}. A EAP continua em rascunho, editável e não aprovada.
+              </span>
+            </div>
           )}
         </div>
       )}
@@ -1331,6 +1404,13 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
         <div className="eap-inicial-success">
           <CheckCircle2 size={15} />
           <span>{gerar.data.semeadura.nosCriados} nós criados a partir do template de escopo.</span>
+        </div>
+      )}
+
+      {gerar.error && (
+        <div className="eap-inicial-error" role="alert">
+          <AlertTriangle size={15} />
+          <div><strong>Template não aplicado.</strong><span>{gerar.error.message}</span></div>
         </div>
       )}
 
@@ -1356,14 +1436,24 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
             type="button"
             className="eap-btn-secundario"
             disabled={gerar.isPending || !tipo}
-            onClick={() => {
-              if (!window.confirm(`Aplicar o template genérico de ${tipo}?\n\nEle substitui a estrutura atual da versão de trabalho e não aproveita a proposta do Arquimedes.`)) return;
-              gerar.mutate({ projectId: projetoId, tipoDeObra: tipo || undefined });
-            }}
+            onClick={() => setConfirmacao("template")}
             title="Aplica o template padrão da natureza da obra. Não é a proposta do Arquimedes exibida acima."
           >
             {gerar.isPending ? "Aplicando template…" : "Aplicar template genérico"}
           </button>
+          {confirmacao === "template" && (
+            <ConfirmacaoDeAplicacao
+              titulo={`Aplicar o template genérico de ${tipo}?`}
+              consequencia="Ele substitui a estrutura atual da versão de trabalho e não aproveita a proposta do Arquimedes."
+              rotulo="Aplicar template"
+              ocupado={gerar.isPending}
+              onCancelar={() => setConfirmacao(null)}
+              onConfirmar={() => {
+                setConfirmacao(null);
+                gerar.mutate({ projectId: projetoId, tipoDeObra: tipo || undefined });
+              }}
+            />
+          )}
         </div>
       </div>
     </div>

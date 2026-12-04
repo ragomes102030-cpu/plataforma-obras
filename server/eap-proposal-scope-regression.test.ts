@@ -130,6 +130,44 @@ describe("proposta inicial de EAP sensível ao escopo", () => {
     );
   });
 
+  it("descreve uma loja como loja, não como apartamento com cozinha", () => {
+    const proposal = buildInitialEapProposal(
+      {
+        name: "Loja 60 m² — Reforma",
+        descricao:
+          "Reforma de loja de 60 m² em shopping: demolição de divisórias, novas instalações elétricas e " +
+          "hidráulicas, forro, piso porcelanato, pintura e vitrine. Não inclui fachada.",
+        tipoDeObra: "reforma",
+      },
+      false
+    );
+
+    const nomes = proposal.nodes.map(node => node.name);
+    expect(nomes).not.toContain("Proteção do apartamento e das áreas comuns");
+    expect(nomes).not.toContain("Instalação de mobiliário fixo da cozinha");
+    expect(nomes).toContain("Proteção da loja e das áreas comuns do edifício");
+    expect(nomes).toContain("Instalação de balcão e mobiliário fixo do atendimento");
+    expect(proposal.basis.join(" ")).toContain("unidade comercial");
+    expect(proposal.missingInformation.join(" ")).toContain("vitrine");
+    // A estrutura da proposta é a mesma da reforma residencial: só o texto muda.
+    expect(proposal.nodes.filter(node => node.parentCode === "1")).toHaveLength(9);
+  });
+
+  it("mantém o texto residencial quando a unidade é um apartamento", () => {
+    const proposal = buildInitialEapProposal(
+      {
+        name: "Reforma Apartamento Meireles",
+        descricao: "Reforma de apartamento com cozinha, banheiros e sala.",
+        tipoDeObra: "reforma",
+      },
+      false
+    );
+    const nomes = proposal.nodes.map(node => node.name);
+    expect(nomes).toContain("Proteção do apartamento e das áreas comuns");
+    expect(nomes).toContain("Instalação de mobiliário fixo da cozinha");
+    expect(proposal.basis.join(" ")).toContain("unidade residencial");
+  });
+
   it("remove a fase quando o escopo exclui explicitamente aquele serviço", () => {
     const proposal = buildInitialEapProposal(
       {
