@@ -73,15 +73,33 @@ type FaseSpec = {
  * urbanização. Tem demolição, adequação de instalações, vedações novas, forro,
  * revestimento, esquadria, pintura e entrega. Este é o modelo que deve ser
  * usado quando a tipologia é reforma, mesmo que o escopo cite "apartamento".
+ *
+ * A UNIDADE MUDA O TEXTO, NÃO A ESTRUTURA. Uma loja de 60 m² não tem
+ * "apartamento", "áreas comuns" nem "mobiliário fixo da cozinha" — e a proposta
+ * do Arquimedes descrevia exatamente isso para uma loja. As nove fases e as
+ * vinte atividades continuam as mesmas; o que muda é o que elas dizem.
  */
-const FASES_REFORMA: FaseSpec[] = [
+const CUE_COMERCIAL = /(loja|sala comercial|comercial|escritorio|galpao|restaurante|clinica|atendimento|ponto de venda|box de shopping)/;
+
+function fasesReforma(comercial: boolean): FaseSpec[] {
+  const ambiente = comercial ? "loja" : "apartamento";
+  return [
   {
     nome: "Serviços preliminares e proteção",
-    rationale: "Mobiliza a equipe e protege o que não será demolido, inclusive áreas comuns do edifício.",
+    rationale: comercial
+      ? "Mobiliza a equipe e protege o que não será demolido, inclusive áreas comuns do edifício e a fachada em uso."
+      : "Mobiliza a equipe e protege o que não será demolido, inclusive áreas comuns do edifício.",
     palavrasChave: [],
     atividades: [
       { nome: "Mobilização, canteiro e sinalização", rationale: "Instala o apoio de obra e organiza o fluxo de materiais e resíduos." },
-      { nome: "Proteção do apartamento e das áreas comuns", rationale: "Reduz dano a pisos, elevadores e circulações durante a reforma." },
+      {
+        nome: comercial
+          ? "Proteção da loja e das áreas comuns do edifício"
+          : "Proteção do apartamento e das áreas comuns",
+        rationale: comercial
+          ? "Reduz dano a piso, vitrine e circulação de clientes durante a reforma."
+          : "Reduz dano a pisos, elevadores e circulações durante a reforma.",
+      },
     ],
   },
   {
@@ -96,10 +114,12 @@ const FASES_REFORMA: FaseSpec[] = [
   },
   {
     nome: "Instalações hidrossanitárias",
-    rationale: "Adequa água fria, esgoto e ventilação ao novo layout dos banheiros e cozinha.",
+    rationale: comercial
+      ? "Adequa água fria, esgoto e ventilação aos banheiros e à copa do atendimento."
+      : "Adequa água fria, esgoto e ventilação ao novo layout dos banheiros e cozinha.",
     palavrasChave: ["hidraulica"],
     atividades: [
-      { nome: "Adequação da rede de água fria", rationale: "Atende às novas posições de louças, metais e máquina de lavar." },
+      { nome: "Adequação da rede de água fria", rationale: "Atende às novas posições de louças, metais e equipamentos." },
       { nome: "Adequação da rede de esgoto e ventilação", rationale: "Garante caimento, ventilação e conexão correta dos novos pontos." },
       { nome: "Testes de estanqueidade", rationale: "Verifica vedação antes do fechamento de paredes e pisos." },
     ],
@@ -133,11 +153,20 @@ const FASES_REFORMA: FaseSpec[] = [
   },
   {
     nome: "Esquadrias e mobiliário fixo",
-    rationale: "Instala os itens de serralheria e marcenaria previstos no escopo.",
+    rationale: comercial
+      ? "Instala os itens de serralheria e os elementos fixos da frente de loja previstos no escopo."
+      : "Instala os itens de serralheria e marcenaria previstos no escopo.",
     palavrasChave: ["esquadrias"],
     atividades: [
       { nome: "Instalação de esquadrias de alumínio", rationale: "Fecha os vãos com vedação e funcionamento conferidos." },
-      { nome: "Instalação de mobiliário fixo da cozinha", rationale: "Monta os móveis planejados sobre a base acabada." },
+      {
+        nome: comercial
+          ? "Instalação de balcão e mobiliário fixo do atendimento"
+          : "Instalação de mobiliário fixo da cozinha",
+        rationale: comercial
+          ? "Monta o balcão e os elementos fixos sobre a base acabada, conforme o layout de atendimento."
+          : "Monta os móveis planejados sobre a base acabada.",
+      },
     ],
   },
   {
@@ -151,17 +180,18 @@ const FASES_REFORMA: FaseSpec[] = [
   },
   {
     nome: "Limpeza, testes e entrega",
-    rationale: "Confere o funcionamento, limpa e entrega a unidade.",
+    rationale: `Confere o funcionamento, limpa e entrega a ${ambiente}.`,
     palavrasChave: [],
     atividades: [
       { nome: "Limpeza fina", rationale: "Remove resíduos de obra antes da entrega." },
       { nome: "Testes finais e entrega", rationale: "Valida instalações e registra o aceite do cliente." },
     ],
   },
-];
+  ];
+}
 
-function propostasReforma(project: InitialEapProjectScope, exclusoes: string[]) {
-  const fases = FASES_REFORMA.filter(
+function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], comercial: boolean) {
+  const fases = fasesReforma(comercial).filter(
     fase => !fase.palavrasChave.some(palavra => exclusoes.includes(palavra))
   ).filter(fase => fase.atividades.length > 0);
 
@@ -222,12 +252,17 @@ export function buildInitialEapProposal(
   const incluiAreasExternas = /areas? externas?|urbanizacao|paisagismo|pavimentacao externa|calcadas?|drenagem externa|redes externas/.test(escopoNormalizado);
 
   if (ehReforma) {
-    const nodes = hasExistingNodes ? [] : propostasReforma(project, exclusoes);
+    // Uma loja de 60 m² não é apartamento: o texto da proposta tem de dizer o
+    // que a obra é, senão o engenheiro revisa um escopo que não existe.
+    const comercial = CUE_COMERCIAL.test(escopoNormalizado);
+    const nodes = hasExistingNodes ? [] : propostasReforma(project, exclusoes, comercial);
     return {
       action: "propose_eap",
       nodes,
       basis: [
-        "Tipologia informada: reforma de unidade existente",
+        comercial
+          ? "Tipologia informada: reforma de unidade comercial existente (loja/sala)"
+          : "Tipologia informada: reforma de unidade residencial existente",
         "Escopo lido para demolições, instalações, vedações, revestimentos, esquadrias e pintura",
         exclusoes.length > 0
           ? `Exclusões declaradas no escopo: ${exclusoes.map(chave => EXCLUSION_LABELS[chave] ?? chave).join(", ")}`
@@ -240,7 +275,9 @@ export function buildInitialEapProposal(
       ],
       missingInformation: [
         "Confirmar metragem por ambiente e se haverá troca de louças e metais.",
-        "Confirmar se o mobiliário planejado e a automação fazem parte do contrato.",
+        comercial
+          ? "Confirmar se vitrine, marquise, mobiliário e sinalização fazem parte do contrato."
+          : "Confirmar se o mobiliário planejado e a automação fazem parte do contrato.",
         "Confirmar prazo, marcos e necessidade de obra em etapas.",
       ],
       validation: {
