@@ -286,6 +286,15 @@ export function PainelDoCronograma({
         valorSemAtividade: custo.valorSemDestino,
         ppc: lookahead.data?.ppcCorrente ?? null,
         atrasoBaselineDias: baseline.data?.resumo?.atrasoNoFim ?? null,
+        // Previsão pelos relatos contra o plano calculado: é o número que diz se
+        // a obra em execução vai fechar depois do combinado.
+        previsaoAtrasoDias: (() => {
+          const previsto = previsaoPrazo.data?.available ? previsaoPrazo.data.forecastFinishDate : null;
+          const planejado = previsaoPrazo.data?.plannedFinishDate ?? null;
+          if (!previsto || !planejado) return null;
+          const dias = diasEntre(planejado, previsto);
+          return dias != null && Number.isFinite(dias) && dias > 0 ? dias : null;
+        })(),
         // Desvio físico só entra quando há medição: sem produção confirmada o
         // "atraso" seria leitura de dado ausente como zero.
         desvioFisicoPontos: integridade.prontidao.fisico === "disponivel"

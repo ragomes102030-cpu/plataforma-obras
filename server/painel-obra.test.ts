@@ -126,6 +126,18 @@ describe("montarAlertas", () => {
     expect(atencao[0]).toMatchObject({ id: "avanco-abaixo-do-plano", nivel: "atencao" });
   });
 
+  it("avisa quando a previsão pelos relatos empurra o término", () => {
+    const critico = montarAlertas({ previsaoAtrasoDias: 19 });
+    expect(critico[0]).toMatchObject({ id: "previsao-apos-plano", nivel: "critico", aba: "cronograma" });
+    expect(critico[0]!.titulo).toContain("19 dias");
+    expect(critico[0]!.detalhe).toContain("relatos de campo");
+
+    // Um dia de escorregão é atenção; previsão adiantada ou igual não alerta.
+    expect(montarAlertas({ previsaoAtrasoDias: 1 })[0]).toMatchObject({ id: "previsao-apos-plano", nivel: "atencao" });
+    expect(montarAlertas({ previsaoAtrasoDias: 0 })).toEqual([]);
+    expect(montarAlertas({ previsaoAtrasoDias: -3 })).toEqual([]);
+  });
+
   it("põe crítico na frente e limita a seis", () => {
     const lista = montarAlertas({
       atrasadas: 34,
