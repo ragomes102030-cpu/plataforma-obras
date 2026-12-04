@@ -1,5 +1,48 @@
 import { describe, expect, it } from "vitest";
 import { buildInitialEapProposal } from "./construction/eap-proposal";
+import { validateAndNormalizeEapProposal } from "./construction/eap-validator";
+
+/**
+ * A PROPOSTA TEM QUE SER APLICÁVEL, NÃO SÓ BONITA.
+ *
+ * O botão "Aplicar 30 aceitos como rascunho" nunca aplicava nada — e não era (só)
+ * o `window.confirm`: as nove fases da reforma nasciam como `pacote` e recebiam
+ * vinte filhos embaixo. O validador de aplicação recusa filho de pacote de
+ * trabalho ("um pacote é terminal"), então a proposta de 30 nós era reprovada
+ * com 20 erros na hora de gravar. A tela mostrava `validation.valid: true`
+ * porque a validação que o gerador anexa é outra, mais fraca.
+ *
+ * Este teste roda a validação REAL de aplicação sobre a proposta.
+ */
+describe("proposta de reforma aplicável", () => {
+  const casos = [
+    { nome: "loja", descricao: "Reforma de loja de 60 m²: demolição, instalações, forro, piso e vitrine.", tipoDeObra: "reforma" },
+    { nome: "apartamento", descricao: "Reforma de apartamento com sala, dois banheiros e cozinha.", tipoDeObra: "reforma" },
+    { nome: "edificação nova", descricao: "Edifício residencial com quatro pavimentos.", tipoDeObra: "Edificação / construção nova" },
+  ] as const;
+
+  for (const caso of casos) {
+    it(`passa na validação de aplicação: ${caso.nome}`, () => {
+      const proposta = buildInitialEapProposal(
+        { name: `Obra — ${caso.nome}`, descricao: caso.descricao, tipoDeObra: caso.tipoDeObra },
+        false
+      );
+      const normalizada = validateAndNormalizeEapProposal([], proposta);
+      const erros = (normalizada.validation?.issues ?? []).filter(item => item.severity === "error");
+      expect(erros.map(item => `${item.code}: ${item.message}`)).toEqual([]);
+      expect(normalizada.validation?.valid).toBe(true);
+      // Grupo com filhos, não pacote: o pacote de trabalho é terminal.
+      const fases = proposta.nodes.filter(node => node.code && node.code.split(".").length === 2);
+      expect(fases.length).toBeGreaterThan(0);
+      const comFilhos = fases.filter(fase =>
+        proposta.nodes.some(node => node.parentCode === fase.code)
+      );
+      expect(comFilhos.every(fase => fase.nodeType === "grupo")).toBe(true);
+      // A reforma desce até atividade; a edificação nova para nas macros fases.
+      if (caso.tipoDeObra === "reforma") expect(comFilhos).toHaveLength(fases.length);
+    });
+  }
+});
 
 describe("proposta inicial de EAP sensível ao escopo", () => {
   it("mantém sistemas construtivos declarados sem presumir contenções ou áreas externas", () => {

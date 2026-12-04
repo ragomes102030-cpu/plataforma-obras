@@ -206,13 +206,18 @@ function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], 
     },
   ];
 
-  fases.forEach((fase, indiceFase) => {
+    fases.forEach((fase, indiceFase) => {
     const codigoFase = `1.${indiceFase + 1}`;
     nodes.push({
       operation: "create" as const,
       code: codigoFase,
       name: fase.nome,
-      nodeType: "pacote" as const,
+      // GRUPO, não pacote: o pacote de trabalho é terminal por definição, e a
+      // fase recebe as atividades embaixo dela. Como "pacote", a proposta era
+      // recusada na aplicação com 20 erros "pacote não pode receber filhos" — e
+      // o botão "Aplicar 30 aceitos" nunca aplicava nada, qualquer que fosse o
+      // clique.
+      nodeType: "grupo" as const,
       parentCode: "1",
       decompositionBasis: "phase" as const,
       rationale: fase.rationale,
@@ -227,8 +232,7 @@ function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], 
         decompositionBasis: "system" as const,
         rationale: atividade.rationale,
       });
-    });
-  });
+    });  });
 
   return nodes;
 }
