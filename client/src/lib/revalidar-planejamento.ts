@@ -1,3 +1,5 @@
+import { useIsFetching } from "@tanstack/react-query";
+
 type ConsultaDaObra = {
   invalidate: (input: { projectId: number }) => Promise<unknown>;
 };
@@ -36,4 +38,13 @@ export async function revalidarPlanejamentoDaObra(utils: LeiturasDoPlanejamento,
     utils.agent.snapshot.invalidate(input),
     utils.agent.agentPlanVersions.invalidate(input),
   ]);
+}
+
+/**
+ * Verdadeiro enquanto alguma leitura está sendo buscada de novo. Depois de
+ * salvar, as invalidações disparam novas buscas; enquanto elas não voltam,
+ * a tela ainda está sincronizando e não deve parecer pronta.
+ */
+export function usarSincronizacaoPlanejamento() {
+  return useIsFetching() > 0;
 }
