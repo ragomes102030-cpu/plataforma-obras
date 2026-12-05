@@ -88,15 +88,15 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
   // campos digitados à mão). Não sobrescreve o que o engenheiro já escreveu.
   const [responsavelDicionario, setResponsavelDicionario] = useState("");
   const completarDicionario = trpc.eap.completarDicionarioDasFolhas.useMutation({
-    onSuccess: async () => { await revalidarPlanejamentoDaObra(utils, projetoId); },
+    onSettled: async () => { await revalidarPlanejamentoDaObra(utils, projetoId); },
   });
 
   const criarNo = trpc.projects.createWbsNode.useMutation({
-    onSuccess: async () => { setEditor(null); await revalidarPlanejamentoDaObra(utils, projetoId); },
+    onSuccess: async () => { setEditor(null); }, onSettled: async () => { await revalidarPlanejamentoDaObra(utils, projetoId); },
   });
 
   const editarNo = trpc.projects.updateWbsNode.useMutation({
-    onSuccess: async () => { setEditor(null); await revalidarPlanejamentoDaObra(utils, projetoId); },
+    onSuccess: async () => { setEditor(null); }, onSettled: async () => { await revalidarPlanejamentoDaObra(utils, projetoId); },
   });
 
   /** Cria uma atividade vinculada à folha somente com estimativa fundamentada. */
