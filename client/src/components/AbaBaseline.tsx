@@ -116,6 +116,10 @@ export function AbaBaseline({ projetoId }: Props) {
   // problema já era conhecido antes do clique.
   const versaoAprovada = plano.data?.eapApproved ?? false;
   const numeroVersao = plano.data?.currentVersionNumber ?? null;
+  // Fase B #7: versão com registro de criação mais recente (motivo e resumo).
+  const ultimaCriacao = (plano.data?.versoes ?? [])
+    .filter((versao) => versao.criacao != null)
+    .sort((a, b) => b.versionNumber - a.versionNumber)[0] ?? null;
   const podeCapturar = resumo.cpmOk && versaoAprovada && !capturar.isPending;
 
   if (plano.isPending) {
@@ -149,6 +153,20 @@ export function AbaBaseline({ projetoId }: Props) {
           </p>
         </div>
       </header>
+      {ultimaCriacao?.criacao ? (
+        <div className="pl-planejamento-box">
+          <div className="pl-planejamento-box-head">
+            <div>
+                          <strong>Nova versão v{ultimaCriacao.versionNumber} criada por {ultimaCriacao.criacao.acao}</strong>
+              <span>{ultimaCriacao.criacao.motivo}</span>
+            </div>
+          </div>
+          <p className="pl-tabela-legenda">O que mudou nesta versão:</p>
+          <ul className="pl-tabela-legenda">
+            {ultimaCriacao.criacao.resumoDasMudancas.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </div>
+      ) : null}
 
       {mensagem && <div className="pl-planejamento-alerta">{mensagem}</div>}
 
