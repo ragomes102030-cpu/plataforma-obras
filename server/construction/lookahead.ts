@@ -354,9 +354,21 @@ export function computeLookahead(input: LookaheadInput): LookaheadResult {
     string,
     { concluidos: number; avaliados: number; compromissos: number }
   >();
+  /**
+   * A semana-base JÁ ENCERRADA TAMBÉM CONTA.
+   *
+   * O filtro era `>= semanaBase` e excluía a própria semana-base do histórico.
+   * No sábado e no domingo ela já acabou (a janela vai de segunda a sexta), e
+   * mesmo assim ficava fora da "média das semanas encerradas": a obra tinha duas
+   * semanas medidas e o painel dizia 80% em vez de 90%.
+   */
+  const fimDaSemanaBase = somarDias(semanaBase, 4);
+  const semanaBaseEncerrada = hoje > fimDaSemanaBase;
   for (const compromisso of input.compromissos) {
     const semanaDoCompromisso = compromisso.weekStartIso;
-    if (!semanaDoCompromisso || semanaDoCompromisso >= semanaBase) continue;
+    if (!semanaDoCompromisso || semanaDoCompromisso >= semanaBase) {
+      if (!(semanaDoCompromisso === semanaBase && semanaBaseEncerrada)) continue;
+    }
     if (compromisso.status === "cancelado") continue;
     const atual = porSemanaAnterior.get(semanaDoCompromisso) ?? { concluidos: 0, avaliados: 0, compromissos: 0 };
     atual.compromissos += 1;
@@ -376,9 +388,23 @@ export function computeLookahead(input: LookaheadInput): LookaheadResult {
       ppc: percentual(dados.concluidos, dados.avaliados),
     }));
 
-  const paraMedia = historicoPpc.length > 0
-    ? historicoPpc.map(item => ({ ppc: item.ppc }))
-    : encerradasComPpc.map(semana => ({ ppc: semana.ppc }));
+  /**
+   * A MÉDIA É DAS SEMANAS ENCERRADAS — DE ANTES E DE DENTRO DA JANELA.
+   *
+   * Antes era um ou outro: se houvesse histórico antes da base, a média usava
+   * só ele; se não houvesse, caía nas encerradas da janela. Numa obra que acabou
+   * de fechar a semana-base (sábado), o histórico tinha uma semana e a janela
+   * tinha outra — e a média saía 80% em vez de 90%. Agora é a união, sem contar
+   * a mesma semana duas vezes.
+   */
+  const paraMedia = [
+    ...historicoPpc.map(item => ({ semana: item.semana, ppc: item.ppc })),
+    ...encerradasComPpc
+      .filter(semana => !historicoPpc.some(item => item.semana === semana.inicio))
+      .map(semana => ({ semana: semana.inicio, ppc: semana.ppc })),
+  ]
+    .sort((a, b) => a.semana.localeCompare(b.semana))
+    .slice(-8);
   const ppcMedio =
     paraMedia.length > 0
       ? arredondar(

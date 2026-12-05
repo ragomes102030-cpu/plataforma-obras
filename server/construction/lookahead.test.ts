@@ -288,6 +288,25 @@ describe("PPC — o número que não pode mentir", () => {
     expect(resultado.ppcCorrente).toBeNull();
   });
 
+  it("conta a semana-base já encerrada na média das encerradas", () => {
+    // Sábado: a semana-base (05/10 a 09/10) já acabou. Ela não é "anterior à
+    // base", mas é encerrada — e ficar de fora fazia a média dizer 80% numa obra
+    // com duas semanas medidas (foi o que a prova da Fase 5 mostrou).
+    const resultado = computeLookahead(
+      entrada({
+        semanaBaseIso: "2026-10-05",
+        hojeIso: "2026-10-10",
+        compromissos: [
+          compromisso({ id: 1, activityId: 1, weekStartIso: "2026-09-28", status: "concluido" }),
+          compromisso({ id: 2, activityId: 2, weekStartIso: "2026-10-05", status: "concluido" }),
+          compromisso({ id: 3, activityId: 3, weekStartIso: "2026-10-05", status: "nao_concluido", reason: "material" }),
+        ],
+      })
+    );
+    // 28/09 = 100% e 05/10 = 50% → média 75.
+    expect(resultado.ppcMedio).toBe(75);
+  });
+
   it("calcula o PPC das semanas ANTERIORES à janela (histórico)", () => {
     // Janela começa em 02/11. As semanas de outubro já fecharam antes dela: são
     // elas que dizem se a obra cumpre o que promete, e antes ficavam de fora
