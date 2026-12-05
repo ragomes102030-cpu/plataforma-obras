@@ -81,4 +81,21 @@ describe("plano: regra de versão gravável", () => {
       expect(result.baseVersionId).toBe(5);
     }
   });
+
+  it("toda decisão traz motivo — nenhuma versão nasce silenciosa (Fase B #7)", () => {
+    const criar = resolveWritablePlanVersion([]);
+    expect(criar.motivo.length).toBeGreaterThan(10);
+
+    const reutilizar = resolveWritablePlanVersion([
+      base({ id: 1, versionNumber: 1, status: "draft" }),
+    ]);
+    expect(reutilizar.motivo.length).toBeGreaterThan(10);
+    expect(reutilizar.motivo).toMatch(/já está aberta/i);
+
+    const reabrir = resolveWritablePlanVersion([
+      base({ id: 1, versionNumber: 1, status: "approved" }),
+    ]);
+    expect(reabrir.motivo.length).toBeGreaterThan(10);
+    expect(reabrir.motivo).toMatch(/v2/);
+  });
 });
