@@ -65,7 +65,7 @@ import {
 } from "@shared/price-sources/matching";
 import { unitsCompatible } from "@shared/price-sources/reconciliation";
 import { findBudgetApprovalBlockers } from "@shared/budget-readiness";
-import { avaliarProntidaoObra } from "@shared/obra-readiness";
+import { avaliarProntidaoObra, referenciaDoPlano } from "@shared/obra-readiness";
 import { badRequest, conflict, forbidden, notFound } from "./_core/errors";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
@@ -5768,6 +5768,14 @@ export const appRouter = router({
         const [plan] = await db.select().from(projectPlanVersions)
           .where(eq(projectPlanVersions.projectId, input.projectId))
           .orderBy(desc(projectPlanVersions.versionNumber)).limit(1);
+        // Aprovação é da referência, não do topo da pilha: corrigir peso ou
+        // registrar produção abre um rascunho acima da versão aprovada e isso
+        // não pode reabrir "EAP aguardando aprovação" em toda a obra.
+        const versoesDoPlano = await db.select({
+          versionNumber: projectPlanVersions.versionNumber,
+          status: projectPlanVersions.status,
+        }).from(projectPlanVersions).where(eq(projectPlanVersions.projectId, input.projectId));
+        const referenciaDoPlanoAtual = referenciaDoPlano(versoesDoPlano);
         const nodes = plan ? await db.select({ id: wbsNodes.id, code: wbsNodes.code, nodeType: wbsNodes.nodeType, scopeStatus: wbsNodes.scopeStatus, location: wbsNodes.location })
           .from(wbsNodes).where(and(eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, plan.id))) : [];
         const activities = plan ? await db.select({ id: scheduleActivities.id, projectId: scheduleActivities.projectId, wbsNodeId: scheduleActivities.wbsNodeId, wbsCode: scheduleActivities.wbsCode, name: scheduleActivities.name, durationDays: scheduleActivities.durationDays, pavimento: scheduleActivities.pavimento, updatedAt: scheduleActivities.updatedAt, cpmCalculatedAt: scheduleActivities.cpmCalculatedAt, earlyStart: scheduleActivities.earlyStart, earlyFinish: scheduleActivities.earlyFinish, startOffset: scheduleActivities.startOffset, plannedQuantity: scheduleActivities.plannedQuantity })
@@ -5860,8 +5868,8 @@ export const appRouter = router({
           // versão aprovada da EAP. `scopeStatus` dos nós é um detalhe de
           // inspeção/editoração e não pode rebaixar uma EAP já aprovada no
           // próprio fluxo; antes isso gerava um falso bloqueio no Dashboard.
-          escopo: { declarado: Boolean(project?.descricao && project.location && project.tipoDeObra), validado: Boolean(project?.descricao && plan?.status === "approved") },
-          eap: { existe: nodes.length > 0, aprovada: plan?.status === "approved", folhas: nodes.filter(item => item.nodeType === "pacote" || item.nodeType === "entrega").length },
+          escopo: { declarado: Boolean(project?.descricao && project.location && project.tipoDeObra), validado: Boolean(project?.descricao && referenciaDoPlanoAtual.aprovada) },
+          eap: { existe: nodes.length > 0, aprovada: referenciaDoPlanoAtual.aprovada, folhas: nodes.filter(item => item.nodeType === "pacote" || item.nodeType === "entrega").length },
           orcamento: { existe: Boolean(budget), aprovado: budget?.status === "aprovado", itens: budgetRows.length, semComposicao: budgetRows.filter(item => !item.compositionId && !item.officialPriceItemId).length, itensComBloqueioDeAprovacao: budgetRows.filter(item => findBudgetApprovalBlockers([item]).length > 0).length },
           atividades: { total: activities.length, semLocal: activities.filter(item => !item.pavimento).length, semDuracao: activities.filter(item => !item.durationDays || item.durationDays < 1).length },
           rede: { totalAtividades: activities.length, totalDependencias: dependencies.length, ciclos: cycles, desconectada: disconnected },
