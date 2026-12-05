@@ -85,7 +85,7 @@ export async function applyEapProposalToDraft(args: {
     .limit(1);
   if (!accessibleProject) throw forbidden("Obra não encontrada ou sem permissão de acesso.");
 
-  const writable = await ensureWritablePlanVersion(args.projectId, args.userId);
+  const writable = await ensureWritablePlanVersion(args.projectId, args.userId, { acao: "aplicação da proposta de EAP" });
   const currentNodes = await db
     .select()
     .from(wbsNodes)
