@@ -880,17 +880,18 @@ async function semearRedeDePrecedencias(
   return { vinculos: novos.length, fases: rede.fases, semFase: rede.semFase };
 }
 
-async function loadActivityLobApplicability(
-  db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
-  projectId: number,
+/**
+ * Aplicabilidade da LOB a partir das linhas de auditoria já lidas.
+ *
+ * Separado do loader para que a lista do plano possa trazer as linhas junto com
+ * as demais consultas e aplicar a regra em memória — uma ida e volta a menos.
+ */
+function aplicarAplicabilidadeLob(
+  rows: readonly { id: number; payload: unknown }[],
   versionId: number | null,
-): Promise<Map<number, ActivityLobApplicability>> {
-  if (versionId == null) return new Map();
-  const rows = await db.select({ id: projectAuditEvents.id, payload: projectAuditEvents.payload })
-    .from(projectAuditEvents)
-    .where(and(eq(projectAuditEvents.projectId, projectId), eq(projectAuditEvents.action, "activity_lob_applicability_changed")))
-    .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id));
+): Map<number, ActivityLobApplicability> {
   const current = new Map<number, ActivityLobApplicability>();
+  if (versionId == null) return current;
   for (const row of rows) {
     const payload = row.payload as Record<string, unknown> | null;
     if (Number(payload?.versionId) !== versionId) continue;
@@ -901,6 +902,19 @@ async function loadActivityLobApplicability(
     current.set(activityId, { applicability, reason: reason || null });
   }
   return current;
+}
+
+async function loadActivityLobApplicability(
+  db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
+  projectId: number,
+  versionId: number | null,
+): Promise<Map<number, ActivityLobApplicability>> {
+  if (versionId == null) return new Map();
+  const rows = await db.select({ id: projectAuditEvents.id, payload: projectAuditEvents.payload })
+    .from(projectAuditEvents)
+    .where(and(eq(projectAuditEvents.projectId, projectId), eq(projectAuditEvents.action, "activity_lob_applicability_changed")))
+    .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id));
+  return aplicarAplicabilidadeLob(rows, versionId);
 }
 
 async function assertCurrentPlanWbsLinks(
@@ -6277,50 +6291,41 @@ export const appRouter = router({
       .query(async ({ ctx, input }) => {
         const db = await getDb();
         if (!db) return { activities: [], dependencies: [], resources: [], baselines: [], eapApproved: false, hasApprovedEap: false, canCreateActivities: false, approvedVersionId: null as number | null, currentVersionNumber: null as number | null, currentVersionStatus: null as string | null, networkValidation: null };
-        // Autorização e leitura da versão corrente são independentes: uma ida e
-        // volta ao banco em vez de duas.
-        const [, currentVersion] = await Promise.all([
+        /**
+         * UMA LEVA SÓ — O QUE MANDA AQUI É A IDA E VOLTA, NÃO A CONSULTA.
+         *
+         * Eram treze `await` em fila; cada ida e volta ao Postgres remoto custa
+         * ~800 ms medidos, então a lista do plano levava 3,4 s. Ela é relida
+         * depois de CADA salvamento — era daí que vinha a sensação de "cada
+         * gravação demora meia hora".
+         *
+         * Tudo aqui lê por OBRA (atividades, nós, dependências de todas as
+         * versões) e o recorte para a versão corrente é em memória. A obra tem
+         * dezenas de linhas, então trazer tudo custa o mesmo que trazer pouco —
+         * e cabe numa única ida e volta, em paralelo com a autorização.
+         */
+        const [, currentVersion, todasAtividades, todosNos, todasDependencias, physicalUnits, resources, baselines, qaReleaseRows, approvedRows, evidenceRows, parcelasDaObra, lobAuditRows] = await Promise.all([
           assertAccessibleProject(db, input.projectId, ctx.user.id),
           getCurrentPlanVersion(input.projectId),
-        ]);
-        const versionScope = currentVersion ? eq(scheduleActivities.versionId, currentVersion.id) : isNull(scheduleActivities.versionId);
-        const dependencyScope = currentVersion ? eq(scheduleDependencies.versionId, currentVersion.id) : isNull(scheduleDependencies.versionId);
-        const activities = await db.select().from(scheduleActivities).where(and(eq(scheduleActivities.projectId, input.projectId), versionScope, eq(scheduleActivities.exemplo, 0))).orderBy(scheduleActivities.sortOrder);
-        /**
-         * O RESTO VAI EM PARALELO — E NUMA LEVA SÓ.
-         *
-         * Estas consultas eram treze `await` em fila. Cada uma é uma ida e volta
-         * ao banco (~200-500 ms no Postgres remoto) e a lista do plano levava
-         * 3,4 s. Ela é relida depois de CADA salvamento, então o engenheiro pagava
-         * isso por edição.
-         *
-         * A primeira rodada em paralelo ainda tinha uma segunda leva (evidências,
-         * parcelas de LOB e nós da versão aprovada esperavam ids da primeira).
-         * Agora essas três leem por OBRA inteira e o recorte é em memória: a obra
-         * tem dezenas de nós e poucas parcelas, então trazer tudo custa uma ida e
-         * volta em vez de duas em fila.
-         */
-        const [versionNodes, physicalUnits, dependencies, resources, baselines, qaReleaseRows, applicabilityByActivity, approvedRows, nodesDaObra, evidenceRows, parcelasDaObra] = await Promise.all([
-          currentVersion ? db.select({ id: wbsNodes.id, code: wbsNodes.code, location: wbsNodes.location }).from(wbsNodes).where(and(eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, currentVersion.id))) : Promise.resolve([] as { id: number; code: string; location: string | null }[]),
+          db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, input.projectId)),
+          db.select().from(wbsNodes).where(eq(wbsNodes.projectId, input.projectId)),
+          db.select().from(scheduleDependencies).where(eq(scheduleDependencies.projectId, input.projectId)),
           db.select({ name: productionUnits.name }).from(productionUnits).where(eq(productionUnits.projectId, input.projectId)),
-          db.select().from(scheduleDependencies).where(and(eq(scheduleDependencies.projectId, input.projectId), dependencyScope)),
           db.select().from(planningResources).where(eq(planningResources.projectId, input.projectId)).orderBy(planningResources.name),
           db.select().from(scheduleBaselines).where(eq(scheduleBaselines.projectId, input.projectId)).orderBy(desc(scheduleBaselines.createdAt)),
-          currentVersion ? db.select({ id: projectAuditEvents.id, payload: projectAuditEvents.payload })
+          db.select({ id: projectAuditEvents.id, payload: projectAuditEvents.payload })
             .from(projectAuditEvents)
             .where(and(
               eq(projectAuditEvents.projectId, input.projectId),
               eq(projectAuditEvents.action, "physical_weights_qa_released"),
             ))
-            .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id)) : Promise.resolve([] as { id: number; payload: unknown }[]),
-          loadActivityLobApplicability(db, input.projectId, currentVersion?.id ?? null),
+            .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id)),
           db
             .select({ id: projectPlanVersions.id })
             .from(projectPlanVersions)
             .where(and(eq(projectPlanVersions.projectId, input.projectId), eq(projectPlanVersions.status, "approved")))
             .orderBy(desc(projectPlanVersions.versionNumber))
             .limit(1),
-          db.select().from(wbsNodes).where(eq(wbsNodes.projectId, input.projectId)),
           db.select({ payload: projectAuditEvents.payload })
             .from(projectAuditEvents)
             .where(and(
@@ -6330,7 +6335,19 @@ export const appRouter = router({
             .orderBy(desc(projectAuditEvents.createdAt)),
           db.select({ activityId: lobActivityLocations.activityId, versionId: lobActivityLocations.versionId })
             .from(lobActivityLocations).where(eq(lobActivityLocations.projectId, input.projectId)),
+          db.select({ id: projectAuditEvents.id, payload: projectAuditEvents.payload })
+            .from(projectAuditEvents)
+            .where(and(eq(projectAuditEvents.projectId, input.projectId), eq(projectAuditEvents.action, "activity_lob_applicability_changed")))
+            .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id)),
         ]);
+        const daVersaoCorrente = (item: { versionId: number | null }) =>
+          currentVersion ? item.versionId === currentVersion.id : item.versionId == null;
+        const activities = todasAtividades
+          .filter(atividade => daVersaoCorrente(atividade) && Number(atividade.exemplo ?? 0) === 0)
+          .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0) || a.id - b.id);
+        const versionNodes = todosNos.filter(daVersaoCorrente);
+        const dependencies = todasDependencias.filter(daVersaoCorrente);
+        const applicabilityByActivity = aplicarAplicabilidadeLob(lobAuditRows, currentVersion?.id ?? null);
         const nodeById = new Map(versionNodes.map(node => [node.id, node]));
         const nodeByWbs = new Map(versionNodes.map(node => [node.code.trim(), node]));
         const physicalUnitNames = new Set(physicalUnits.map(unit => unit.name.trim()));
@@ -6340,8 +6357,8 @@ export const appRouter = router({
           : { valid: false, issues: [{ code: "empty_network", severity: "error" as const, message: "Cadastre atividades antes de validar a rede." }] };
         const approved = approvedRows[0];
         const approvedNodes = approved
-          ? nodesDaObra.filter(node => node.versionId === approved.id)
-          : ([] as typeof nodesDaObra);
+          ? todosNos.filter(node => node.versionId === approved.id)
+          : ([] as typeof todosNos);
         const qaRelease = currentVersion ? qaReleaseRows.find(row => Number((row.payload as Record<string, unknown> | null)?.versionId) === currentVersion.id) : undefined;
         const qaPayload = qaRelease?.payload as Record<string, unknown> | undefined;
         const qaUnresolved = qaPayload?.lobUnresolvedActivityIds ?? qaPayload?.lobExcludedActivityIds;
