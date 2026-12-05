@@ -1489,7 +1489,7 @@ async function createLocalAgentActivity(args: {
   if (approvedChild) throw new Error(`O código de EAP ${eapRef} possui filhos na versão aprovada; atividades devem partir das folhas terminais.`);
 
   const resolvedDuration = resolveActivityDuration({ durationDays });
-  const writable = await ensureWritablePlanVersion(args.projectId, args.userId);
+  const writable = await ensureWritablePlanVersion(args.projectId, args.userId, { acao: "criação de atividade" });
   const [writableNode] = await db
     .select({ id: wbsNodes.id, code: wbsNodes.code, name: wbsNodes.name, sortOrder: wbsNodes.sortOrder })
     .from(wbsNodes)
