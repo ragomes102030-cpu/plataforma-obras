@@ -6977,3 +6977,33 @@ tr:hover .xl-codigo {
 .acompanhar{display:grid;gap:14px}
 .acompanhar-head h2{margin:2px 0 4px;font-size:18px;color:#14384d}
 .acompanhar-head p{margin:0;max-width:720px;color:#5a6b78;font-size:11.5px;line-height:1.5}
+
+/* ==========================================================================
+   CALENDÁRIO DA OBRA (Fase 4) — os dias que o cronograma conta
+   ========================================================================== */
+.calendario-obra{margin:10px 0;border:1px solid #dfe8ed;border-radius:9px;background:#fff;overflow:hidden}
+.calendario-obra>summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;background:#f8fbfc;color:#173e4f;font-size:11.5px;font-weight:800;list-style:none}
+.calendario-obra>summary::-webkit-details-marker{display:none}
+.calendario-resumo{margin-left:auto;color:#687d89;font-size:10px;font-weight:650}
+.calendario-corpo{display:grid;gap:10px;padding:12px;border-top:1px solid #eef2f5}
+.calendario-nota{margin:0;color:#5f7683;font-size:10.5px;line-height:1.5}
+.calendario-dias{display:flex;flex-wrap:wrap;gap:6px}
+.calendario-dias button{padding:6px 10px;border:1px solid #d3e0e7;border-radius:6px;background:#fff;color:#4c6473;font-size:10px;font-weight:800;cursor:pointer}
+.calendario-dias button.ativo{border-color:#166b83;background:#eaf5f9;color:#0f5468}
+.calendario-dias button:disabled{opacity:.5;cursor:not-allowed}
+.calendario-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;align-items:end}
+.calendario-form label{display:grid;gap:3px;font-size:9.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#607585}
+.calendario-form input,.calendario-form select{width:100%;box-sizing:border-box;padding:7px 8px;border:1px solid #cfdae4;border-radius:5px;background:#fff;color:#22384d;font-size:11px}
+.calendario-form button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;border:1px solid #166b83;border-radius:6px;background:#166b83;color:#fff;font-size:10px;font-weight:800;cursor:pointer}
+.calendario-form button.secundario{border-color:#c9dbe3;background:#fff;color:#155c73}
+.calendario-form button:disabled{opacity:.55;cursor:not-allowed}
+.calendario-mensagem{margin:0;padding:8px 10px;border-left:3px solid #1f7a4d;border-radius:4px;background:#eef8f2;color:#155c39;font-size:10.5px}
+.calendario-excecoes{list-style:none;margin:0;padding:0;border:1px solid #eef2f5;border-radius:7px;overflow:hidden}
+.calendario-excecoes li{display:grid;grid-template-columns:90px 130px minmax(0,1fr) auto;align-items:center;gap:10px;padding:7px 10px;border-top:1px solid #f0f4f6;font-size:10.5px}
+.calendario-excecoes li:first-child{border-top:0}
+.calendario-excecoes strong{color:#173e4f;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px}
+.calendario-excecoes span{color:#5f7683}
+.calendario-excecao-nome{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calendario-excecoes button{padding:4px 6px;border:1px solid #ecc7bf;border-radius:5px;background:#fdf4f2;color:#9c2f20;cursor:pointer}
+.calendario-excecoes button:disabled{opacity:.5;cursor:not-allowed}
+@media (max-width:720px){ .calendario-excecoes li{grid-template-columns:80px minmax(0,1fr) auto} .calendario-excecao-nome{display:none} }

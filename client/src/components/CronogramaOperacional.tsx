@@ -9,6 +9,7 @@ import {VisualizacaoPlanejamento} from "./VisualizacaoPlanejamento";
 import {AbaDependencias} from "./AbaDependencias";
 import {InspetorAtividade} from "./InspetorAtividade";
 import {ReadinessGate} from "./ReadinessGate";
+import {PainelCalendarioDaObra} from "./PainelCalendarioDaObra";
 
 type Props={projetoId:number;linhas:EntradaDaLinha[];inicioObra:IsoDate|null;hoje:IsoDate;titulo?:string;codigoObra?:string|null;localObra?:string|null;finsCalculados:Record<string,string>;codigosExemplo?:ReadonlySet<string>;layoutProfissional?:boolean};
 const modos = ["cronograma","fluxo","rede"] as const;
@@ -123,6 +124,9 @@ export function CronogramaOperacional({projetoId,linhas,inicioObra,hoje,titulo,c
       {modos.map(modo=><button key={modo} type="button" role="tab" aria-selected={estado.modo===modo} className={estado.modo===modo?"ativo":""} onClick={()=>atualizar({modo})}>{modo==="cronograma"?<GanttChartSquare size={16}/>:modo==="fluxo"?<Activity size={16}/>:<GitBranch size={16}/>}{rotuloModo[modo]}</button>)}
     </div></header>
     <div className="cronograma-modo-explicacao"><strong>{rotuloModo[estado.modo]}:</strong><span>{descricaoModo}</span></div>
+    {/* O calendário que gera estas datas fica aqui: é nesta tela que o
+        engenheiro pergunta "por que o término mudou?". */}
+    <PainelCalendarioDaObra projetoId={projetoId} />
     {temPlanoRelativo&&<div className="cronograma-orientacao" role="note"><strong>Planejamento em dias relativos</strong><p>Os marcos D+ mostram início e duração cadastrados, sem presumir uma data civil. Informe o início planejado em Escopo para calcular o CPM, comparar a baseline e liberar Gantt e Linha de Balanço. Você já pode registrar o andamento de cada atividade nesta tela.</p><button type="button" onClick={()=>abrirAba("escopo")}>Informar início planejado</button></div>}
     {planejamento.isError&&<div className="cronograma-orientacao" role="alert"><strong>Não foi possível carregar as atividades do plano.</strong><p>Tente novamente antes de interpretar a lista vazia como ausência de atividades.</p></div>}
     <div className="cronograma-resumo" aria-label="Resumo do cronograma"><div><small>ATIVIDADES</small><b>{operacionaisExibidas.length}</b></div><div><small>PREVISÕES VENCIDAS</small><b className={resumoOperacional.atrasadas?"alerta":""}>{resumoOperacional.atrasadas}</b></div><div><small>BLOQUEADAS POR RELATO</small><b className={resumoOperacional.bloqueadas?"alerta":""}>{resumoOperacional.bloqueadas}</b></div><div><small title="Atividades com escopo físico a detalhar ou local a definir; não bloqueiam o cronograma por prazo.">LOCAL A DETALHAR</small><b>{planejamento.isPending||planejamento.isError?"—":resumoOperacional.semLocal}</b></div><div><small>CRÍTICAS</small><b>{temPlanoRelativo?"—":resumoOperacional.criticas}</b></div></div>
