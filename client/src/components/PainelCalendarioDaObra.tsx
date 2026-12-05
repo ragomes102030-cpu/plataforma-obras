@@ -137,8 +137,11 @@ export function PainelCalendarioDaObra({ projetoId }: { projetoId: number }) {
         ) : (
           <>
             <p className="calendario-nota">
-              {dados?.nome ?? "Calendário da obra"} · referência {dados?.ano ?? "—"} · o cronograma conta os dias úteis
-              abaixo e desconta as exceções.
+              {dados?.nome ?? "Calendário da obra"} · referência {dados?.ano ?? "—"} ·{" "}
+              {dados?.origem === "obra"
+                ? "calendário próprio da obra"
+                : "padrão brasileiro (5x2 + feriados nacionais) — o primeiro ajuste grava estes feriados na obra"}{" "}
+              · o cronograma conta os dias úteis abaixo e desconta as exceções.
             </p>
 
             <div className="calendario-dias" role="group" aria-label="Dias úteis da semana">

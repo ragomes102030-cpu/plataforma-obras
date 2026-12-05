@@ -6239,7 +6239,29 @@ export const appRouter = router({
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
-        return salvarCalendarioDaObra(db, input.projectId, input.name, input.workingWeekdays);
+        const resultado = await salvarCalendarioDaObra(db, input.projectId, input.name, input.workingWeekdays);
+        /**
+         * O PRIMEIRO SALVAR NÃO PODE APAGAR OS FERIADOS.
+         *
+         * Enquanto a obra não tem `work_calendars`, o calendário vem do PADRÃO
+         * brasileiro (feriados calculados por ano). No instante em que o
+         * engenheiro mexia num dia útil, a linha era criada e o padrão deixava de
+         * valer: os feriados sumiam da conta e o término do plano andava para
+         * trás sem nenhum aviso. Ao criar o calendário, os feriados do ano de
+         * referência são gravados de verdade — continuam iguais e passam a ser
+         * editáveis.
+         */
+        if (resultado.criado) {
+          const [projeto] = await db
+            .select({ plannedStart: projects.plannedStart })
+            .from(projects)
+            .where(eq(projects.id, input.projectId))
+            .limit(1);
+          const ano = projeto?.plannedStart?.getFullYear?.() ?? new Date().getFullYear();
+          const semeados = await semearCalendarioPadrao(db, input.projectId, ano);
+          return { ...resultado, ano, feriadosSemeados: semeados?.excecoes ?? 0 };
+        }
+        return resultado;
       }),
 
     addCalendarException: protectedProcedure
