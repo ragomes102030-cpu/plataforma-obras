@@ -142,7 +142,7 @@ export function CurvaFisicaDashboard({
       if (codigo) codigoPorAtividadeId.set(a.id, codigo);
     }
     const codigoDaEntrada = (e: { codigoEap?: string | null; activityId: number }) =>
-      (e.codigoEap ?? "").trim() || codigoPorAtividadeId.get(e.activityId) ?? "";
+      (e.codigoEap ?? "").trim() || (codigoPorAtividadeId.get(e.activityId) ?? "");
     /**
      * PRODUÇÃO ANTES DO INÍCIO PLANEJADO CONTA.
      *
