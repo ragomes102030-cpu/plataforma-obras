@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { faseDeExecucao, redeDePrecedencia } from "./sequenciamento";
+import { faseDeExecucao, redeDePrecedencia, validarCoberturaDaRede } from "./sequenciamento";
 
 /**
  * A ordem de execução NÃO é a ordem dos códigos da EAP.
@@ -100,6 +100,11 @@ describe("redeDePrecedencia", () => {
   it("a rede inteira é um componente conexo quando todos os serviços têm fase", () => {
     const rede = redeDePrecedencia(atividades);
     expect(rede.semFase).toEqual([]);
+    expect(rede.conexa).toBe(true);
+    expect(rede.componentes).toBe(1);
+    const cobertura = validarCoberturaDaRede(rede);
+    expect(cobertura.completa).toBe(true);
+    expect(cobertura.alerta).toBeNull();
     const ligados = new Set<number>();
     for (const vinculo of rede.vinculos) {
       ligados.add(vinculo.predecessorId);
@@ -186,5 +191,43 @@ describe("sequenciamento da proposta de reforma", () => {
     expect(faseDeExecucao("Remoção de revestimentos, louças e metais")).toBe("preliminares");
     expect(faseDeExecucao("Revestimento cerâmico de parede")).toBe("acabamento");
     expect(faseDeExecucao("Alvenaria de vedação e encunhamento")).toBe("alvenaria");
+  });
+});
+
+describe("validarCoberturaDaRede", () => {
+  it("atividade sem fase deixa a cobertura incompleta e o alerta diz quantas", () => {
+    const rede = redeDePrecedencia([
+      { id: 1, wbsCode: "1.1.1", name: "Alvenaria de vedação e encunhamento" },
+      { id: 2, wbsCode: "1.1.2", name: "Serviço sem palavra conhecida" },
+    ]);
+    const cobertura = validarCoberturaDaRede(rede);
+    expect(cobertura.completa).toBe(false);
+    expect(cobertura.semFase).toEqual([2]);
+    expect(cobertura.alerta ?? "").toContain("1 atividade sem fase");
+  });
+
+  it("rede dividida em dois blocos deixa a cobertura incompleta", () => {
+    const cobertura = validarCoberturaDaRede({
+      vinculos: [],
+      fases: [
+        { chave: "alvenaria", rotulo: "Alvenaria", atividades: [1] },
+        { chave: "pintura", rotulo: "Pintura", atividades: [2] },
+      ],
+      semFase: [],
+      conexa: false,
+      componentes: 2,
+    });
+    expect(cobertura.completa).toBe(false);
+    expect(cobertura.alerta ?? "").toContain("2 blocos desconectados");
+  });
+});
+
+describe("termos que faltavam em FASES_DE_EXECUCAO", () => {
+  it("rejuntamento é acabamento", () => {
+    expect(faseDeExecucao("Rejuntamento das juntas do porcelanato")).toBe("acabamento");
+  });
+
+  it("sifão é instalações", () => {
+    expect(faseDeExecucao("Instalação de sifão")).toBe("instalacoes");
   });
 });
