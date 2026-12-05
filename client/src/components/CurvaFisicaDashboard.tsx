@@ -9,7 +9,10 @@ import {
 } from "recharts";
 import { trpc } from "@/lib/trpc";
 import { buildSCurve } from "@shared/s-curve";
-import { realizadoNoDia } from "@shared/curva-realizado";
+import {
+  calcularProgressoRealPorCodigo,
+  realizadoNoDia,
+} from "@shared/curva-realizado";
 import {
   prepararInsumosDaCurvaFisica,
   acumularProducaoFisica,
@@ -20,11 +23,13 @@ import { lancamentosDaVersaoAtual } from "@shared/producao-vinculo";
 import { cpmResultadoAusente } from "@shared/posicao-no-plano";
 import { dateAt, indexOf } from "@shared/work-calendar";
 
+
 /** `yyyy-mm-dd` → `dd/mm/aaaa`, sem passar por fuso (que andava um dia). */
 const dataCurta = (iso: string) => {
   const achado = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ""));
   return achado ? `${achado[3]}/${achado[2]}/${achado[1]}` : String(iso ?? "");
 };
+
 
 export function CurvaFisicaDashboard({
   projetoId,
@@ -68,6 +73,7 @@ export function CurvaFisicaDashboard({
       prepararInsumosDaCurvaFisica(
         atividades.map(a => ({
           activityId: a.id,
+          wbsCode: a.wbsCode ?? "",
           quantidade:
             a.plannedQuantity == null ? null : Number(a.plannedQuantity),
           pesoFisico:
@@ -78,16 +84,26 @@ export function CurvaFisicaDashboard({
     [atividades]
   );
   const dados = useMemo(() => {
+    if (!base.disponivel || !inicio || !calendario.data || !producao.data)
+      return null;
+    // Só as atividades que compõem a curva entram no CPM, na série e no
+    // realizado: uma atividade excluída da curva parcial não pode escondê-la
+    // por falta de CPM ou de duração, e código duplicado entra uma só vez
+    // (a primeira), como em `prepararInsumosDaCurvaFisica`.
+    const atividadePorCodigo = new Map<string, (typeof atividades)[number]>();
+    for (const a of atividades) {
+      const codigo = (a.wbsCode ?? "").trim();
+      if (codigo && base.porAtividade.has(codigo) && !atividadePorCodigo.has(codigo)) {
+        atividadePorCodigo.set(codigo, a);
+      }
+    }
+    const atividadesNaCurva = [...atividadePorCodigo.values()];
+    // "CPM atual" é o RESULTADO existir, não o carimbo de updatedAt ser mais
+    // novo: aprovar pesos e confirmar produção reescrevem a atividade e o
+    // trigger carimba updatedAt, o que escondia a curva inteira numa obra com
+    // planejamento e execução corretos.
     if (
-      !base.disponivel ||
-      !inicio ||
-      !calendario.data ||
-      !producao.data ||
-      // "CPM atual" é o RESULTADO existir, não o carimbo de updatedAt ser mais
-      // novo: aprovar pesos e confirmar produção reescrevem a atividade e o
-      // trigger carimba updatedAt, o que escondia a curva inteira numa obra com
-      // planejamento e execução corretos.
-      atividades.some(
+      atividadesNaCurva.some(
         a =>
           cpmResultadoAusente({
             cpmCalculatedAt: a.cpmCalculatedAt ?? null,
@@ -105,19 +121,28 @@ export function CurvaFisicaDashboard({
       exceptions: calendario.data.exceptions,
     };
     const curva = buildSCurve(
-      atividades.map(a => ({
-        id: String(a.id),
+      atividadesNaCurva.map(a => ({
+        id: (a.wbsCode ?? "").trim(),
         duration: a.durationDays,
         earlyStart: a.earlyStart!,
-        plannedPercent: base.porAtividade.get(a.id)!.peso,
+        plannedPercent: base.porAtividade.get((a.wbsCode ?? "").trim())!.peso,
         actualPercent: 0,
       }))
     );
     // O lançamento digitado antes do fork aponta para a atividade da versão
     // anterior; o servidor já resolve o id vigente pelo código da EAP
-    // (`activityAtualId`). Somar pelo id gravado fazia a curva dizer "0 de 19
+    // (`activityAtualId`). A chave da curva é o código da EAP (`wbsCode`),
+    // não o id: somar pelo id gravado fazia a curva dizer "0 de 19
     // atividades têm produção confirmada" numa obra com 48,3% medidos — o
-    // Controle casava por código e a curva, por id.
+    // Controle casava por código e a curva, por id. Quando o lançamento não
+    // traz o código, ele é resolvido pelo id vigente na lista atual.
+    const codigoPorAtividadeId = new Map<number, string>();
+    for (const a of atividades) {
+      const codigo = (a.wbsCode ?? "").trim();
+      if (codigo) codigoPorAtividadeId.set(a.id, codigo);
+    }
+    const codigoDaEntrada = (e: { codigoEap?: string | null; activityId: number }) =>
+      (e.codigoEap ?? "").trim() || codigoPorAtividadeId.get(e.activityId) ?? "";
     /**
      * PRODUÇÃO ANTES DO INÍCIO PLANEJADO CONTA.
      *
@@ -138,10 +163,10 @@ export function CurvaFisicaDashboard({
           e.unidadeCompativel === true &&
           Number(e.exemplo ?? 0) !== 1 &&
           (!(e.productionDate instanceof Date) || Number.isFinite(e.productionDate.getTime())) &&
-          base.porAtividade.has(e.activityId)
+          base.porAtividade.has(codigoDaEntrada(e))
       )
       .map(e => ({
-        activityId: e.activityId,
+        wbsCode: codigoDaEntrada(e),
         quantidade: Number(e.quantity),
         data:
           e.productionDate instanceof Date
@@ -163,10 +188,10 @@ export function CurvaFisicaDashboard({
     // ainda não começou mas já tem serviço executado.
     const limiteRealizado = Math.max(0, hojeNum);
     const pontos = acumularProducaoFisica(
-      entradas.map(e => ({ activityId: e.activityId, quantidade: e.quantidade, dia: e.dia })),
+      entradas.map(e => ({ wbsCode: e.wbsCode, quantidade: e.quantidade, dia: e.dia })),
       base.porAtividade
     );
-    const entradasDatadas = entradas.map(e => ({ activityId: e.activityId, dia: e.dia }));
+    const entradasDatadas = entradas.map(e => ({ wbsCode: e.wbsCode, dia: e.dia }));
     const cobertura = coberturaDeProducao(entradasDatadas, base.porAtividade, limiteRealizado);
     const fim = Math.max(curva.duration, limiteRealizado, ...pontos.map(p => p.dia));
     const passo = Math.max(1, Math.ceil(fim / 150));
@@ -196,7 +221,36 @@ export function CurvaFisicaDashboard({
     const planejadoAteHoje = hojeNum < 0
       ? null
       : curva.points[Math.min(Math.max(hojeNum, 0), curva.duration)]?.planned ?? 0;
-    return { serie, cobertura, realizadoAteHoje, planejadoAteHoje };
+    /**
+     * SEM PONTO NO GRÁFICO, O AVANÇO DO CONTROLE.
+     *
+     * A curva datada só soma o que foi confirmado até hoje; o Controle soma
+     * toda a produção confirmada, sem corte de data. Quando a curva não tem
+     * ponto (medição datada depois de hoje, ou fora do calendário), o rodapé
+     * mostra o avanço do Controle — o mesmo cálculo ponderado
+     * (`calcularProgressoRealPorCodigo`, por código EAP), para a tela nunca
+     * dizer "sem produção" enquanto o Controle mostra avanço. Sem produção
+     * confirmada, o avanço é zero e o rodapé mantém "sem produção".
+     */
+    const progressoRealPorCodigo = calcularProgressoRealPorCodigo(
+      lancamentosDaVersaoAtual(producao.data).map(e => ({
+        codigo: codigoDaEntrada(e) || null,
+        quantidade: e.quantity ?? 0,
+        status: e.status,
+        exemplo: e.exemplo,
+        unidadeCompativel: e.unidadeCompativel,
+      })),
+      atividades.map(a => ({
+        codigo: a.wbsCode ?? null,
+        planejado: a.plannedQuantity ?? 0,
+      }))
+    );
+    let avancoControle = 0;
+    for (const [codigo, progresso] of progressoRealPorCodigo) {
+      const peso = base.porAtividade.get(codigo)?.peso;
+      if (peso != null) avancoControle += (progresso / 100) * peso;
+    }
+    return { serie, cobertura, realizadoAteHoje, planejadoAteHoje, avancoControle };
   }, [atividades, base, calendario.data, inicio, hoje, producao.data]);
   const qa = atividades.some(a =>
     isPhysicalWeightQaEvidence(a.physicalWeightEvidence)
@@ -245,6 +299,15 @@ export function CurvaFisicaDashboard({
         </div>
       ) : (
         <>
+          {base.avisos.length > 0 && (
+            <div
+              className="ct-data-note"
+              role="note"
+              title={base.excluidas.length > 0 ? `Atividades fora da curva: ${base.excluidas.join(", ")}` : undefined}
+            >
+              {base.motivo}
+            </div>
+          )}
           <div className="ct-chart-key">
             <span className="ct-key-plano">Planejado atual</span>
             <span className="ct-key-real">Produção confirmada (parcial)</span>
@@ -286,7 +349,9 @@ export function CurvaFisicaDashboard({
           <div className="ct-chart-footer">
             <span data-testid="curva-fisica-numeros">
               {dados.realizadoAteHoje == null
-                ? "Sem produção confirmada até a data de referência."
+                ? (dados.avancoControle > 0
+                  ? `Sem produção confirmada até a data de referência. Avanço do Controle: ${dados.avancoControle.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% (produção confirmada fora do corte de data da curva).`
+                  : "Sem produção confirmada até a data de referência.")
                 : `Realizado até hoje: ${dados.realizadoAteHoje.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
                   + (dados.planejadoAteHoje == null
                     ? ""
