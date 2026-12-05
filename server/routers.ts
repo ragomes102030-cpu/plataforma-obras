@@ -103,7 +103,7 @@ import type {
   ScheduleEvidenceActivity,
   ScheduleEvidenceDependency,
 } from "./construction/domain-types";
-import { isTerminalEapNode, normalizePlanningDecimal, resolveActivityDuration } from "./construction/activity-planning";
+import { isTerminalEapNode, nomeDaFasePai, normalizePlanningDecimal, resolveActivityDuration } from "./construction/activity-planning";
 import { sameEapContent } from "./construction/eap-content";
 import { buildInitialEapProposal } from "./construction/eap-proposal";
 import { semearEapDoCatalogo } from "./construction/eap-seeder";
@@ -295,7 +295,7 @@ import {
 } from "./construction/plan-versions";
 import { revincularProducaoAVersao } from "./construction/revinculo-producao";
 import { decidirEdicaoDaAtividade } from "./construction/edicao-em-vigor";
-import { redeDePrecedencia } from "../shared/sequenciamento";
+import { redeDePrecedencia, validarCoberturaDaRede } from "../shared/sequenciamento";
 
 /** TTL cache para queries pesadas (catálogo SEINFRA ~11k itens, reconcile ~29s). */
 const queryCache = new Map<string, { at: number; value: unknown }>();
@@ -826,7 +826,7 @@ async function semearRedeDePrecedencias(
   db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
   projectId: number,
   versionId: number,
-): Promise<{ vinculos: number; fases: ReturnType<typeof redeDePrecedencia>["fases"]; semFase: number[] }> {
+): Promise<{ vinculos: number; fases: ReturnType<typeof redeDePrecedencia>["fases"]; semFase: number[]; cobertura: ReturnType<typeof validarCoberturaDaRede> }> {
   const [atividades, nos, existentes] = await Promise.all([
     db.select({
       id: scheduleActivities.id,
@@ -841,7 +841,8 @@ async function semearRedeDePrecedencias(
       .from(scheduleDependencies)
       .where(and(eq(scheduleDependencies.projectId, projectId), eq(scheduleDependencies.versionId, versionId))),
   ]);
-  if (atividades.length < 2) return { vinculos: 0, fases: [], semFase: [] };
+  if (atividades.length === 0) return { vinculos: 0, fases: [], semFase: [], cobertura: { completa: false, conexa: true, componentes: 0, semFase: [], alerta: "Nenhuma atividade no cronograma — nada para sequenciar." } };
+  if (atividades.length === 1) return { vinculos: 0, fases: [], semFase: [], cobertura: { completa: true, conexa: true, componentes: 1, semFase: [], alerta: null } };
 
   /**
    * O GRUPO DO SERVIÇO É O NÓ PAI, NÃO O PRÓPRIO NÓ.
@@ -877,7 +878,7 @@ async function semearRedeDePrecedencias(
       versionId,
     })));
   }
-  return { vinculos: novos.length, fases: rede.fases, semFase: rede.semFase };
+  return { vinculos: novos.length, fases: rede.fases, semFase: rede.semFase, cobertura: validarCoberturaDaRede(rede) };
 }
 
 /**
@@ -6723,7 +6724,7 @@ export const appRouter = router({
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
         await requireApprovedEapVersion(db, input.projectId);
-        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id, { acao: "criação de atividades da proposta" });
 
         const nodes = await db.select().from(wbsNodes)
           .where(and(eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, writable.id)));
@@ -6735,7 +6736,7 @@ export const appRouter = router({
           .where(eq(productionUnits.projectId, input.projectId));
         const nomesUnidades = new Set(unidades.map(unidade => unidade.name.trim()));
 
-        const criadas: Array<{ codigo: string; id: number; durationDays: number }> = [];
+        const criadas: Array<{ codigo: string; wbsNodeId: number; activityId: number }> = [];
         const ignoradas: Array<{ codigo: string; motivo: string }> = [];
 
         for (const item of input.itens) {
@@ -6771,7 +6772,7 @@ export const appRouter = router({
               eapRef: node.code,
               name: node.name,
               pavimento: localOperacional,
-              phase: "Execução",
+              phase: nomeDaFasePai(nodes, node) ?? node.name,
               startOffset: 0,
               durationDays,
               plannedQuantity,
@@ -6801,7 +6802,7 @@ export const appRouter = router({
           });
 
           codigosComAtividade.add(item.codigo);
-          criadas.push({ codigo: item.codigo, id: created, durationDays });
+          criadas.push({ codigo: item.codigo, wbsNodeId: node.id, activityId: created });
         }
 
         if (criadas.length) {
@@ -6817,7 +6818,7 @@ export const appRouter = router({
             versionNumber: writable.versionNumber,
             dependenciasCriadas: sequenciamento.vinculos,
             fases: sequenciamento.fases,
-            semFase: sequenciamento.semFase,
+            semFase: sequenciamento.semFase, coberturaCompleta: sequenciamento.cobertura.completa, alertaCobertura: sequenciamento.cobertura.alerta,
           };
         }
         return {
@@ -6828,6 +6829,8 @@ export const appRouter = router({
           dependenciasCriadas: 0,
           fases: [],
           semFase: [],
+      coberturaCompleta: false,
+      alertaCobertura: "Nenhuma atividade foi criada a partir da proposta.",
         };
       }),
     /**
@@ -6847,7 +6850,7 @@ export const appRouter = router({
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
-        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id, { acao: "geração da rede de precedências" });
         if (input.substituir) {
           await db.delete(scheduleDependencies).where(and(
             eq(scheduleDependencies.projectId, input.projectId),
@@ -6875,6 +6878,8 @@ export const appRouter = router({
           ...resultado,
           versionId: writable.id,
           versionNumber: writable.versionNumber,
+    coberturaCompleta: resultado.cobertura.completa,
+    alertaCobertura: resultado.cobertura.alerta,
         };
       }),
     atualizarAtividade: protectedProcedure
