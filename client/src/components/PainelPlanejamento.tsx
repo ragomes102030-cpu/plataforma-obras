@@ -54,6 +54,10 @@ export function PainelPlanejamento({ projetoId }: Props) {
   );
 
   const [proposta, setProposta] = useState<ProposalItem[]>([]);
+  // Código da EAP → id da atividade criada neste ciclo de revisão. Serve para a
+  // linha sair de "Revisar" no mesmo instante e não voltar a contar como
+  // pendente antes de a prévia do servidor chegar.
+  const [criadas, setCriadas] = useState<Record<string, number>>({});
   const [propostaAprovada, setPropostaAprovada] = useState(false);
   const [fonteAprovada, setFonteAprovada] = useState(false);
   const [versaoDaProposta, setVersaoDaProposta] = useState<number | null>(null);
@@ -75,6 +79,11 @@ export function PainelPlanejamento({ projetoId }: Props) {
       setPropostaAprovada(result.canCreateFromApprovedEap);
       setFonteAprovada(result.sourceApproved);
       setVersaoDaProposta(result.sourceVersionNumber);
+      // O servidor já exclui o que virou atividade: as marcações locais que
+      // continuam válidas são só as linhas que ele ainda devolve.
+      setCriadas(atual => Object.fromEntries(
+        Object.entries(atual).filter(([codigo]) => itens.some(item => item.wbsCode === codigo)),
+      ));
       // A duração calculada pelo índice provisório já vem preenchida: o
       // engenheiro confirma ou corrige, em vez de digitar 12 linhas em branco.
       setDuracoes(Object.fromEntries(
@@ -92,14 +101,21 @@ export function PainelPlanejamento({ projetoId }: Props) {
   });
 
   const criarAtividade = trpc.planning.criarAtividadeDaFolha.useMutation({
-    onSuccess: async result => {
-      const nodeId = criarAtividade.variables?.wbsNodeId;
-      if (nodeId) setProposta(atual => atual.filter(item => item.eapNodeId !== nodeId));
+    onSuccess: async (result, variaveis) => {
+      // A linha NÃO desaparece em silêncio: ela passa a "Criada", com o id da
+      // atividade. Antes ela some no mesmo clique e, se a prévia não fosse
+      // atualizada, continuava "Revisar" e contava como pendente — o teste ao
+      // vivo de 05/12 viu "7 criadas + 5 pendentes" para 7 folhas.
+      const codigo = proposta.find(item => item.eapNodeId === variaveis.wbsNodeId)?.wbsCode;
+      if (codigo) setCriadas(atual => ({ ...atual, [codigo]: result.id }));
       setMensagem("Atividade adicionada ao cronograma. Revise a lógica na etapa Dependências.");
       await Promise.all([
         utils.planning.list.invalidate({ projectId: projetoId }),
         utils.planning.grade.invalidate({ projectId: projetoId }),
       ]);
+      // A verdade é do servidor: a prévia é refeita e o que já virou atividade
+      // sai da lista de pendências por decisão do servidor, não por filtro local.
+      gerarProposta.mutate({ projectId: projetoId });
     },
     onError: error => setMensagem(error.message),
   });
@@ -108,6 +124,12 @@ export function PainelPlanejamento({ projetoId }: Props) {
     onSuccess: async resultado => {
       const criadas = resultado.criadas.length;
       const ignoradas = resultado.ignoradas.length;
+      // Marca cada código criado antes de a prévia voltar: a contagem de
+      // pendências zera no mesmo instante em que a atividade existe.
+      setCriadas(atual => ({
+        ...atual,
+        ...Object.fromEntries(resultado.criadas.map(item => [item.codigo, item.id])),
+      }));
       const rede = resultado.dependenciasCriadas > 0
         ? ` Rede de execução criada com ${resultado.dependenciasCriadas} precedência(s) em ${resultado.fases.length} fase(s): ${resultado.fases.map(fase => fase.rotulo).join(" → ")}. Revise a rede antes de aprovar.`
         : "";
@@ -295,12 +317,17 @@ export function PainelPlanejamento({ projetoId }: Props) {
     projetoId,
   ]);
 
-  const resumo = useMemo(() => {    const total = activities.length + proposta.length;
-    const prontas = activities.length;
-    const pendentes = proposta.length;
-    const decomposicoes = proposta.filter(item => item.requiresDecompositionReview).length;
+  const propostaPendente = useMemo(
+    () => proposta.filter(item => criadas[item.wbsCode] == null),
+    [criadas, proposta],
+  );
+  const resumo = useMemo(() => {
+    const pendentes = propostaPendente.length;
+    const prontas = activities.length + (proposta.length - pendentes);
+    const total = activities.length + proposta.length;
+    const decomposicoes = propostaPendente.filter(item => item.requiresDecompositionReview).length;
     return { total, prontas, pendentes, decomposicoes };
-  }, [activities.length, proposta]);
+  }, [activities.length, proposta.length, propostaPendente]);
   const resumoSemLocal = activities.filter(activity => !activity.pavimento?.trim()).length;
   const resumoPesos = useMemo(() => {
     const operacionais = activities.filter(activity => Number(activity.exemplo ?? 0) !== 1);
@@ -381,14 +408,14 @@ export function PainelPlanejamento({ projetoId }: Props) {
           <p>Revise as folhas da EAP vigente e transforme as aprovadas em atividades do cronograma.</p>
         </div>
         <div className="pl-atividades-header-actions">
-          {proposta.length > 0 && propostaAprovada && (
+          {propostaPendente.length > 0 && propostaAprovada && (
             <button
               type="button"
               className="pl-atividades-btn"
               disabled={criarEmLote.isPending}
               title="Cria todas as linhas da proposta com a duração mostrada na tabela. A criação é feita pelo código do pacote, então nada se perde se a versão mudar no meio."
               onClick={() => {
-                const itens = proposta.map(item => {
+                const itens = propostaPendente.map(item => {
                   const duracao = Number(duracoes[item.eapNodeId] ?? item.duration ?? 0);
                   const unidade = (unidadesProposta[item.eapNodeId] ?? item.unit ?? "").trim();
                   const quantidadeTexto = quantidadesProposta[item.eapNodeId] ?? (item.plannedQuantity == null ? "" : String(item.plannedQuantity));
@@ -413,7 +440,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
               }}
             >
               <Layers3 size={14} />
-              {criarEmLote.isPending ? "Criando atividades…" : `Criar ${proposta.length} atividades da proposta`}
+              {criarEmLote.isPending ? "Criando atividades…" : `Criar ${propostaPendente.length} atividades da proposta`}
             </button>
           )}
           <button
@@ -808,17 +835,25 @@ export function PainelPlanejamento({ projetoId }: Props) {
                   />
                 </td>
                 <td className="qtd-col">—</td>
-                <td className="status-col"><span className="pl-status-badge revisar">Revisar</span></td>
+                <td className="status-col">
+                  {criadas[item.wbsCode] != null
+                    ? <span className="pl-status-badge criada" title={`Atividade ${criadas[item.wbsCode]} criada a partir deste pacote`}>Criada</span>
+                    : <span className="pl-status-badge revisar">Revisar</span>}
+                </td>
                 <td className="action-col">
-                  <button
-                    type="button"
-                    className="pl-row-action"
-                    onClick={() => adicionarAtividade(item)}
-                    disabled={criarAtividade.isPending || !propostaAprovada}
-                    title={propostaAprovada ? "Criar atividade com a duração informada" : "Aprove esta versão da EAP antes de criar a atividade"}
-                  >
-                    <Plus size={13} /> Adicionar
-                  </button>
+                  {criadas[item.wbsCode] != null ? (
+                    <span className="pl-row-note">já no cronograma</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="pl-row-action"
+                      onClick={() => adicionarAtividade(item)}
+                      disabled={criarAtividade.isPending || !propostaAprovada}
+                      title={propostaAprovada ? "Criar atividade com a duração informada" : "Aprove esta versão da EAP antes de criar a atividade"}
+                    >
+                      <Plus size={13} /> Adicionar
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -837,7 +872,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
 
       <footer className="pl-atividades-footer">
         <span><ListPlus size={13} /> A EAP é a fonte do escopo. A atividade é a unidade que entra no cronograma.</span>
-        <span>{activities.length} criadas · {proposta.length} pendentes</span>
+        <span>{activities.length} criadas · {resumo.pendentes} pendentes</span>
       </footer>
     </section>
   );

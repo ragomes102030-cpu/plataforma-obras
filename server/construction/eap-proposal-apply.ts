@@ -1,13 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { agentMemories, projects, wbsNodes } from "../../drizzle/schema";
+import { UNIDADES_DE_MEDICAO_DA_EAP } from "../../shared/eap-unidades";
 import type { ArquimedesEapProposal } from "../agent/core/types";
 import { getDb } from "../db";
 import { validateAndNormalizeEapProposal, validateEap } from "./eap-validator";
 import { ensureWritablePlanVersion } from "./plan-versions";
 import { badRequest, conflict, forbidden } from "../_core/errors";
-
-const EAP_MEASUREMENT_UNITS = ["m²", "m³", "ml", "un", "pt", "vb", "conj", "kg"] as const;
 
 export const eapProposalInput = z.object({
   action: z.literal("propose_eap"),
@@ -23,7 +22,7 @@ export const eapProposalInput = z.object({
     nodeType: z.enum(["grupo", "pacote", "entrega"]),
     location: z.string().trim().max(180).nullable().optional(),
     unit: z.string().trim().max(32).nullable().optional().refine(
-      value => value == null || EAP_MEASUREMENT_UNITS.includes(value as (typeof EAP_MEASUREMENT_UNITS)[number]),
+      value => value == null || UNIDADES_DE_MEDICAO_DA_EAP.includes(value as (typeof UNIDADES_DE_MEDICAO_DA_EAP)[number]),
       "Unidade fora do vocabulário de medição aceito para EAP.",
     ),
     plannedQuantity: z.number().min(0).max(99_999_999_999.999)

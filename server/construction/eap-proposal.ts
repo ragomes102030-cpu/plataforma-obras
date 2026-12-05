@@ -1,4 +1,5 @@
 import type { ArquimedesEapProposal } from "../agent/core/types";
+import { lerQuantitativosDoEscopo, quantitativoDaFase } from "../../shared/quantitativo-do-escopo";
 
 export type InitialEapProjectScope = {
   name?: string | null;
@@ -352,6 +353,10 @@ export function buildInitialEapProposal(
     };
   }
 
+  // Quantidades que o próprio escopo declara ("fundação … (12 m³)"). Lidas uma
+  // vez e distribuídas por fase; fase sem grandeza declarada fica em branco.
+  const quantitativosDoEscopo = lerQuantitativosDoEscopo(project.descricao);
+
   const phaseNodes: Array<readonly [string, string, string]> = hasBuildingCue
     ? [
         ["1.1", "Implantação e suporte de obra", "Organiza canteiro, instalações provisórias e preparação do local; confirmar limites do contrato e condições do terreno."],
@@ -390,22 +395,34 @@ export function buildInitialEapProposal(
             || "Escopo da obra declarado no cadastro, decomposto nas fases abaixo.",
           inclusions: `Inclui ${phaseNodes.map(([, name]) => name).join("; ")}.`,
         },
-        ...phaseNodes.map(([code, name, rationale]) => ({
-          operation: "create" as const,
-          code,
-          name,
-          nodeType: "pacote" as const,
-          parentCode: "1",
-          decompositionBasis: hasBuildingCue ? "deliverable" as const : "phase" as const,
-          rationale,
-          // Fase terminal também é folha: sem dicionário a EAP não aprova e a
-          // obra para antes da primeira atividade (ver o comentário na proposta
-          // de reforma). O texto é o que a própria fase já declara.
-          description: rationale,
-          inclusions: `Inclui os serviços de ${name.toLowerCase()} previstos no escopo desta obra.`,
-          exclusions: "Não inclui serviço fora desta fase nem fornecimento não previsto no contrato.",
-          acceptanceCriteria: `${name} concluído e conferido, com os registros de execução que o escopo exigir.`,
-        })),
+        ...phaseNodes.map(([code, name, rationale]) => {
+          // Quantidade DECLARADA no escopo vai junto com a fase. Sem isso a
+          // proposta chegava a sete pacotes sem unidade/quantidade, a
+          // governança acusava "7 aguardando unidade/quantidade" e o engenheiro
+          // redigitava, na tela de Atividades, o que o escopo já dizia.
+          const quantitativo = quantitativoDaFase(name, quantitativosDoEscopo);
+          const notaQuantidade = quantitativo
+            ? ` Quantidade lida do escopo: ${quantitativo.quantidade} ${quantitativo.unidade}${quantitativo.foraDaSoma.length ? ` (o escopo também cita ${quantitativo.foraDaSoma.length} serviço(s) desta fase em outra unidade, fora desta soma)` : ""}. Confirme na revisão.`
+            : "";
+          return {
+            operation: "create" as const,
+            code,
+            name,
+            nodeType: "pacote" as const,
+            parentCode: "1",
+            decompositionBasis: hasBuildingCue ? "deliverable" as const : "phase" as const,
+            rationale: rationale + notaQuantidade,
+            unit: quantitativo?.unidade ?? null,
+            plannedQuantity: quantitativo?.quantidade ?? null,
+            // Fase terminal também é folha: sem dicionário a EAP não aprova e a
+            // obra para antes da primeira atividade (ver o comentário na proposta
+            // de reforma). O texto é o que a própria fase já declara.
+            description: rationale,
+            inclusions: `Inclui os serviços de ${name.toLowerCase()} previstos no escopo desta obra.`,
+            exclusions: "Não inclui serviço fora desta fase nem fornecimento não previsto no contrato.",
+            acceptanceCriteria: `${name} concluído e conferido, com os registros de execução que o escopo exigir.`,
+          };
+        }),
       ];
 
   return {

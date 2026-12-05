@@ -41,6 +41,37 @@ export type ResultadoProntidao = {
 
 const bloqueio = (codigo: string, titulo: string, explicacao: string, comoResolver: string, impacta: EtapaProntidao[], severidade: BloqueioProntidao["severidade"] = "alta"): BloqueioProntidao => ({ codigo, titulo, explicacao, comoResolver, impacta, severidade });
 
+export type VersaoDoPlano = { versionNumber: number; status: string };
+
+/**
+ * Aprovação é da REFERÊNCIA aprovada, não do topo da pilha.
+ *
+ * Abrir uma versão de trabalho (para corrigir peso, registrar produção ou mexer
+ * numa dependência) empilha um rascunho acima da versão aprovada. Ler o status
+ * do topo fazia a obra inteira voltar a "EAP aguardando aprovação" a cada
+ * edição — contradizendo o próprio painel que mostrava "EAP aprovada" na mesma
+ * tela. A referência aprovada continua valendo enquanto o rascunho é revisado;
+ * o que muda é o CPM/baseline, e esses têm barreira própria.
+ */
+export function referenciaDoPlano(versoes: readonly VersaoDoPlano[]): {
+  aprovada: boolean;
+  versaoAprovada: number | null;
+  versaoDeTrabalho: number | null;
+  rascunhoMaisNovoQueAprovada: boolean;
+} {
+  const ordenadas = [...versoes].sort((a, b) => b.versionNumber - a.versionNumber);
+  const aprovada = ordenadas.find(versao => versao.status === "approved") ?? null;
+  const topo = ordenadas[0] ?? null;
+  return {
+    aprovada: aprovada !== null,
+    versaoAprovada: aprovada?.versionNumber ?? null,
+    versaoDeTrabalho: topo?.versionNumber ?? null,
+    rascunhoMaisNovoQueAprovada: Boolean(
+      aprovada && topo && topo.versionNumber > aprovada.versionNumber && topo.status !== "approved"
+    ),
+  };
+}
+
 export function avaliarProntidaoObra(snapshot: SnapshotProntidao): ResultadoProntidao {
   const etapas = {} as ResultadoProntidao["etapas"];
   const add = (etapa: EtapaProntidao, estado: EstadoProntidao, bloqueios: BloqueioProntidao[] = []) => { etapas[etapa] = { estado, bloqueios }; };

@@ -1,6 +1,7 @@
 import React from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2 } from "lucide-react";
 import type { OrientacaoDeBloqueio } from "@shared/planning-guidance";
+import { pedirFoco } from "@/lib/foco-de-secao";
 
 export function OrientacaoDeEtapa({
   orientacao,
@@ -9,9 +10,14 @@ export function OrientacaoDeEtapa({
   orientacao: OrientacaoDeBloqueio;
   compacta?: boolean;
 }) {
-  const navegar = () => window.dispatchEvent(new CustomEvent("abrir-aba", {
-    detail: { aba: orientacao.abaDestino },
-  }));
+  const navegar = () => {
+    window.dispatchEvent(new CustomEvent("abrir-aba", {
+      detail: { aba: orientacao.abaDestino },
+    }));
+    // O que resolve a EAP está dentro de "Governança da EAP", fechada por
+    // padrão: trocar de aba sozinho não levava a pessoa até o botão.
+    if (orientacao.abaDestino === "eap") pedirFoco("eap-governanca");
+  };
 
   return (
     <article

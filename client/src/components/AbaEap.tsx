@@ -3,6 +3,8 @@ import { AlertTriangle, BookOpen, Bot, Check, CheckCircle2, ClipboardCheck, Doll
 import { trpc } from "@/lib/trpc";
 import { revalidarPlanejamentoDaObra } from "@/lib/revalidar-planejamento";
 import { prepararEntradaDuracaoAtividade } from "@/lib/activity-duration-form";
+import { consumirFoco, EVENTO_FOCO_DE_SECAO } from "@/lib/foco-de-secao";
+import { UNIDADES_DE_MEDICAO_DA_EAP } from "@shared/eap-unidades";
 
 /**
  * A aba EAP: a estrutura analítica da obra.
@@ -70,6 +72,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
   const [avisoVersao, setAvisoVersao] = useState<string | null>(null);
   const [confirmarPropostaArquimedes, setConfirmarPropostaArquimedes] = useState(false);
   const [confirmandoAprovacao, setConfirmandoAprovacao] = useState(false);
+  const [quantitativoDoPacote, setQuantitativoDoPacote] = useState<{ unidade: string; quantidade: string }>({ unidade: "", quantidade: "" });
 
   const utils = trpc.useUtils();
   const dicionarioPadrao = trpc.eap.eapDictionaryStandard.useQuery({ projectId: projetoId }, { enabled: projetoId > 0 });
@@ -169,6 +172,15 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
     produtividade: produtividadeAtividade,
   });
   const selecionado = nos.find(no => no.id === selecionadoId) ?? null;
+  // A ficha mostra e edita o quantitativo da folha selecionada. O rascunho
+  // local segue o nó quando ele muda (troca de seleção, refetch depois de
+  // salvar), para não exibir número velho em campo de edição.
+  useEffect(() => {
+    setQuantitativoDoPacote({
+      unidade: selecionado?.unit ?? "",
+      quantidade: selecionado?.plannedQuantity == null ? "" : String(selecionado.plannedQuantity),
+    });
+  }, [selecionado?.id, selecionado?.unit, selecionado?.plannedQuantity]);
   const versaoEmUso = versoes.data?.[0];
   const podeCriarAtividade = planejamento.data?.canCreateActivities === true;
   const versaoAprovada = versoes.data?.find(v => v.status === "approved");
@@ -254,8 +266,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
 
   // Os níveis estruturais começam abertos para que a raiz e os sistemas da obra
   // fiquem visíveis sem esconder a árvore atrás de vários cliques.
-  const jaViu = useRef<No[] | null>(null);
-  useEffect(() => {
+  const jaViu = useRef<No[] | null>(null);  useEffect(() => {
     if (jaViu.current === nos) return;
     jaViu.current = nos;
     if (nos.length === 0) return;
@@ -269,6 +280,29 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
       return expandido;
     });
   }, [nos]);
+
+  // "Revisar e aprovar EAP" levava à aba e parava aí: o botão que aprova mora
+  // dentro de "Governança da EAP", fechada e abaixo da dobra. Agora o pedido de
+  // foco abre o bloco, rola até ele e põe o cursor no resumo.
+  const governancaRef = useRef<HTMLDetailsElement>(null);
+  const focarGovernanca = () => {
+    setControleAberto(true);
+    requestAnimationFrame(() => {
+      governancaRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      governancaRef.current?.querySelector("summary")?.focus({ preventScroll: true });
+    });
+  };
+  useEffect(() => {
+    if (consumirFoco("eap-governanca")) focarGovernanca();
+    const aoFocar = () => {
+      if (!consumirFoco("eap-governanca")) return;
+      focarGovernanca();
+    };
+    window.addEventListener(EVENTO_FOCO_DE_SECAO, aoFocar);
+    return () => window.removeEventListener(EVENTO_FOCO_DE_SECAO, aoFocar);
+    // `focarGovernanca` só usa estado estável declarado acima.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const arvore = useMemo(() => montarArvore(nos), [nos]);
   const filtrada = useMemo(
@@ -575,6 +609,61 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
             <div className="ct-eap-ficha-campo"><strong>Exclusões</strong><p>{selecionado.exclusions || "Não informadas."}</p></div>
           </details>
           <details><summary>Critérios de aceitação</summary><p>{selecionado.acceptanceCriteria || "Não informados."}</p></details>
+          {/* Unidade e quantidade do pacote. Antes a ficha só dizia "etapa
+              própria": o engenheiro tinha de abrir Atividades e digitar de novo
+              o que já sabia — e a folha da EAP ficava sem quantitativo. */}
+          {selecionado.nodeType !== "grupo" && (
+            <>
+              <h4>QUANTITATIVO DO PACOTE</h4>
+              <form
+                className="ct-eap-quantitativo"
+                id="eap-ficha-quantitativo"
+                onSubmit={event => {
+                  event.preventDefault();
+                  const quantidade = quantitativoDoPacote.quantidade.trim() === ""
+                    ? undefined
+                    : Math.round(Number(quantitativoDoPacote.quantidade.replace(",", ".")) * 1000) / 1000;
+                  editarNo.mutate({
+                    projectId: projetoId,
+                    nodeId: selecionado.id,
+                    code: selecionado.code,
+                    name: selecionado.name,
+                    nodeType: selecionado.nodeType as "grupo" | "pacote" | "entrega",
+                    unit: quantitativoDoPacote.unidade || undefined,
+                    ...(quantidade == null || !Number.isFinite(quantidade) ? {} : { plannedQuantity: quantidade }),
+                  });
+                }}
+              >
+                <label>Unidade
+                  <select
+                    aria-label={`Unidade do pacote ${selecionado.code}`}
+                    value={quantitativoDoPacote.unidade}
+                    onChange={event => setQuantitativoDoPacote(atual => ({ ...atual, unidade: event.target.value }))}
+                  >
+                    <option value="">—</option>
+                    {UNIDADES_DE_MEDICAO_DA_EAP.map(opcao => <option key={opcao} value={opcao}>{opcao}</option>)}
+                  </select>
+                </label>
+                <label>Quantidade
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.001"
+                    inputMode="decimal"
+                    aria-label={`Quantidade do pacote ${selecionado.code}`}
+                    value={quantitativoDoPacote.quantidade}
+                    onChange={event => setQuantitativoDoPacote(atual => ({ ...atual, quantidade: event.target.value }))}
+                  />
+                </label>
+                <button type="submit" className="ct-eap-editar" disabled={editarNo.isPending}>
+                  {editarNo.isPending ? "Salvando…" : "Salvar quantitativo"}
+                </button>
+              </form>
+              <p className="ct-eap-ficha-aviso">
+                A atividade criada a partir desta folha herda unidade e quantidade. Sem as duas, o Controle recusa lançamento de produção.
+              </p>
+            </>
+          )}
           <h4>VÍNCULOS DE PLANEJAMENTO</h4>
           <p className="ct-eap-ficha-status">{jaNoCronograma(selecionado.code) ? "Atividade correspondente encontrada no cronograma vigente." : "Sem atividade correspondente no cronograma vigente."}</p>
           <div className="ct-eap-atalhos">
@@ -588,7 +677,13 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
       </aside>
       </div>
       {editor&&<EditorEapPanel key={editor.mode==="edit"?`edit-${editor.nodeId}`:`create-${editor.parentId??"root"}`} editor={editor} nos={nos} busy={criarNo.isPending||editarNo.isPending} error={criarNo.isError?criarNo.error.message:editarNo.isError?editarNo.error.message:null} onCancel={()=>setEditor(null)} onCreate={dados=>criarNo.mutate({projectId:projetoId,...(editor.mode==="create" && editor.parentId !== null ? { parentId: editor.parentId } : {}),...dados})} onUpdate={dados=>{if(editor.mode!=="edit")return;const no=nos.find(n=>n.id===editor.nodeId);if(!no)return;editarNo.mutate({projectId:projetoId,nodeId:no.id,code:no.code,...dados});}}/>}
-      <details className="eap-workspace-control"><summary><ClipboardCheck size={14}/> Governança da EAP <span>{dicionarioPendenteDecisao?"padrão aguardando decisão":folhasSemDicionario.length?`${folhasSemDicionario.length} folhas fora do padrão`:"dicionário conforme"}</span></summary><div className="eap-workspace-control-body"><div className="eap-workspace-control-grid"><div><span>Pacotes de trabalho</span><strong>{pacotesTrabalho.length}</strong><small>folhas terminais controláveis</small></div><div><span>Quantitativos</span><strong>{folhasSemQuantidade.length||"—"}</strong><small>{folhasSemQuantidade.length?"aguardando unidade/quantidade":"etapa própria"}</small></div><div><span>Critérios de parada</span><strong>{validacao.data?.valid?"OK":"REVISAR"}</strong><small>prontidão estrutural</small></div><div><span>Baseline</span><strong>{versoes.data?.[0]?.status==="approved"?"APROVADA":"EM REVISÃO"}</strong><small>{versoes.data?.[0]?`v${versoes.data[0].versionNumber}`:"ainda não criada"}</small></div></div>{dicionarioPadrao.data?.status!=="approved"&&<div className="eap-workspace-dictionary"><div><strong>Padrão de dicionário</strong><span>Defina quais campos serão obrigatórios nesta obra.</span></div><button type="button" className="eap-workspace-btn principal" disabled={decidirDicionario.isPending} onClick={()=>decidirDicionario.mutate({projectId:projetoId,decision:"approved",requiredFields:["description","inclusions","exclusions","acceptanceCriteria","responsible","scopeStatus","decompositionBasis"],conditionalFields:["location","unit","plannedQuantity"],summary:"Padrão proposto pelo Arquimedes aprovado pelo engenheiro para esta obra."})}>Aprovar padrão</button></div>}{!dicionarioPendenteDecisao&&folhasSemDicionario.length>0&&<div className="eap-workspace-dictionary"><div><strong>Completar dicionário</strong><span>{folhasSemDicionario.length} folha(s) sem os campos exigidos. Copia do template da tipologia o que você ainda não escreveu — não sobrescreve o que já está preenchido.</span></div><input className="eap-input" value={responsavelDicionario} onChange={e=>setResponsavelDicionario(e.target.value)} placeholder="Responsável (ex.: Engenharia de planejamento)" aria-label="Responsável aplicado às folhas"/><button type="button" className="eap-workspace-btn principal" disabled={completarDicionario.isPending} onClick={()=>completarDicionario.mutate({projectId:projetoId,responsavel:responsavelDicionario.trim()||undefined})}>{completarDicionario.isPending?"Completando…":"Completar do template"}</button></div>}{completarDicionario.data&&<p className="eap-workspace-hint" role="status">{completarDicionario.data.message}</p>}{completarDicionario.isError&&<p className="eap-workspace-hint" role="alert">{completarDicionario.error.message}</p>}<div className="eap-workspace-baseline"><div><LockKeyhole size={14}/><div><strong>Baseline da EAP</strong><span>{versoes.data?.[0]?`v${versoes.data[0].versionNumber} · ${versoes.data[0].status}${versoes.data[0].approvedAt?` · ${new Date(versoes.data[0].approvedAt).toLocaleString("pt-BR")}`:""}`:"Ainda não existe versão do plano."}</span></div></div>{versoes.data?.[0]?.status==="approved"?<span className="eap-stage-status"><CheckCircle2 size={13}/> EAP aprovada · seguir para Atividades</span>:confirmandoAprovacao?<div className="eap-approval-confirm" role="group" aria-label="Confirmar aprovação da EAP"><span>Congelar a versão atual e registrar a aprovação?</span><button type="button" className="eap-workspace-btn principal" disabled={aprovarVersaoDeTrabalho.isPending} onClick={()=>{setConfirmandoAprovacao(false);aprovarVersaoDeTrabalho.mutate({projectId:projetoId});}}>{aprovarVersaoDeTrabalho.isPending?"Concluindo…":"Confirmar aprovação"}</button><button type="button" className="eap-workspace-btn secondary" disabled={aprovarVersaoDeTrabalho.isPending} onClick={()=>setConfirmandoAprovacao(false)}>Cancelar</button></div>:<><button type="button" className="eap-workspace-btn principal" disabled={!podeAprovarEap} title={motivoBloqueioAprovacao ?? "Congela a versão atual da EAP e registra a aprovação."} onClick={()=>{if(podeAprovarEap)setConfirmandoAprovacao(true);}}>Aprovar EAP e congelar versão</button>{!podeAprovarEap&&motivoBloqueioAprovacao&&<span className="eap-workspace-hint" role="status">{motivoBloqueioAprovacao}</span>}</>}</div></div></details>
+      <details
+        ref={governancaRef}
+        className="eap-workspace-control"
+        id="eap-governanca"
+        open={controleAberto}
+        onToggle={event => setControleAberto((event.currentTarget as HTMLDetailsElement).open)}
+      ><summary><ClipboardCheck size={14}/> Governança da EAP <span>{dicionarioPendenteDecisao?"padrão aguardando decisão":folhasSemDicionario.length?`${folhasSemDicionario.length} folhas fora do padrão`:"dicionário conforme"}</span></summary><div className="eap-workspace-control-body"><div className="eap-workspace-control-grid"><div><span>Pacotes de trabalho</span><strong>{pacotesTrabalho.length}</strong><small>folhas terminais controláveis</small></div><div className={folhasSemQuantidade.length?"attention":""}><span>Quantitativos</span><strong>{dicionarioPendenteDecisao?"—":`${folhasEap.length-folhasSemQuantidade.length}/${folhasEap.length}`}</strong><small>{dicionarioPendenteDecisao?"dicionário aguardando decisão":folhasSemQuantidade.length?`${folhasSemQuantidade.length} folha(s) sem unidade ou quantidade`:"unidade e quantidade em todas as folhas"}</small></div><div><span>Critérios de parada</span><strong>{validacao.data?.valid?"OK":"REVISAR"}</strong><small>prontidão estrutural</small></div><div><span>Referência</span><strong>{versaoAprovada?"APROVADA":"EM REVISÃO"}</strong><small>{versaoAprovada?`v${versaoAprovada.versionNumber}${versaoEmUso&&versaoEmUso.id!==versaoAprovada.id?` · trabalho em v${versaoEmUso.versionNumber}`:""}`:"nenhuma versão aprovada"}</small></div></div>{!dicionarioPendenteDecisao&&folhasSemQuantidade.length>0&&<div className="eap-workspace-dictionary"><div><strong>Preencher quantitativo</strong><span>{folhasSemQuantidade.length} folha(s) sem unidade ou quantidade. A atividade herda o que estiver na folha; sem isso o Controle recusa o lançamento.</span></div><button type="button" className="eap-workspace-btn secondary" onClick={()=>{const alvo=folhasSemQuantidade[0]!;setSelecionadoId(alvo.id);requestAnimationFrame(()=>document.getElementById("eap-ficha-quantitativo")?.scrollIntoView({behavior:"smooth",block:"center"}));}}>Preencher {folhasSemQuantidade[0]!.code}</button></div>}{dicionarioPadrao.data?.status!=="approved"&&<div className="eap-workspace-dictionary"><div><strong>Padrão de dicionário</strong><span>Defina quais campos serão obrigatórios nesta obra.</span></div><button type="button" className="eap-workspace-btn principal" disabled={decidirDicionario.isPending} onClick={()=>decidirDicionario.mutate({projectId:projetoId,decision:"approved",requiredFields:["description","inclusions","exclusions","acceptanceCriteria","responsible","scopeStatus","decompositionBasis"],conditionalFields:["location","unit","plannedQuantity"],summary:"Padrão proposto pelo Arquimedes aprovado pelo engenheiro para esta obra."})}>Aprovar padrão</button></div>}{!dicionarioPendenteDecisao&&folhasSemDicionario.length>0&&<div className="eap-workspace-dictionary"><div><strong>Completar dicionário</strong><span>{folhasSemDicionario.length} folha(s) sem os campos exigidos. Copia do template da tipologia o que você ainda não escreveu — não sobrescreve o que já está preenchido.</span></div><input className="eap-input" value={responsavelDicionario} onChange={e=>setResponsavelDicionario(e.target.value)} placeholder="Responsável (ex.: Engenharia de planejamento)" aria-label="Responsável aplicado às folhas"/><button type="button" className="eap-workspace-btn principal" disabled={completarDicionario.isPending} onClick={()=>completarDicionario.mutate({projectId:projetoId,responsavel:responsavelDicionario.trim()||undefined})}>{completarDicionario.isPending?"Completando…":"Completar do template"}</button></div>}{completarDicionario.data&&<p className="eap-workspace-hint" role="status">{completarDicionario.data.message}</p>}{completarDicionario.isError&&<p className="eap-workspace-hint" role="alert">{completarDicionario.error.message}</p>}<div className="eap-workspace-baseline"><div><LockKeyhole size={14}/><div><strong>Baseline da EAP</strong><span>{versoes.data?.[0]?`v${versoes.data[0].versionNumber} · ${versoes.data[0].status}${versoes.data[0].approvedAt?` · ${new Date(versoes.data[0].approvedAt).toLocaleString("pt-BR")}`:""}`:"Ainda não existe versão do plano."}</span></div></div>{versoes.data?.[0]?.status==="approved"?<span className="eap-stage-status"><CheckCircle2 size={13}/> EAP aprovada · seguir para Atividades</span>:confirmandoAprovacao?<div className="eap-approval-confirm" role="group" aria-label="Confirmar aprovação da EAP"><span>Congelar a versão atual e registrar a aprovação?</span><button type="button" className="eap-workspace-btn principal" disabled={aprovarVersaoDeTrabalho.isPending} onClick={()=>{setConfirmandoAprovacao(false);aprovarVersaoDeTrabalho.mutate({projectId:projetoId});}}>{aprovarVersaoDeTrabalho.isPending?"Concluindo…":"Confirmar aprovação"}</button><button type="button" className="eap-workspace-btn secondary" disabled={aprovarVersaoDeTrabalho.isPending} onClick={()=>setConfirmandoAprovacao(false)}>Cancelar</button></div>:<><button type="button" className="eap-workspace-btn principal" disabled={!podeAprovarEap} title={motivoBloqueioAprovacao ?? "Congela a versão atual da EAP e registra a aprovação."} onClick={()=>{if(podeAprovarEap)setConfirmandoAprovacao(true);}}>Aprovar EAP e congelar versão</button>{!podeAprovarEap&&motivoBloqueioAprovacao&&<span className="eap-workspace-hint" role="status">{motivoBloqueioAprovacao}</span>}</>}</div></div></details>
       <div className="eap-workspace-footer"><span><Layers3 size={13}/> EAP = fonte oficial do escopo · atividade = unidade executável do cronograma</span><span>{total} nós · {folhas} folhas · profundidade {Math.max(...nos.map(n=>n.level),1)}</span></div>
     </div>
   );
@@ -964,9 +1059,16 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
   const [rejeitados, setRejeitados] = useState<Set<string>>(() => new Set());
   const [aceitarBaixaConfianca, setAceitarBaixaConfianca] = useState(false);
   const [confirmacao, setConfirmacao] = useState<"proposta" | "template" | null>(null);
+  // Unidade e quantidade da proposta: nascem AQUI, antes da aprovação. O pacote
+  // sem unidade não vira atividade lançável no Controle, e corrigir depois de
+  // aprovar abriria versão nova por um dado que já podia estar certo.
+  const [unidadesProposta, setUnidadesProposta] = useState<Record<string, string>>({});
+  const [quantidadesProposta, setQuantidadesProposta] = useState<Record<string, string>>({});
   const revisaoArquimedes = trpc.eap.eapArquimedesReview.useQuery({ projectId: projetoId }, { enabled: projetoId > 0 });
   const analisar = trpc.eap.analisarEapComArquimedes.useMutation({
     onSuccess: async () => {
+      setUnidadesProposta({});
+      setQuantidadesProposta({});
       await revisaoArquimedes.refetch();
     },
   });
@@ -1000,6 +1102,8 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
     onSuccess: async (dados) => {
       setRejeitados(new Set());
       setAceitarBaixaConfianca(false);
+      setUnidadesProposta({});
+      setQuantidadesProposta({});
       setLeitura({
         arquivo: dados.arquivo,
         fonte: dados.fonte,
@@ -1225,7 +1329,7 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
               </div>
 
               <div className="eap-proposta-tree-head">
-                <span>CÓDIGO</span><span>ESCOPO / ENTREGÁVEL</span><span>TIPO</span><span>JUSTIFICATIVA</span>
+                <span>CÓDIGO</span><span>ESCOPO / ENTREGÁVEL</span><span>TIPO</span><span>UN.</span><span>QTDE</span><span>JUSTIFICATIVA</span>
               </div>
               <div className="eap-proposta-tree">
                 {proposalNodes.map((item, index) => {
@@ -1235,6 +1339,11 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
                   const aceito = !rejeitados.has(chave);
                   const extras = item as { confidence?: number; evidence?: string };
                   const confianca = typeof extras.confidence === "number" ? extras.confidence : null;
+                  // Pacote/entrega é quem vira atividade: é nele que unidade e
+                  // quantidade precisam existir antes da aprovação.
+                  const eFolha = item.nodeType !== "grupo";
+                  const unidade = unidadesProposta[chave] ?? item.unit ?? "";
+                  const quantidade = quantidadesProposta[chave] ?? (item.plannedQuantity == null ? "" : String(item.plannedQuantity));
                   return (
                     <div className={`eap-proposta-tree-row depth-${Math.min(depth, 4)}${aceito ? "" : " eap-proposta-recusada"}`} key={chave}>
                       {/* O aceite e a confiança ficam dentro das colunas que já
@@ -1256,6 +1365,32 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
                       </span>
                       <span className="eap-proposta-name">{item.name}</span>
                       <span className="eap-proposta-type">{type}</span>
+                      <span className="eap-proposta-quantitativo">
+                        {eFolha ? (
+                          <select
+                            aria-label={`Unidade de ${item.name}`}
+                            value={unidade}
+                            onChange={event => setUnidadesProposta(atual => ({ ...atual, [chave]: event.target.value }))}
+                          >
+                            <option value="">—</option>
+                            {UNIDADES_DE_MEDICAO_DA_EAP.map(opcao => <option key={opcao} value={opcao}>{opcao}</option>)}
+                          </select>
+                        ) : "—"}
+                      </span>
+                      <span className="eap-proposta-quantitativo">
+                        {eFolha ? (
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.001"
+                            inputMode="decimal"
+                            aria-label={`Quantidade de ${item.name}`}
+                            value={quantidade}
+                            placeholder="qtde"
+                            onChange={event => setQuantidadesProposta(atual => ({ ...atual, [chave]: event.target.value }))}
+                          />
+                        ) : "—"}
+                      </span>
                       <span className="eap-proposta-rationale">
                         {confianca == null ? "" : `confiança ${Math.round(confianca * 100)}% · `}
                         {extras.evidence ? `${item.rationale} · origem: ${extras.evidence}` : item.rationale}
@@ -1376,6 +1511,21 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
                   confirm: true,
                   proposal: {
                     ...proposal,
+                    // Unidade e quantidade digitadas na revisão viajam junto:
+                    // é o único momento em que o pacote ainda pode nascer com
+                    // quantitativo sem abrir versão nova depois.
+                    nodes: proposal.nodes.map(node => {
+                      const chave = node.code ?? "";
+                      if (node.nodeType === "grupo" || !chave) return node;
+                      const unidade = (unidadesProposta[chave] ?? node.unit ?? "").trim();
+                      const quantidadeTexto = quantidadesProposta[chave] ?? (node.plannedQuantity == null ? "" : String(node.plannedQuantity));
+                      const quantidade = quantidadeTexto.trim() === "" ? null : Number(quantidadeTexto.replace(",", "."));
+                      return {
+                        ...node,
+                        unit: unidade === "" ? null : unidade,
+                        plannedQuantity: quantidade != null && Number.isFinite(quantidade) ? quantidade : null,
+                      };
+                    }),
                     rejeitados: Array.from(rejeitados),
                     confiancaMinima: CONFIANCA_MINIMA,
                     aceitarBaixaConfianca,
