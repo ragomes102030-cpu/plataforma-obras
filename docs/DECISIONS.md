@@ -392,3 +392,20 @@
 - **Efeitos:** invalidar não apaga histórico, não cria produção, não modifica datas planejadas, CPM, baseline, quantidades ou custos. A atividade volta a aparecer como sem relato até existir uma nova posição válida.
 - **Controle:** somente o relato vigente da versão operacional pode ser invalidado; a justificativa e o autor são auditados. A linha de invalidação não entra na previsão nem na contagem de atividade atualizada.
 - **Migração:** `0029_activity_schedule_update_invalidation_event` amplia a restrição de status da tabela temporal; não altera registros existentes.
+
+## Decisão 29 — uma versão só na Leitura A
+
+- **Quando:** 05/12/2026.
+- **Decisão:** a obra tem uma única versão de plano vigente por vez (Leitura A, escolhida pelo Ramon). A versão aprovada é a referência congelada; a versão de trabalho é o rascunho da próxima versão. A decisão sobre onde editar é centralizada em `decidirEdicaoDaAtividade` (`server/construction/edicao-em-vigor.ts`); nenhum router chama `ensureWritablePlanVersion()` diretamente.
+
+
+- **Aprovação:** a versão aprovada é um estado persistente. A prontidão (`planning.readiness`) lê a versão aprovada que existe — como o prazo lê a baseline ativa — e o cartão "EAP aguardando aprovação"some quando há uma versão aprovada.
+- **Aviso:** toda criação de versão devolve motivo e resumo, e a tela avisa "Nova versão vN criada por <ação>", com o diff quando há produção confirmada.
+- **Motivo:** sem uma única leitura vigente, aprovar a EAP e continuar editando reabria o bloqueio de aprovação no Dashboard e deixava o cartão "EAP aguardando aprovação" preso na tela.
+- **Status:** regra registrada para aprovação do Ramon; só vale após a aprovação dele. A centralização dos routers em `decidirEdicaoDaAtividade` é o seguimento desta decisão.
+
+> **Documento normativo.** Última atualização: 05/12/2026.
+
+
+
+
