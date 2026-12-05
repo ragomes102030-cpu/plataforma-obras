@@ -6312,7 +6312,7 @@ export const appRouter = router({
       .input(z.object({ projectId: z.number().int().positive() }))
       .query(async ({ ctx, input }) => {
         const db = await getDb();
-        if (!db) return { activities: [], dependencies: [], resources: [], baselines: [], eapApproved: false, hasApprovedEap: false, canCreateActivities: false, approvedVersionId: null as number | null, currentVersionNumber: null as number | null, currentVersionStatus: null as string | null, networkValidation: null };
+        if (!db) return { activities: [], dependencies: [], resources: [], baselines: [], eapApproved: false, hasApprovedEap: false, canCreateActivities: false, approvedVersionId: null as number | null, currentVersionNumber: null as number | null, currentVersionStatus: null as string | null, networkValidation: null, versoes: [] };
         /**
          * UMA LEVA SÓ — O QUE MANDA AQUI É A IDA E VOLTA, NÃO A CONSULTA.
          *
@@ -6326,7 +6326,7 @@ export const appRouter = router({
          * dezenas de linhas, então trazer tudo custa o mesmo que trazer pouco —
          * e cabe numa única ida e volta, em paralelo com a autorização.
          */
-        const [, currentVersion, todasAtividades, todosNos, todasDependencias, physicalUnits, resources, baselines, qaReleaseRows, approvedRows, evidenceRows, parcelasDaObra, lobAuditRows] = await Promise.all([
+        const [, currentVersion, todasAtividades, todosNos, todasDependencias, physicalUnits, resources, baselines, qaReleaseRows, approvedRows, evidenceRows, parcelasDaObra, lobAuditRows, versoes] = await Promise.all([
           assertAccessibleProject(db, input.projectId, ctx.user.id),
           getCurrentPlanVersion(input.projectId),
           db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, input.projectId)),
@@ -6361,6 +6361,7 @@ export const appRouter = router({
             .from(projectAuditEvents)
             .where(and(eq(projectAuditEvents.projectId, input.projectId), eq(projectAuditEvents.action, "activity_lob_applicability_changed")))
             .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id)),
+    listPlanVersionDetails(input.projectId),
         ]);
         const daVersaoCorrente = (item: { versionId: number | null }) =>
           currentVersion ? item.versionId === currentVersion.id : item.versionId == null;
@@ -6448,6 +6449,7 @@ export const appRouter = router({
           lobQaExclusionJustification: null,
           lobQaUnresolvedNote: "Local não confirmado no cenário QA; a ausência de unidade não comprova que o serviço seja não repetitivo.",
           networkValidation,
+        versoes,
         };
       }),
     grade: protectedProcedure
