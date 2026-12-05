@@ -6277,21 +6277,30 @@ export const appRouter = router({
       .query(async ({ ctx, input }) => {
         const db = await getDb();
         if (!db) return { activities: [], dependencies: [], resources: [], baselines: [], eapApproved: false, hasApprovedEap: false, canCreateActivities: false, approvedVersionId: null as number | null, currentVersionNumber: null as number | null, currentVersionStatus: null as string | null, networkValidation: null };
-        await assertAccessibleProject(db, input.projectId, ctx.user.id);
-        const currentVersion = await getCurrentPlanVersion(input.projectId);
+        // Autorização e leitura da versão corrente são independentes: uma ida e
+        // volta ao banco em vez de duas.
+        const [, currentVersion] = await Promise.all([
+          assertAccessibleProject(db, input.projectId, ctx.user.id),
+          getCurrentPlanVersion(input.projectId),
+        ]);
         const versionScope = currentVersion ? eq(scheduleActivities.versionId, currentVersion.id) : isNull(scheduleActivities.versionId);
         const dependencyScope = currentVersion ? eq(scheduleDependencies.versionId, currentVersion.id) : isNull(scheduleDependencies.versionId);
         const activities = await db.select().from(scheduleActivities).where(and(eq(scheduleActivities.projectId, input.projectId), versionScope, eq(scheduleActivities.exemplo, 0))).orderBy(scheduleActivities.sortOrder);
         /**
-         * O RESTO VAI EM PARALELO.
+         * O RESTO VAI EM PARALELO — E NUMA LEVA SÓ.
          *
-         * Estas consultas eram `await` em fila: cada uma é uma ida e volta ao
-         * banco (~150-250 ms no Postgres remoto) e a lista do plano levava 3,4 s.
-         * Ela é relida depois de CADA salvamento, então o engenheiro pagava isso
-         * por edição. Em paralelo o custo é o da consulta mais lenta, não a soma.
-         * Só continua em fila o que depende do resultado anterior.
+         * Estas consultas eram treze `await` em fila. Cada uma é uma ida e volta
+         * ao banco (~200-500 ms no Postgres remoto) e a lista do plano levava
+         * 3,4 s. Ela é relida depois de CADA salvamento, então o engenheiro pagava
+         * isso por edição.
+         *
+         * A primeira rodada em paralelo ainda tinha uma segunda leva (evidências,
+         * parcelas de LOB e nós da versão aprovada esperavam ids da primeira).
+         * Agora essas três leem por OBRA inteira e o recorte é em memória: a obra
+         * tem dezenas de nós e poucas parcelas, então trazer tudo custa uma ida e
+         * volta em vez de duas em fila.
          */
-        const [versionNodes, physicalUnits, dependencies, resources, baselines, qaReleaseRows, applicabilityByActivity, approvedRows] = await Promise.all([
+        const [versionNodes, physicalUnits, dependencies, resources, baselines, qaReleaseRows, applicabilityByActivity, approvedRows, nodesDaObra, evidenceRows, parcelasDaObra] = await Promise.all([
           currentVersion ? db.select({ id: wbsNodes.id, code: wbsNodes.code, location: wbsNodes.location }).from(wbsNodes).where(and(eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, currentVersion.id))) : Promise.resolve([] as { id: number; code: string; location: string | null }[]),
           db.select({ name: productionUnits.name }).from(productionUnits).where(eq(productionUnits.projectId, input.projectId)),
           db.select().from(scheduleDependencies).where(and(eq(scheduleDependencies.projectId, input.projectId), dependencyScope)),
@@ -6311,6 +6320,16 @@ export const appRouter = router({
             .where(and(eq(projectPlanVersions.projectId, input.projectId), eq(projectPlanVersions.status, "approved")))
             .orderBy(desc(projectPlanVersions.versionNumber))
             .limit(1),
+          db.select().from(wbsNodes).where(eq(wbsNodes.projectId, input.projectId)),
+          db.select({ payload: projectAuditEvents.payload })
+            .from(projectAuditEvents)
+            .where(and(
+              eq(projectAuditEvents.projectId, input.projectId),
+              eq(projectAuditEvents.action, "activity_planning_evidence_recorded"),
+            ))
+            .orderBy(desc(projectAuditEvents.createdAt)),
+          db.select({ activityId: lobActivityLocations.activityId, versionId: lobActivityLocations.versionId })
+            .from(lobActivityLocations).where(eq(lobActivityLocations.projectId, input.projectId)),
         ]);
         const nodeById = new Map(versionNodes.map(node => [node.id, node]));
         const nodeByWbs = new Map(versionNodes.map(node => [node.code.trim(), node]));
@@ -6319,34 +6338,20 @@ export const appRouter = router({
         const networkValidation = operational.activities.length > 0
           ? validateDependencies(operational.activities, operational.dependencies)
           : { valid: false, issues: [{ code: "empty_network", severity: "error" as const, message: "Cadastre atividades antes de validar a rede." }] };
-        // A origem e as premissas da duracao sao registradas pelo Arquimedes
-        // no log de auditoria, mas a grade tambem precisa exibi-las para que
-        // o engenheiro consiga revisar a estimativa sem depender da conversa.
+        const approved = approvedRows[0];
+        const approvedNodes = approved
+          ? nodesDaObra.filter(node => node.versionId === approved.id)
+          : ([] as typeof nodesDaObra);
         const qaRelease = currentVersion ? qaReleaseRows.find(row => Number((row.payload as Record<string, unknown> | null)?.versionId) === currentVersion.id) : undefined;
         const qaPayload = qaRelease?.payload as Record<string, unknown> | undefined;
         const qaUnresolved = qaPayload?.lobUnresolvedActivityIds ?? qaPayload?.lobExcludedActivityIds;
         const lobQaUnresolvedIds = new Set(Array.isArray(qaUnresolved) ? qaUnresolved.map(Number).filter(Number.isInteger) : []);
-        const approved = approvedRows[0];
-        const [evidenceRows, qaCurrentSegments, approvedNodes] = await Promise.all([
-          activities.length
-            ? db.select({ payload: projectAuditEvents.payload })
-                .from(projectAuditEvents)
-                .where(and(
-                  eq(projectAuditEvents.projectId, input.projectId),
-                  eq(projectAuditEvents.action, "activity_planning_evidence_recorded"),
-                  inArray(
-                    sql<number>`(${projectAuditEvents.payload}->>'activityId')::int`,
-                    activities.map(activity => activity.id)
-                  )
-                ))
-                .orderBy(desc(projectAuditEvents.createdAt))
-            : Promise.resolve([] as { payload: unknown }[]),
-          currentVersion && lobQaUnresolvedIds.size ? db.select({ activityId: lobActivityLocations.activityId })
-            .from(lobActivityLocations).where(and(eq(lobActivityLocations.projectId, input.projectId), eq(lobActivityLocations.versionId, currentVersion.id))) : Promise.resolve([] as { activityId: number }[]),
-          approved ? db.select().from(wbsNodes)
-            .where(and(eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, approved.id))) : Promise.resolve([] as typeof wbsNodes.$inferSelect[]),
-        ]);
-        const qaSegmentActivityIds = new Set(qaCurrentSegments.map(segment => segment.activityId));
+        const qaSegmentActivityIds = new Set(
+          (currentVersion && lobQaUnresolvedIds.size
+            ? parcelasDaObra.filter(parcela => parcela.versionId === currentVersion.id)
+            : []
+          ).map(parcela => parcela.activityId)
+        );
         const evidenceByActivity = new Map<number, Record<string, unknown>>();
         for (const row of evidenceRows) {
           const payload = row.payload as Record<string, unknown> | null;
