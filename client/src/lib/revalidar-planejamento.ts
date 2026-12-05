@@ -9,13 +9,16 @@ type LeiturasDoPlanejamento = {
     compararComBaseline: ConsultaDaObra;
     lookahead: ConsultaDaObra;
     validateEngineeringCoherence: ConsultaDaObra;
+    readiness: ConsultaDaObra;
+    evm: ConsultaDaObra;
   };
+  production: { entries: ConsultaDaObra };
   projects: { wbs: ConsultaDaObra };
   eap: { validateWbsStructure: ConsultaDaObra; eapArquimedesReview: ConsultaDaObra };
   agent: { snapshot: ConsultaDaObra; agentPlanVersions: ConsultaDaObra };
 };
 
-/** Uma alteração versionada precisa atualizar o fluxo global e as abas abertas. */
+/** Uma alteração versionada precisa atualizar o fluxo global e as abas abertas, incluindo produção, prontidão e valor ganho, que derivam do plano. */
 export async function revalidarPlanejamentoDaObra(utils: LeiturasDoPlanejamento, projectId: number) {
   const input = { projectId };
   await Promise.all([
@@ -24,6 +27,9 @@ export async function revalidarPlanejamentoDaObra(utils: LeiturasDoPlanejamento,
     utils.planning.compararComBaseline.invalidate(input),
     utils.planning.lookahead.invalidate(input),
     utils.planning.validateEngineeringCoherence.invalidate(input),
+    utils.planning.readiness.invalidate(input),
+    utils.planning.evm.invalidate(input),
+    utils.production.entries.invalidate(input),
     utils.projects.wbs.invalidate(input),
     utils.eap.validateWbsStructure.invalidate(input),
     utils.eap.eapArquimedesReview.invalidate(input),
