@@ -24,9 +24,12 @@ vi.mock("./db", async importOriginal => {
 });
 
 const { appRouter } = await import("./routers");
+const { hojeNoBrasil } = await import("./construction/calendario-obra");
 let pg: PGlite;
 
-const HOJE = new Date().toISOString().slice(0, 10);
+// Dia no BRASIL: em UTC o dia seguinte começa às 21h locais, e o relato de
+// campo era recusado como "data no futuro" todas as noites.
+const HOJE = hojeNoBrasil();
 
 describe("histórico de campo depois do fork do plano", () => {
   let caller: ReturnType<typeof appRouter.createCaller>;
