@@ -25,7 +25,7 @@ import { TelaAcompanhar } from "@/components/TelaAcompanhar";
 import { VisualizacaoPlanejamento } from "@/components/VisualizacaoPlanejamento";
 import { CronogramaOperacional } from "@/components/CronogramaOperacional";
 import { OrientacaoDeEtapa } from "@/components/OrientacaoDeEtapa";
-import { usarLayoutProfissional } from "@/modules/layout-planejamento";
+import { usarLayoutProfissional } from "@/modules/layout-planejamento"; import { usarSincronizacaoPlanejamento } from "@/lib/revalidar-planejamento";
 import { ABAS, type IdDaAba } from "@/modules/abas";
 import { GRUPOS_DA_SIDEBAR } from "@/modules/navegacao-sidebar";
 import { VISTAS_DO_WORKSPACE, pertenceAoWorkspace } from "@/modules/navegacao-workspace";
@@ -594,7 +594,7 @@ function Obra({
     comando: <Sparkles size={17} />,
   };
 
-  const emWorkspacePlanejamento = pertenceAoWorkspace(aba);
+  const emWorkspacePlanejamento = pertenceAoWorkspace(aba); const sincronizando = usarSincronizacaoPlanejamento();
   const etapaAtual = ({
     hoje: "Hoje", acompanhar: "Acompanhar",
     dashboard: "Painel da obra", escopo: "Escopo", eap: "EAP", atividades: "Atividades",
@@ -713,7 +713,7 @@ function Obra({
           <div className={`arquimedes-workbar${emWorkspacePlanejamento ? " planejamento-workbar" : ""}`}>
             <div className="arquimedes-workbar-title">
               <span className="arquimedes-kicker">{etapaAtual}</span>
-              {obra && <span className="arquimedes-workbar-obra">{obra}</span>}
+              {obra && <span className="arquimedes-workbar-obra">{obra}</span>} {sincronizando && <span role="status">Sincronizando…</span>}
             </div>
             {emWorkspacePlanejamento && (
               <nav className="planejamento-workspace-nav" aria-label="Módulos do planejamento">
