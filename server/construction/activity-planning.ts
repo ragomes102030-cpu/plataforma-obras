@@ -8,6 +8,8 @@ export function isTerminalEapNode(nodeType: string): boolean {
   return nodeType === "entrega" || nodeType === "pacote";
 }
 
+
+
 /** Mesma precisão de schedule_activities: numeric(14,3). */
 export function normalizePlanningDecimal(value: number, allowZero = false): number {
   if (!Number.isFinite(value) || value < 0 || (!allowZero && value === 0)) {
@@ -47,4 +49,20 @@ export function resolveActivityDuration(input: ActivityDurationInput): number {
   throw new Error(
     "A atividade precisa de duração ou de quantidade + produtividade para calcular a duração."
   );
+}
+
+/** Fase de execução de um serviço: o nó-pai na EAP (a fase), nunca o nó da própria atividade. O gerador de precedências classifica o serviço pelo grupo da fase-pai; sem pai (raiz), não há fase. */
+export type NoEapMinimo = {
+  id: number;
+  parentId: number | null;
+  name: string;
+};
+
+export function nomeDaFasePai(
+  nos: NoEapMinimo[],
+  no: NoEapMinimo,
+): string | null {
+  if (no.parentId === null) return null;
+  return nos.find((candidato) => candidato.id === no.parentId)?.name ?? null;
+
 }
