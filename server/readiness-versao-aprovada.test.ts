@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { projectPlanVersions, projects, users, wbsNodes } from "../drizzle/schema";
 
 const estado = { db: null as Awaited<ReturnType<typeof drizzlePglite>> | null };
-vi.mock("./db", () => ({ getDb: () => Promise.resolve(estado.db) }));
+vi.mock("./db", async importOriginal => { const real = await importOriginal<typeof import("./db")>(); return { ...real, getDb: async () => estado.db }; });
 
 const pasta = path.resolve(__dirname, "../drizzle");
 
