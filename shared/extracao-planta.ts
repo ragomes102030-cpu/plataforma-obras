@@ -76,7 +76,10 @@ const DICIONARIO: ReadonlyArray<{
     // "Demolição com retirada de entulho" é uma linha só na planilha do
     // engenheiro: o termo mais longo antes mandava a linha inteira para
     // Movimento de terra.
-    termos: ["mobilizacao", "canteiro", "tapume", "demolicao", "limpeza", "placa de obra", "ligacao provisoria", "retirada de entulho", "remocao de entulho"],
+    // "proteção" entrou porque a proposta de reforma tem "Proteção da loja e das
+    // áreas comuns" e sem ela a folha ficava sem grupo — e sem grupo não há
+    // índice de esforço, logo não há peso físico.
+    termos: ["mobilizacao", "canteiro", "tapume", "demolicao", "limpeza", "placa de obra", "ligacao provisoria", "retirada de entulho", "remocao de entulho", "protecao"],
   },
   {
     grupo: "Movimento de terra",
@@ -97,7 +100,7 @@ const DICIONARIO: ReadonlyArray<{
     // Antes de Alvenaria: "reboco das paredes" é revestimento, não a parede.
     grupo: "Revestimentos",
     unidade: "m²",
-    termos: ["reboco", "emboco", "chapisco", "azulejo", "ceramica", "porcelanato", "contrapiso", "regularizacao", "forro", "gesso", "revestimento", "soleira", "rodape", "peitoril", "piso"],
+    termos: ["reboco", "emboco", "chapisco", "azulejo", "ceramica", "porcelanato", "contrapiso", "regularizacao", "forro", "gesso", "revestimento", "soleira", "rodape", "peitoril", "piso", "rejunte", "silicone", "acabamento"],
   },
   {
     grupo: "Alvenaria",
@@ -107,17 +110,17 @@ const DICIONARIO: ReadonlyArray<{
   {
     grupo: "Instalações elétricas",
     unidade: "pt",
-    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "luminaria", "eletroduto", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "para raio"],
+    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "luminaria", "eletroduto", "conduite", "caixa de passagem", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "para raio"],
   },
   {
     grupo: "Instalações hidrossanitárias",
     unidade: "pt",
-    termos: ["agua fria", "agua quente", "esgoto", "ralo", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio"],
+    termos: ["agua fria", "agua quente", "esgoto", "ralo", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "estanqueidade", "teste de estanqueidade"],
   },
   {
     grupo: "Esquadrias",
     unidade: "un",
-    termos: ["porta", "janela", "portao", "vidro", "guarda corpo", "box", "esquadria", "gradil", "basculante"],
+    termos: ["porta", "janela", "portao", "vidro", "guarda corpo", "box", "esquadria", "gradil", "basculante", "mobiliario", "balcao", "marcenaria"],
   },
   {
     grupo: "Pintura",
@@ -133,6 +136,19 @@ const DICIONARIO: ReadonlyArray<{
     grupo: "Louças e metais",
     unidade: "un",
     termos: ["bacia sanitaria", "lavatorio", "chuveiro", "torneira", "tanque", "cuba", "metais", "loucas", "vaso sanitario"],
+  },
+  {
+    /**
+     * O FECHAMENTO DA OBRA É UM SERVIÇO, NÃO UM RESÍDUO.
+     *
+     * "Limpeza final", "testes finais" e "entrega" não estavam em nenhum grupo:
+     * a folha ficava sem classificação, sem índice de esforço e — por tabela —
+     * sem peso físico. O termo mais longo da tabela garante que "limpeza final"
+     * não caia em "limpeza" (preliminares).
+     */
+    grupo: "Limpeza e entrega",
+    unidade: "m²",
+    termos: ["limpeza final", "limpeza fina", "limpeza pos obra", "testes finais", "comissionamento", "entrega da obra", "desmobilizacao", "as built"],
   },
   {
     grupo: "Administração da obra",
