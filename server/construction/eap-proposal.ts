@@ -60,7 +60,20 @@ export function extrairExclusoes(descricao: string | null | undefined): string[]
   return EXCLUSION_KEYS.filter(item => item.padrao.test(clausula)).map(item => item.chave);
 }
 
-type AtividadeSpec = { nome: string; rationale: string };
+type AtividadeSpec = {
+  nome: string;
+  rationale: string;
+  /**
+   * Unidade de medição do serviço.
+   *
+   * A quantidade é levantamento e não se inventa — mas a UNIDADE é propriedade
+   * do serviço: reboco mede-se em m², tomada em ponto, porta em unidade. Sem
+   * ela, a proposta entregava vinte folhas sem unidade, o engenheiro digitava
+   * vinte unidades à mão e o peso físico (que depende de grupo + unidade) não
+   * fechava. A quantidade continua em branco na proposta.
+   */
+  unidade?: "m²" | "m³" | "ml" | "un" | "pt" | "vb" | "conj" | "kg";
+};
 type FaseSpec = {
   nome: string;
   rationale: string;
@@ -91,11 +104,12 @@ function fasesReforma(comercial: boolean): FaseSpec[] {
       : "Mobiliza a equipe e protege o que não será demolido, inclusive áreas comuns do edifício.",
     palavrasChave: [],
     atividades: [
-      { nome: "Mobilização, canteiro e sinalização", rationale: "Instala o apoio de obra e organiza o fluxo de materiais e resíduos." },
+      { nome: "Mobilização, canteiro e sinalização", unidade: "m²" as const, rationale: "Instala o apoio de obra e organiza o fluxo de materiais e resíduos." },
       {
         nome: comercial
           ? "Proteção da loja e das áreas comuns do edifício"
           : "Proteção do apartamento e das áreas comuns",
+        unidade: "m²" as const,
         rationale: comercial
           ? "Reduz dano a piso, vitrine e circulação de clientes durante a reforma."
           : "Reduz dano a pisos, elevadores e circulações durante a reforma.",
@@ -107,9 +121,9 @@ function fasesReforma(comercial: boolean): FaseSpec[] {
     rationale: "Separa a retirada do existente antes de qualquer execução nova.",
     palavrasChave: ["demolicoes"],
     atividades: [
-      { nome: "Demolição de alvenarias internas", rationale: "Abre os novos ambientes previstos no escopo." },
-      { nome: "Remoção de revestimentos, louças e metais", rationale: "Prepara as bases para as novas instalações e acabamentos." },
-      { nome: "Remoção de esquadrias e forros existentes", rationale: "Libera os vãos e tetos para as novas esquadrias e forro." },
+      { nome: "Demolição de alvenarias internas", unidade: "m²" as const, rationale: "Abre os novos ambientes previstos no escopo." },
+      { nome: "Remoção de revestimentos, louças e metais", unidade: "m²" as const, rationale: "Prepara as bases para as novas instalações e acabamentos." },
+      { nome: "Remoção de esquadrias e forros existentes", unidade: "m²" as const, rationale: "Libera os vãos e tetos para as novas esquadrias e forro." },
     ],
   },
   {
@@ -119,9 +133,9 @@ function fasesReforma(comercial: boolean): FaseSpec[] {
       : "Adequa água fria, esgoto e ventilação ao novo layout dos banheiros e cozinha.",
     palavrasChave: ["hidraulica"],
     atividades: [
-      { nome: "Adequação da rede de água fria", rationale: "Atende às novas posições de louças, metais e equipamentos." },
-      { nome: "Adequação da rede de esgoto e ventilação", rationale: "Garante caimento, ventilação e conexão correta dos novos pontos." },
-      { nome: "Testes de estanqueidade", rationale: "Verifica vedação antes do fechamento de paredes e pisos." },
+      { nome: "Adequação da rede de água fria", unidade: "pt" as const, rationale: "Atende às novas posições de louças, metais e equipamentos." },
+      { nome: "Adequação da rede de esgoto e ventilação", unidade: "pt" as const, rationale: "Garante caimento, ventilação e conexão correta dos novos pontos." },
+      { nome: "Testes de estanqueidade", unidade: "pt" as const, rationale: "Verifica vedação antes do fechamento de paredes e pisos." },
     ],
   },
   {
@@ -129,8 +143,8 @@ function fasesReforma(comercial: boolean): FaseSpec[] {
     rationale: "Revisa circuitos, quadro e pontos para a nova carga e layout.",
     palavrasChave: ["eletrica"],
     atividades: [
-      { nome: "Adequação de circuitos e quadro de distribuição", rationale: "Dimensiona a proteção para as novas cargas e evita sobrecarga." },
-      { nome: "Infraestrutura de conduítes, caixas e pontos", rationale: "Deixa a passagem de cabos pronta antes do acabamento." },
+      { nome: "Adequação de circuitos e quadro de distribuição", unidade: "un" as const, rationale: "Dimensiona a proteção para as novas cargas e evita sobrecarga." },
+      { nome: "Infraestrutura de conduítes, caixas e pontos", unidade: "pt" as const, rationale: "Deixa a passagem de cabos pronta antes do acabamento." },
     ],
   },
   {
@@ -138,8 +152,8 @@ function fasesReforma(comercial: boolean): FaseSpec[] {
     rationale: "Reconstrói os fechamentos e o teto conforme o novo layout.",
     palavrasChave: ["forros"],
     atividades: [
-      { nome: "Alvenaria de vedação e encunhamento", rationale: "Fecha os novos ambientes com estabilidade e prumo." },
-      { nome: "Forro de gesso, sancas e iluminação", rationale: "Recebe a iluminação e esconde as instalações no teto." },
+      { nome: "Alvenaria de vedação e encunhamento", unidade: "m²" as const, rationale: "Fecha os novos ambientes com estabilidade e prumo." },
+      { nome: "Forro de gesso, sancas e iluminação", unidade: "m²" as const, rationale: "Recebe a iluminação e esconde as instalações no teto." },
     ],
   },
   {
@@ -147,8 +161,8 @@ function fasesReforma(comercial: boolean): FaseSpec[] {
     rationale: "Aplica pisos e paredes conforme o projeto de interiores.",
     palavrasChave: ["revestimentos"],
     atividades: [
-      { nome: "Revestimento cerâmico de piso", rationale: "Entrega a base de piso acabada e nivelada." },
-      { nome: "Revestimento cerâmico de parede", rationale: "Acaba as áreas molhadas e as paredes previstas." },
+      { nome: "Revestimento cerâmico de piso", unidade: "m²" as const, rationale: "Entrega a base de piso acabada e nivelada." },
+      { nome: "Revestimento cerâmico de parede", unidade: "m²" as const, rationale: "Acaba as áreas molhadas e as paredes previstas." },
     ],
   },
   {
@@ -158,11 +172,12 @@ function fasesReforma(comercial: boolean): FaseSpec[] {
       : "Instala os itens de serralheria e marcenaria previstos no escopo.",
     palavrasChave: ["esquadrias"],
     atividades: [
-      { nome: "Instalação de esquadrias de alumínio", rationale: "Fecha os vãos com vedação e funcionamento conferidos." },
+      { nome: "Instalação de esquadrias de alumínio", unidade: "un" as const, rationale: "Fecha os vãos com vedação e funcionamento conferidos." },
       {
         nome: comercial
           ? "Instalação de balcão e mobiliário fixo do atendimento"
           : "Instalação de mobiliário fixo da cozinha",
+        unidade: "un" as const,
         rationale: comercial
           ? "Monta o balcão e os elementos fixos sobre a base acabada, conforme o layout de atendimento."
           : "Monta os móveis planejados sobre a base acabada.",
@@ -174,8 +189,8 @@ function fasesReforma(comercial: boolean): FaseSpec[] {
     rationale: "Fecha a superfície e os detalhes antes da limpeza.",
     palavrasChave: ["pintura"],
     atividades: [
-      { nome: "Preparação de superfícies e pintura", rationale: "Corrige imperfeições e aplica o acabamento final." },
-      { nome: "Rejuntes, silicone e acabamentos", rationale: "Veda juntas e arremata os encontros entre materiais." },
+      { nome: "Preparação de superfícies e pintura", unidade: "m²" as const, rationale: "Corrige imperfeições e aplica o acabamento final." },
+      { nome: "Rejuntes, silicone e acabamentos", unidade: "m²" as const, rationale: "Veda juntas e arremata os encontros entre materiais." },
     ],
   },
   {
@@ -183,8 +198,8 @@ function fasesReforma(comercial: boolean): FaseSpec[] {
     rationale: `Confere o funcionamento, limpa e entrega a ${ambiente}.`,
     palavrasChave: [],
     atividades: [
-      { nome: "Limpeza fina", rationale: "Remove resíduos de obra antes da entrega." },
-      { nome: "Testes finais e entrega", rationale: "Valida instalações e registra o aceite do cliente." },
+      { nome: "Limpeza fina", unidade: "m²" as const, rationale: "Remove resíduos de obra antes da entrega." },
+      { nome: "Testes finais e entrega", unidade: "m²" as const, rationale: "Valida instalações e registra o aceite do cliente." },
     ],
   },
   ];
@@ -246,6 +261,9 @@ function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], 
         parentCode: codigoFase,
         decompositionBasis: "system" as const,
         rationale: atividade.rationale,
+        // A unidade acompanha o serviço desde a proposta; a quantidade, não —
+        // ela é levantamento e continua em branco.
+        unit: atividade.unidade ?? null,
         /**
          * DICIONÁRIO NA PRÓPRIA PROPOSTA — senão a obra trava antes de começar.
          *

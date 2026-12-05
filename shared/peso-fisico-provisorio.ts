@@ -46,6 +46,10 @@ export const INDICES_DE_ESFORCO: readonly IndiceDeEsforco[] = [
   { grupo: "Instalações elétricas", unidade: "un", hhPorUnidade: 8, referencia: REFERENCIA },
   { grupo: "Instalações hidrossanitárias", unidade: "pt", hhPorUnidade: 3.5, referencia: REFERENCIA },
   { grupo: "Instalações hidrossanitárias", unidade: "un", hhPorUnidade: 4, referencia: REFERENCIA },
+  // Fechamento da obra: limpeza fina, testes finais e entrega. Sem este índice
+  // as duas últimas folhas da reforma ficavam sem peso e o avanço físico nunca
+  // fechava 100%.
+  { grupo: "Limpeza e entrega", unidade: "m²", hhPorUnidade: 0.1, referencia: REFERENCIA },
 ];
 
 /**
