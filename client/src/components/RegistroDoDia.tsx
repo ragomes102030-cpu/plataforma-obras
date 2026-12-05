@@ -128,7 +128,9 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
       <div className="rdd-form">
         <label className="rdd-campo">
           <span>Dia</span>
-          <input type="date" value={data} max={hoje} onChange={evento => setData(evento.target.value)} />
+          {/* Mexer no formulário apaga o erro anterior: a recusa de data futura ficava
+              na tela depois de a data ser corrigida. */}
+          <input type="date" value={data} max={hoje} onChange={evento => { setData(evento.target.value); setFeedback(null); }} />
         </label>
 
         <label className="rdd-campo rdd-campo-atividade">
@@ -157,7 +159,7 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
           <span>Quanto executou hoje?{selecionada?.unidade ? ` (${selecionada.unidade})` : ""}</span>
           <input
             value={quantidade}
-            onChange={evento => setQuantidade(evento.target.value)}
+            onChange={evento => { setQuantidade(evento.target.value); setFeedback(null); }}
             placeholder="0"
             inputMode="decimal"
             aria-label="Quantidade executada hoje"
@@ -191,7 +193,7 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
               type="date"
               value={previsao}
               min={data}
-              onChange={evento => setPrevisao(evento.target.value)}
+              onChange={evento => { setPrevisao(evento.target.value); setFeedback(null); }}
             />
           </label>
         )}
@@ -199,7 +201,7 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
         {estado === "bloqueada" && (
           <label className="rdd-campo">
             <span>Motivo da parada</span>
-            <select value={motivo} onChange={evento => setMotivo(evento.target.value)}>
+            <select value={motivo} onChange={evento => { setMotivo(evento.target.value); setFeedback(null); }}>
               <option value="">Escolha o motivo…</option>
               {MOTIVOS.map(([valor, rotulo]) => <option key={valor} value={rotulo}>{rotulo}</option>)}
             </select>

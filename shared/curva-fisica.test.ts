@@ -112,6 +112,32 @@ describe("produção de uma versão anterior do plano", () => {
   });
 });
 
+/**
+ * PRODUÇÃO ANTES DO INÍCIO PLANEJADO CONTA.
+ *
+ * A obra 46 começava em 07/12 e tinha medição confirmada de 04/12. O dia da
+ * entrada ficava negativo e a leitura "até hoje" (limite -1) descartava tudo: a
+ * curva dizia "0 de 7 atividades" e o gráfico ficava vazio, enquanto o Controle
+ * mostrava 2,3%. A regra passou a ser: entrada anterior ao início entra no dia 0,
+ * e o limite de leitura nunca é menor que 0.
+ */
+describe("produção registrada antes do início planejado", () => {
+  const pesos = new Map([[7, { peso: 7.5, planejado: 1 }]]);
+
+  it("conta no dia 0 e aparece na cobertura mesmo sem a obra ter começado", () => {
+    const entradas = [{ activityId: 7, dia: Math.max(0, -1) }];
+    expect(entradas[0]!.dia).toBe(0);
+    expect(coberturaDeProducao(entradas, pesos, Math.max(0, -1))).toEqual({
+      registradas: 1,
+      total: 1,
+      completa: true,
+    });
+    expect(acumularProducaoFisica([{ activityId: 7, quantidade: 0.3, dia: 0 }], pesos)).toEqual([
+      { dia: 0, percentual: 2.25 },
+    ]);
+  });
+});
+
 describe("acumularProducaoFisica", () => {
   it("limita a produção acumulada por atividade e mantém identidades distintas", () => {
     const pesos = new Map([

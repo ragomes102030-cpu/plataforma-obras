@@ -200,9 +200,12 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
           </p>
         </div>
         <div className="pl-look-ppc">
-          <span>PPC da semana</span>
+          <span>{dados?.referenciaEncerrada ? "PPC da semana encerrada" : "PPC da semana"}</span>
           <strong>{percentual(dados?.ppcCorrente)}</strong>
           <span className="pl-look-mini">
+            {dados?.referenciaEncerrada && dados?.semanas?.[0]
+              ? `semana ${dataCurta(dados.semanas[0].inicio)}–${dataCurta(dados.semanas[0].fim)} · `
+              : ""}
             média das encerradas: {percentual(dados?.ppcMedio)}
             {dados?.tendencia && dados.tendencia !== "sem_dados"
               ? ` · ${dados.tendencia}`

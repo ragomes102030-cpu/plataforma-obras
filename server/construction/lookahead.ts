@@ -179,8 +179,13 @@ export type LookaheadResult = {
     cumpridos: number;
     ppc: number | null;
   }[];
-  /** PPC da semana corrente (pode ser parcial). */
+  /** PPC da semana corrente (pode ser parcial). No fim de semana, da última encerrada. */
   ppcCorrente: number | null;
+  /**
+   * Verdadeiro quando a referência é uma semana que já fechou (sábado/domingo):
+   * a tela precisa dizer que o número é da semana encerrada, não da corrente.
+   */
+  referenciaEncerrada: boolean;
   tendencia: "subindo" | "caindo" | "estavel" | "sem_dados";
   totalAtividades: number;
   totalBloqueadas: number;
@@ -413,7 +418,19 @@ export function computeLookahead(input: LookaheadInput): LookaheadResult {
         )
       : null;
 
-  const corrente = semanas.find(semana => semana.situacao === "corrente") ?? null;
+  /**
+   * A SEMANA DE REFERÊNCIA NO FIM DE SEMANA.
+   *
+   * A janela vai de segunda a sexta. No sábado e no domingo não existe semana
+   * "corrente" — e o painel dizia "Nenhuma semana corrente na janela" com o PPC
+   * da semana em "—", mesmo tendo a semana 30/11 encerrada com 100%. A referência
+   * passa a ser a última semana ENCERRADA, sinalizada como tal para a tela não
+   * chamar de corrente o que já fechou.
+   */
+  const semanaCorrente = semanas.find(semana => semana.situacao === "corrente") ?? null;
+  const ultimaEncerrada = [...semanas].reverse().find(semana => semana.situacao === "encerrada") ?? null;
+  const corrente = semanaCorrente ?? ultimaEncerrada;
+  const referenciaEncerrada = semanaCorrente == null && ultimaEncerrada != null;
 
   // Tendência: compara as duas últimas semanas com medição. Abaixo de 5 pontos
   // percentuais a diferença é ruído de amostra pequena (3 de 5 compromissos dá
@@ -472,6 +489,7 @@ export function computeLookahead(input: LookaheadInput): LookaheadResult {
     ppcMedio,
     historicoPpc,
     ppcCorrente: corrente ? corrente.ppc : null,
+    referenciaEncerrada,
     tendencia,
     totalAtividades: semanas.reduce((soma, semana) => soma + semana.atividades.length, 0),
     totalBloqueadas: semanas.reduce((soma, semana) => soma + semana.bloqueadas, 0),
