@@ -1,23 +1,30 @@
 import type { IdDaAba } from "./abas";
 
 /**
- * Grupos da navegação da obra. A ordem acompanha primeiro o plano e o
- * cronograma; depois separa domínios transversais de execução e governança.
- * Custos/finanças não são reduzidos a uma única fase, pois a aba reúne
- * orçamento planejado, custos reais, EVM, medições e desembolso.
+ * Grupos da navegação da obra.
+ *
+ * O PLANO DO RAMON TEM TRÊS TELAS: Hoje, Planejar e Acompanhar.
+ *
+ * Hoje é a tela de entrada — o que é para hoje, o que foi feito, o que está
+ * parado e o registro do dia. Planejar reúne as ferramentas que se usa quando
+ * se planeja (escopo até linha de balanço). Acompanhar reúne a curva física e o
+ * lookahead/PPC, que é o que se olha durante a execução.
+ *
+ * As abas técnicas continuam existindo dentro de Planejar/Acompanhar: nenhuma
+ * funcionalidade some por causa do agrupamento, e quem quiser ir direto ao CPM
+ * clica no grupo e depois na aba.
  */
 export const GRUPOS_DA_SIDEBAR: ReadonlyArray<{
   titulo: string;
   ids: readonly IdDaAba[];
 }> = [
-  { titulo: "VISÃO GERAL", ids: ["dashboard"] },
+  { titulo: "HOJE", ids: ["hoje"] },
   {
-    titulo: "PLANEJAMENTO",
-    ids: ["escopo", "eap", "atividades", "dependencias", "cpm", "baseline"],
+    titulo: "PLANEJAR",
+    ids: ["dashboard", "escopo", "eap", "atividades", "dependencias", "cpm", "baseline", "cronograma", "gantt", "linha-balanco"],
   },
-  { titulo: "CRONOGRAMA", ids: ["cronograma", "gantt", "linha-balanco"] },
+  { titulo: "ACOMPANHAR", ids: ["acompanhar", "producao", "curva-s"] },
   { titulo: "CUSTOS E FINANÇAS", ids: ["financeiro"] },
-  { titulo: "EXECUÇÃO E CONTROLE", ids: ["producao", "suprimentos", "curva-s"] },
-  { titulo: "GOVERNANÇA", ids: ["documentos", "riscos"] },
+  { titulo: "SUPRIMENTOS E GOVERNANÇA", ids: ["suprimentos", "documentos", "riscos"] },
   { titulo: "SISTEMA", ids: ["catalogo", "comando"] },
 ];

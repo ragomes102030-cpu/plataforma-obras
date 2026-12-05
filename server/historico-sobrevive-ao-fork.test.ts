@@ -25,6 +25,7 @@ vi.mock("./db", async importOriginal => {
 
 const { appRouter } = await import("./routers");
 const { hojeNoBrasil } = await import("./construction/calendario-obra");
+const { segundaFeira } = await import("./construction/lookahead");
 let pg: PGlite;
 
 // Dia no BRASIL: em UTC o dia seguinte começa às 21h locais, e o relato de
@@ -94,7 +95,10 @@ describe("histórico de campo depois do fork do plano", () => {
     await db.insert(weeklyCommitments).values({
       projectId,
       activityId: primeiraAtividade,
-      weekStart: new Date("2026-11-30T00:00:00Z"),
+      // A semana do compromisso é a semana de HOJE, não uma data fixa: em
+      // sábado e domingo a semana já encerrou e o PPC dela sai no histórico, não
+      // em "corrente". Escrito com data fixa, o teste quebrava todo fim de semana.
+      weekStart: new Date(`${segundaFeira(HOJE)}T00:00:00Z`),
       status: "nao_concluido",
       reason: "material",
       plannedQuantity: "60.000",
@@ -128,12 +132,23 @@ describe("histórico de campo depois do fork do plano", () => {
     await caller.planning.abrirVersaoDeTrabalho({ projectId });
 
     const lookahead = await caller.planning.lookahead({ projectId, hoje: HOJE });
-    const historico = (lookahead as unknown as { historicoPpc: Array<{ semana: string; ppc: number | null }> }).historicoPpc;
+    type SemanaPpc = { semana: string; ppc: number | null };
+    type SemanaLook = { inicio: string; situacao: string; ppc: number | null; compromissos: unknown[] };
+    const historico = (lookahead as unknown as { historicoPpc: SemanaPpc[] }).historicoPpc;
+    const semanas = (lookahead as unknown as { semanas: SemanaLook[] }).semanas;
+    const ppcCorrente = (lookahead as unknown as { ppcCorrente: number | null }).ppcCorrente;
+    const semanaDoCompromisso = segundaFeira(HOJE);
+
     // Semana encerrada (16/11) conta no histórico mesmo depois do fork.
     expect(historico.some(item => item.semana === "2026-11-16" && item.ppc === 100)).toBe(true);
-    expect((lookahead as unknown as { ppcMedio: number | null }).ppcMedio).toBe(100);
-    // A semana corrente continua com o compromisso dela (40 de 60 m² executados
-    // não muda o PPC: quem decide é o status, e ele é nao_concluido).
-    expect((lookahead as unknown as { ppcCorrente: number | null }).ppcCorrente).toBe(0);
+
+    // O compromisso da semana corrente continua valendo depois do fork. De
+    // segunda a sexta ele aparece como PPC corrente; no fim de semana a semana
+    // já encerrou e o compromisso aparece na semana-base (encerrada) com o mesmo
+    // PPC 0. Nos dois casos o que este teste protege é o vínculo sobrevivendo.
+    const semanaBase = semanas.find(semana => semana.inicio === semanaDoCompromisso);
+    const ppcDaSemana = ppcCorrente
+      ?? (semanaBase && semanaBase.compromissos.length > 0 ? semanaBase.ppc : null);
+    expect(ppcDaSemana).toBe(0);
   });
 });
