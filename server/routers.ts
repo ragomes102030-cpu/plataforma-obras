@@ -5854,14 +5854,14 @@ export const appRouter = router({
         // confirmar produção reescreve a atividade e o trigger carimba
         // `updatedAt`, o que marcava a obra inteira como desatualizada.
         const alteredAfterCpm = activities.some(cpmResultadoAusente);
-        return avaliarProntidaoObra({
+        const [versaoAprovada] = await db.select({ id: projectPlanVersions.id }).from(projectPlanVersions).where(and(eq(projectPlanVersions.projectId, input.projectId), eq(projectPlanVersions.status, "approved"))).orderBy(desc(projectPlanVersions.versionNumber)).limit(1); return avaliarProntidaoObra({
           inicioPlanejado: project?.plannedStart != null,
           // A validação do escopo é governada pelo cadastro declarado e pela
           // versão aprovada da EAP. `scopeStatus` dos nós é um detalhe de
           // inspeção/editoração e não pode rebaixar uma EAP já aprovada no
-          // próprio fluxo; antes isso gerava um falso bloqueio no Dashboard.
-          escopo: { declarado: Boolean(project?.descricao && project.location && project.tipoDeObra), validado: Boolean(project?.descricao && plan?.status === "approved") },
-          eap: { existe: nodes.length > 0, aprovada: plan?.status === "approved", folhas: nodes.filter(item => item.nodeType === "pacote" || item.nodeType === "entrega").length },
+          // próprio fluxo; antes isso gerava um falso bloqueio no Dashboard. A aprovação é persistente: a versão aprovada continua valendo mesmo quando uma edição abre a versão de trabalho seguinte — como a baseline ativa do prazo.
+          escopo: { declarado: Boolean(project?.descricao && project.location && project.tipoDeObra), validado: Boolean(project?.descricao && versaoAprovada) },
+          eap: { existe: nodes.length > 0, aprovada: Boolean(versaoAprovada), folhas: nodes.filter(item => item.nodeType === "pacote" || item.nodeType === "entrega").length },
           orcamento: { existe: Boolean(budget), aprovado: budget?.status === "aprovado", itens: budgetRows.length, semComposicao: budgetRows.filter(item => !item.compositionId && !item.officialPriceItemId).length, itensComBloqueioDeAprovacao: budgetRows.filter(item => findBudgetApprovalBlockers([item]).length > 0).length },
           atividades: { total: activities.length, semLocal: activities.filter(item => !item.pavimento).length, semDuracao: activities.filter(item => !item.durationDays || item.durationDays < 1).length },
           rede: { totalAtividades: activities.length, totalDependencias: dependencies.length, ciclos: cycles, desconectada: disconnected },
