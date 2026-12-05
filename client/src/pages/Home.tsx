@@ -1,4 +1,4 @@
-import { Layers3, Plus, Sparkles, X, Trash2, Menu, Home as HomeIcon, ClipboardList, TreePine, ListTodo, BarChart3, GanttChartSquare, Activity, Package, WalletCards, ShieldAlert, Bot, GitBranch, Network, LockKeyhole, Search, FileText, LogOut, ArrowRight, ArrowLeft, Ellipsis } from "lucide-react";
+import { Layers3, Plus, Sparkles, X, Trash2, Menu, Home as HomeIcon, ClipboardList, TreePine, ListTodo, BarChart3, GanttChartSquare, Activity, Package, WalletCards, ShieldAlert, Bot, GitBranch, Network, LockKeyhole, Search, FileText, LogOut, ArrowRight, ArrowLeft, Ellipsis, Sun, LineChart } from "lucide-react";
 import { FormEvent, Fragment, ReactNode, useEffect, useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useLocation, useRoute } from "wouter";
@@ -20,6 +20,8 @@ import { AbaSuprimentos } from "@/components/AbaSuprimentos";
 import { AbaOrcamento } from "@/components/AbaOrcamento";
 import { PainelPlanejamento } from "@/components/PainelPlanejamento";
 import { PainelDoCronograma } from "@/components/PainelDoCronograma";
+import { TelaHoje } from "@/components/TelaHoje";
+import { TelaAcompanhar } from "@/components/TelaAcompanhar";
 import { VisualizacaoPlanejamento } from "@/components/VisualizacaoPlanejamento";
 import { CronogramaOperacional } from "@/components/CronogramaOperacional";
 import { OrientacaoDeEtapa } from "@/components/OrientacaoDeEtapa";
@@ -94,7 +96,7 @@ export default function Home() {
   const [rotaDaObra, parametrosDaRota] = useRoute("/obra/:id");
   const ehRotaDeObra = Boolean(rotaDaObra);
   const idNaUrl = ehRotaDeObra ? Number(parametrosDaRota?.id) : null;
-  const [aba, setAba] = useState<IdDaAba>("dashboard");
+  const [aba, setAba] = useState<IdDaAba>("hoje");
   const [novaObraAberta, setNovaObraAberta] = useState(false);
   const [lixeiraAberta, setLixeiraAberta] = useState(false);
   const [obraParaExcluir, setObraParaExcluir] = useState<{ id: number; name: string } | null>(null);
@@ -570,6 +572,8 @@ function Obra({
   const definicao = ABAS.find(a => a.id === aba);
 
   const icones: Record<string, ReactNode> = {
+    hoje: <Sun size={17} />,
+    acompanhar: <LineChart size={17} />,
     dashboard: <HomeIcon size={17} />,
     escopo: <ClipboardList size={17} />,
     eap: <TreePine size={17} />,
@@ -592,6 +596,7 @@ function Obra({
 
   const emWorkspacePlanejamento = pertenceAoWorkspace(aba);
   const etapaAtual = ({
+    hoje: "Hoje", acompanhar: "Acompanhar",
     dashboard: "Painel da obra", escopo: "Escopo", eap: "EAP", atividades: "Atividades",
     dependencias: "Dependências", cpm: "CPM / Caminho crítico", baseline: "Baseline",
     cronograma: "Cronograma Operacional", gantt: "Gantt", "linha-balanco": "Linha de Balanço", producao: "Controle",
@@ -755,7 +760,11 @@ function Obra({
             <span>Interface clássica única. Edite atividades, datas e predecessoras nas abas técnicas; o agente é opcional.</span>
           </div>
         )}
-        {aba === "dashboard" ? (
+        {aba === "hoje" ? (
+          <TelaHoje projetoId={projetoId} hoje={hoje} abrirAba={irParaAba} />
+        ) : aba === "acompanhar" ? (
+          <TelaAcompanhar projetoId={projetoId} codigosExemplo={exemploPorCodigo} hoje={hoje} abrirAba={irParaAba} />
+        ) : aba === "dashboard" ? (
           <PainelDoCronograma
             agregado={agregado}
             linhas={grade.data?.linhas}

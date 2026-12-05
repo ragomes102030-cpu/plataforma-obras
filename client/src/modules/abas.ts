@@ -37,6 +37,11 @@ export type AbaDoSistema = {
 
 export const ABAS: readonly AbaDoSistema[] = [
   {
+    id: "hoje",
+    rotulo: "HOJE",
+    status: "pronta",
+  },
+  {
     id: "dashboard",
     rotulo: "DASHBOARD",
     status: "pronta",
@@ -114,6 +119,11 @@ export const ABAS: readonly AbaDoSistema[] = [
   {
     id: "curva-s",
     rotulo: "CURVA S",
+    status: "pronta",
+  },
+  {
+    id: "acompanhar",
+    rotulo: "ACOMPANHAR",
     status: "pronta",
   },
   /*

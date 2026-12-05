@@ -6926,3 +6926,54 @@ tr:hover .xl-codigo {
 @media (max-width:760px) { .pg-barra-nome { font-size:9px; padding:0 3px; } }
 .cronograma-lob-classificacao>div:first-child{align-items:flex-start!important;flex-direction:column;gap:4px!important}.cronograma-lob-classificacao>div:first-child small{color:#71868f;font-size:10px}.cronograma-lob-classificacao>p{padding:8px;border-radius:6px;background:#edf8f1;color:#245b3e;font-size:11px}.cronograma-lob-classificacao form{display:grid;gap:9px;margin-top:10px}.cronograma-lob-classificacao label{display:grid;gap:4px;color:#55717c;font-size:10px;font-weight:700}.cronograma-lob-classificacao select,.cronograma-lob-classificacao textarea{width:100%;box-sizing:border-box;padding:8px;border:1px solid #cddce2;border-radius:6px;background:#fff;color:#173e4f;font:inherit}.cronograma-lob-classificacao textarea{min-height:62px;resize:vertical}.cronograma-lob-classificacao form>button{justify-self:start;display:inline-flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid #b9d1da;border-radius:6px;background:#0e7188;color:#fff;font-size:10px;font-weight:800}.cronograma-lob-classificacao form>button:disabled{opacity:.55;cursor:not-allowed}
 .cronograma-invalidar-abrir{display:inline-flex;align-items:center;gap:5px;margin-left:6px;padding:8px 10px;border:1px solid #e4c4ad;border-radius:6px;background:#fff8f3;color:#87502e;font-size:10px;font-weight:800}.cronograma-invalidacao{display:grid;gap:8px;margin-top:10px;padding:10px;border:1px solid #e4c4ad;border-radius:7px;background:#fffaf6}.cronograma-invalidacao>strong{color:#60452f;font-size:11px}.cronograma-invalidacao>p{margin:0;color:#6f5a49;font-size:10px;line-height:1.45}.cronograma-invalidacao label{display:grid;gap:4px;color:#55717c;font-size:10px;font-weight:700}.cronograma-invalidacao textarea{width:100%;box-sizing:border-box;min-height:58px;padding:8px;border:1px solid #dccabc;border-radius:6px;background:#fff;color:#173e4f;font:inherit;resize:vertical}.cronograma-invalidacao>div{display:flex;gap:8px;flex-wrap:wrap}.cronograma-invalidacao button{display:inline-flex;align-items:center;gap:5px;padding:8px 10px;border:1px solid #b9d1da;border-radius:6px;background:#edf7fa;color:#145c73;font-size:10px;font-weight:800}.cronograma-invalidacao button[type=submit]{border-color:#a6714d;background:#905e3d;color:#fff}.cronograma-invalidacao button:disabled{opacity:.55;cursor:not-allowed}
+
+/* ==========================================================================
+   TELA HOJE — o dia da obra (Fase 3)
+   Uma tela que mostra tudo não mostra nada: aqui só entra o que é para hoje,
+   o que foi feito, o que está parado e o formulário de registro do dia.
+   ========================================================================== */
+.hoje{display:grid;gap:14px}
+.hoje-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:14px}
+.hoje-head h2{margin:2px 0 4px;font-size:20px;line-height:1.15;text-transform:capitalize;color:#14384d}
+.hoje-head p{margin:0;max-width:640px;color:#5a6b78;font-size:11.5px;line-height:1.5}
+.hoje-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;min-width:min(100%,520px)}
+.hoje-kpis>div{display:grid;gap:1px;padding:9px 10px;border:1px solid #dbe5ea;border-radius:8px;background:#fff}
+.hoje-kpis>div>span,.hoje-resumo>div>span{color:#607585;font-size:9px;font-weight:800;letter-spacing:.05em;text-transform:uppercase}
+.hoje-kpis>div>strong{color:#123a4d;font-size:19px;line-height:1.05}
+.hoje-kpis>div>small,.hoje-resumo>div>small{color:#758793;font-size:9.5px;line-height:1.3}
+.hoje-kpis>div.destaque{border-color:#b8d4e0;background:#f2f9fc}
+.hoje-kpis>div.bom,.hoje-resumo>div.bom{border-color:#bfe0cb;background:#f2faf5}
+.hoje-kpis>div.ruim,.hoje-resumo>div.ruim{border-color:#ecc7bf;background:#fdf4f2}
+.hoje-kpis>div.alerta,.hoje-resumo>div.alerta{border-color:#e6d8b4;background:#fdf9ee}
+.hoje-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.hoje-resumo>div{display:grid;gap:2px;padding:10px 11px;border:1px solid #e0e8ed;border-radius:8px;background:#fbfdfe}
+.hoje-resumo>div>strong{color:#123a4d;font-size:15px}
+.hoje-bloco{border:1px solid #dfe8ed;border-radius:9px;background:#fff;overflow:hidden}
+.hoje-bloco-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid #eef2f5;background:#f8fbfc}
+.hoje-bloco-head strong{display:inline-flex;align-items:center;gap:6px;color:#173e4f;font-size:11.5px}
+.hoje-bloco-head span{color:#6d7f8b;font-size:10px}
+.hoje-bloco-head button{padding:6px 9px;border:1px solid #c9dbe3;border-radius:6px;background:#fff;color:#155c73;font-size:10px;font-weight:800;cursor:pointer}
+.hoje-vazio{display:flex;align-items:center;gap:7px;margin:0;padding:13px 12px;color:#6d7f8b;font-size:11px}
+.hoje-lista{list-style:none;margin:0;padding:0}
+.hoje-lista li{display:grid;grid-template-columns:74px minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid #f0f4f6}
+.hoje-lista li:first-child{border-top:0}
+.hoje-codigo{color:#155c73;font:800 10px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.hoje-nome{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1d4155;font-size:11.5px;font-weight:650}
+.hoje-meta{color:#74868f;font-size:10px;white-space:nowrap}
+.hoje-status{padding:3px 7px;border-radius:999px;background:#eef2f5;color:#5a6b78;font-size:9px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
+.hoje-status.bom{background:#eaf7ef;color:#1d6b45}
+.hoje-status.ruim{background:#fdeeeb;color:#9c2f20}
+.hoje-paradas{border-color:#ecc7bf}
+.hoje-paradas .hoje-bloco-head{background:#fdf4f2}
+@media (max-width:720px){
+  .hoje-lista li{grid-template-columns:64px minmax(0,1fr);grid-auto-rows:auto;row-gap:2px}
+  .hoje-meta,.hoje-status{grid-column:2;justify-self:start}
+  .hoje-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* ==========================================================================
+   TELA ACOMPANHAR — curva física e lookahead na mesma página (Fase 3)
+   ========================================================================== */
+.acompanhar{display:grid;gap:14px}
+.acompanhar-head h2{margin:2px 0 4px;font-size:18px;color:#14384d}
+.acompanhar-head p{margin:0;max-width:720px;color:#5a6b78;font-size:11.5px;line-height:1.5}
