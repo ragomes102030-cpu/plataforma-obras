@@ -166,7 +166,18 @@ export function CurvaFisicaDashboard({
             ? realizadoNoDia(pontos, dia)
             : null,
       }));
-    return { serie, cobertura };
+    /**
+     * O NÚMERO DA CURVA, EXPLÍCITO.
+     *
+     * O gráfico mostrava a linha e a cobertura ("15 de 20 atividades"), mas não
+     * dizia o percentual realizado — então comparar com o Controle exigia ler o
+     * eixo. É o MESMO cálculo ponderado: se divergir, é defeito.
+     */
+    const realizadoAteHoje = hojeNum < 0 || !pontos.length ? null : realizadoNoDia(pontos, hojeNum);
+    const planejadoAteHoje = hojeNum < 0
+      ? null
+      : curva.points[Math.min(Math.max(hojeNum, 0), curva.duration)]?.planned ?? 0;
+    return { serie, cobertura, realizadoAteHoje, planejadoAteHoje };
   }, [atividades, base, calendario.data, inicio, hoje, producao.data]);
   const qa = atividades.some(a =>
     isPhysicalWeightQaEvidence(a.physicalWeightEvidence)
@@ -253,8 +264,15 @@ export function CurvaFisicaDashboard({
             </ResponsiveContainer>
           </div>
           <div className="ct-chart-footer">
-            <span>
-              {dados.cobertura.registradas} de {dados.cobertura.total} atividades têm produção confirmada. A curva mostra apenas o registrado; atividades sem registro permanecem sem dado. Consulte a linha de base no cronograma.
+            <span data-testid="curva-fisica-numeros">
+              {dados.realizadoAteHoje == null
+                ? "Sem produção confirmada até a data de referência."
+                : `Realizado até hoje: ${dados.realizadoAteHoje.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+                  + (dados.planejadoAteHoje == null
+                    ? ""
+                    : ` · planejado até hoje: ${dados.planejadoAteHoje.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`)}{" "}
+              · {dados.cobertura.registradas} de {dados.cobertura.total} atividades têm produção confirmada. É o mesmo
+              avanço ponderado do Controle; a curva mostra apenas o registrado.
             </span>
             <button type="button" onClick={() => abrirAba("producao")}>
               Conferir produção
