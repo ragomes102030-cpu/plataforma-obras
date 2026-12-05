@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  esforcoPorDuracao,
   esforcoProvisorioDoServico,
+  HH_POR_DIA_PESO_POR_DURACAO,
   INDICES_DE_ESFORCO,
   memoriaDoPeso,
+  memoriaDoPesoPorDuracao,
   pesosProporcionaisAoEsforco,
 } from "./peso-fisico-provisorio";
 
@@ -76,5 +79,38 @@ describe("peso físico provisório por esforço", () => {
       expect(indice.hhPorUnidade).toBeGreaterThan(0);
       expect(indice.referencia).toContain("provisório");
     }
+  });
+
+  it("novos índices: forma e armação da estrutura, metro linear das instalações e teste por ponto", () => {
+    // Forma de madeira (m²) e armação de aço (kg): a estrutura medida fora do
+    // volume ficava sem peso.
+    expect(esforcoProvisorioDoServico("Estrutura", "m²")).toMatchObject({
+      grupo: "Estrutura", hhPorUnidade: 1.2,
+    });
+    expect(esforcoProvisorioDoServico("Estrutura", "kg")).toMatchObject({
+      grupo: "Estrutura", hhPorUnidade: 0.08,
+    });
+    // Eletroduto e cabo por metro linear; tubulação por metro linear.
+    expect(esforcoProvisorioDoServico("Instalações elétricas", "ml")).toMatchObject({
+      grupo: "Instalações elétricas", hhPorUnidade: 0.4,
+    });
+    expect(esforcoProvisorioDoServico("Instalações hidrossanitárias", "ml")).toMatchObject({
+      grupo: "Instalações hidrossanitárias", hhPorUnidade: 0.5,
+    });
+    // Teste final por ponto de verificação. O rótulo é o serviço ("Testes finais"): o nome do grupo ("Limpeza e entrega") classifica como preliminares, pelo termo "limpeza".
+    expect(esforcoProvisorioDoServico("Testes finais", "pt")).toMatchObject({
+      grupo: "Limpeza e entrega", hhPorUnidade: 2,
+    });
+  });
+
+  it("peso por duração: 8 hh por dia, com memória de cálculo própria", () => {
+    expect(HH_POR_DIA_PESO_POR_DURACAO).toBe(8);
+    expect(esforcoPorDuracao(5)).toBe(40);
+    expect(esforcoPorDuracao(0)).toBe(0);
+    const texto = memoriaDoPesoPorDuracao({ duracaoDias: 5, esforco: 40, esforcoTotal: 165.1, peso: 24.2271 });
+    expect(texto).toContain("Peso por duração: 5 dias × 8 hh/dia = 40.00 hh");
+    expect(texto).toContain("de 165.10 hh totais");
+    expect(texto).toContain("24.2271%");
+    expect(texto).toContain("duração da atividade a 1 pessoa");
   });
 });

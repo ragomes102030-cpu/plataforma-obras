@@ -112,7 +112,7 @@ import { planejarRegistroDoDia, registrarDiaInput } from "./construction/registr
 import { ehRecusa, extrairDeDocumento } from "./construction/extrator-documento";
 import { propostaDaExtracao } from "../shared/extracao-planta";
 import { duracaoProvisoria, produtividadeProvisoriaDoServico } from "../shared/produtividade-provisoria";
-import { esforcoProvisorioDoServico, memoriaDoPeso, pesosProporcionaisAoEsforco } from "../shared/peso-fisico-provisorio";
+import { esforcoProvisorioDoServico, esforcoPorDuracao, memoriaDoPeso, memoriaDoPesoPorDuracao, pesosProporcionaisAoEsforco, HH_POR_DIA_PESO_POR_DURACAO } from "../shared/peso-fisico-provisorio";
 import { buildEapResolutionPlan } from "./construction/eap-resolution-engine";
 import { resolveWbsNodeInVersion } from "./construction/versioned-wbs";
 
@@ -5854,14 +5854,14 @@ export const appRouter = router({
         // confirmar produção reescreve a atividade e o trigger carimba
         // `updatedAt`, o que marcava a obra inteira como desatualizada.
         const alteredAfterCpm = activities.some(cpmResultadoAusente);
-        return avaliarProntidaoObra({
+        const [versaoAprovada] = await db.select({ id: projectPlanVersions.id }).from(projectPlanVersions).where(and(eq(projectPlanVersions.projectId, input.projectId), eq(projectPlanVersions.status, "approved"))).orderBy(desc(projectPlanVersions.versionNumber)).limit(1); return avaliarProntidaoObra({
           inicioPlanejado: project?.plannedStart != null,
           // A validação do escopo é governada pelo cadastro declarado e pela
           // versão aprovada da EAP. `scopeStatus` dos nós é um detalhe de
           // inspeção/editoração e não pode rebaixar uma EAP já aprovada no
-          // próprio fluxo; antes isso gerava um falso bloqueio no Dashboard.
-          escopo: { declarado: Boolean(project?.descricao && project.location && project.tipoDeObra), validado: Boolean(project?.descricao && plan?.status === "approved") },
-          eap: { existe: nodes.length > 0, aprovada: plan?.status === "approved", folhas: nodes.filter(item => item.nodeType === "pacote" || item.nodeType === "entrega").length },
+          // próprio fluxo; antes isso gerava um falso bloqueio no Dashboard. A aprovação é persistente: a versão aprovada continua valendo mesmo quando uma edição abre a versão de trabalho seguinte — como a baseline ativa do prazo.
+          escopo: { declarado: Boolean(project?.descricao && project.location && project.tipoDeObra), validado: Boolean(project?.descricao && versaoAprovada) },
+          eap: { existe: nodes.length > 0, aprovada: Boolean(versaoAprovada), folhas: nodes.filter(item => item.nodeType === "pacote" || item.nodeType === "entrega").length },
           orcamento: { existe: Boolean(budget), aprovado: budget?.status === "aprovado", itens: budgetRows.length, semComposicao: budgetRows.filter(item => !item.compositionId && !item.officialPriceItemId).length, itensComBloqueioDeAprovacao: budgetRows.filter(item => findBudgetApprovalBlockers([item]).length > 0).length },
           atividades: { total: activities.length, semLocal: activities.filter(item => !item.pavimento).length, semDuracao: activities.filter(item => !item.durationDays || item.durationDays < 1).length },
           rede: { totalAtividades: activities.length, totalDependencias: dependencies.length, ciclos: cycles, desconectada: disconnected },
@@ -7169,7 +7169,7 @@ export const appRouter = router({
      * exigir aprovação.
      */
     proporPesosFisicos: protectedProcedure
-      .input(z.object({ projectId: z.number().int().positive() }))
+      .input(z.object({ projectId: z.number().int().positive(), pesoPorDuracao: z.boolean().optional() }))
       .mutation(async ({ ctx, input }) => {
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
@@ -7181,7 +7181,7 @@ export const appRouter = router({
           wbsCode: scheduleActivities.wbsCode,
           name: scheduleActivities.name,
           unidade: scheduleActivities.unit,
-          quantidade: scheduleActivities.plannedQuantity,
+          quantidade: scheduleActivities.plannedQuantity, durationDays: scheduleActivities.durationDays,
         }).from(scheduleActivities).where(and(
           eq(scheduleActivities.projectId, input.projectId),
           eq(scheduleActivities.versionId, versao.id),
@@ -7189,14 +7189,14 @@ export const appRouter = router({
         )).orderBy(asc(scheduleActivities.sortOrder), asc(scheduleActivities.id));
 
         const semQuantidade: string[] = [];
-        const semIndice: string[] = [];
-        const calculaveis: Array<{ id: number; codigo: string; nome: string; unidade: string; quantidade: number; hhPorUnidade: number; esforco: number }> = [];
+        const semIndice: string[] = []; const porDuracao: string[] = [];
+        const calculaveis: Array<{ id: number; codigo: string; nome: string; unidade: string; quantidade: number; hhPorUnidade: number; esforco: number; porDuracao: boolean }> = [];
 
         for (const atividade of atividades) {
           const quantidade = Number(atividade.quantidade ?? 0);
           if (!(quantidade > 0)) { semQuantidade.push(atividade.wbsCode ?? String(atividade.id)); continue; }
           const indice = esforcoProvisorioDoServico(atividade.name, atividade.unidade);
-          if (!indice) { semIndice.push(atividade.wbsCode ?? String(atividade.id)); continue; }
+          if (!indice) { if (input.pesoPorDuracao && Number(atividade.durationDays ?? 0) > 0) { porDuracao.push(atividade.wbsCode ?? String(atividade.id)); calculaveis.push({ id: atividade.id, codigo: atividade.wbsCode ?? String(atividade.id), nome: atividade.name, unidade: "dia", quantidade: Number(atividade.durationDays), hhPorUnidade: HH_POR_DIA_PESO_POR_DURACAO, esforco: esforcoPorDuracao(Number(atividade.durationDays)), porDuracao: true }); continue; } semIndice.push(atividade.wbsCode ?? String(atividade.id)); continue; }
           calculaveis.push({
             id: atividade.id,
             codigo: atividade.wbsCode ?? String(atividade.id),
@@ -7204,7 +7204,7 @@ export const appRouter = router({
             unidade: indice.unidade,
             quantidade,
             hhPorUnidade: indice.hhPorUnidade,
-            esforco: quantidade * indice.hhPorUnidade,
+            esforco: quantidade * indice.hhPorUnidade, porDuracao: false,
           });
         }
 
@@ -7221,7 +7221,7 @@ export const appRouter = router({
         await db.transaction(async tx => {
           for (const item of calculaveis) {
             const peso = pesos.get(item.id) ?? 0;
-            const evidencia = memoriaDoPeso({
+            const evidencia = item.porDuracao ? memoriaDoPesoPorDuracao({ duracaoDias: item.quantidade, esforco: item.esforco, esforcoTotal, peso }) : memoriaDoPeso({
               quantidade: item.quantidade,
               unidade: item.unidade,
               hhPorUnidade: item.hhPorUnidade,
@@ -7241,7 +7241,7 @@ export const appRouter = router({
               versionId: versao.id,
               esforcoTotal,
               propostos: calculaveis.length,
-              semQuantidade,
+              semQuantidade, porDuracao,
               semIndice,
               pesos: calculaveis.map(item => ({ activityId: item.id, wbsCode: item.codigo, peso: pesos.get(item.id) ?? 0 })),
               createdAt: new Date().toISOString(),
@@ -7254,7 +7254,7 @@ export const appRouter = router({
           totalAtividades: atividades.length,
           esforcoTotal: Number(esforcoTotal.toFixed(2)),
           somaPesos: Number([...pesos.values()].reduce((soma, peso) => soma + peso, 0).toFixed(6)),
-          semQuantidade,
+          semQuantidade, porDuracao,
           semIndice,
         };
       }),
@@ -7353,7 +7353,7 @@ export const appRouter = router({
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
         const versao = await getCurrentPlanVersion(input.projectId);
         if (!versao) throw conflict("A obra não tem versão de planejamento para aprovar os pesos físicos.");
-        const atividades = await db.select({ id: scheduleActivities.id, peso: scheduleActivities.physicalWeight, quantidade: scheduleActivities.plannedQuantity, evidencia: scheduleActivities.physicalWeightEvidence }).from(scheduleActivities).where(and(
+        const atividades = await db.select({ id: scheduleActivities.id, peso: scheduleActivities.physicalWeight, quantidade: scheduleActivities.plannedQuantity, durationDays: scheduleActivities.durationDays, evidencia: scheduleActivities.physicalWeightEvidence }).from(scheduleActivities).where(and(
           eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.versionId, versao.id), eq(scheduleActivities.exemplo, 0),
         ));
         if (atividades.some(atividade => isPhysicalWeightQaEvidence(atividade.evidencia))) {

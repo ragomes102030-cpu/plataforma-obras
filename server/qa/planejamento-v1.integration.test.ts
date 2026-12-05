@@ -115,10 +115,10 @@ describe("Esteira QA v1 — obra fictícia isolada (motores reais)",()=>{
   });
   it("06 avanço físico: simulação explícita, pesos e cobertura de produção",()=>{
     const f=fixture();
-    const base=prepararInsumosDaCurvaFisica(f.linhas.map((a,i)=>({activityId:a.activityId,quantidade:a.quantidade,pesoFisico:i===0?40:60,pesoFisicoAprovado:true})));
+    const base=prepararInsumosDaCurvaFisica(f.linhas.map((a,i)=>({activityId:a.activityId,wbsCode:a.codigo,quantidade:a.quantidade,pesoFisico:i===0?40:60,pesoFisicoAprovado:true})));
     expect(base.disponivel).toBe(true);
     if(!base.disponivel)throw Error("Pesos inválidos");
-    const registros=[{activityId:2,quantidade:20,dia:1}];
+    const registros=[{activityId:2,wbsCode:"1.1",quantidade:20,dia:1}];
     expect(acumularProducaoFisica(registros,base.porAtividade)).toEqual([{dia:1,percentual:20}]);
     expect(coberturaDeProducao(registros,base.porAtividade,1)).toEqual({registradas:1,total:2,completa:false});
     const curva=buildSCurve(f.atividades.map((a,i)=>({id:String(a.id),duration:a.durationDays,earlyStart:f.calculadas[i]!.earlyStart,plannedPercent:i===0?40:60,actualPercent:0})));

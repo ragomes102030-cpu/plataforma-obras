@@ -97,6 +97,29 @@ describe("proposta de pesos físicos por esforço", () => {
     expect(soma).toBeCloseTo(100, 4);
   });
 
+  it("peso por duração cobre a verba sem índice", async () => {
+    const proposta = await caller.planning.proporPesosFisicos({ projectId, pesoPorDuracao: true });
+    expect(proposta.propostos).toBe(4);
+    expect(proposta.semIndice).toEqual([]);
+    expect(proposta.porDuracao).toEqual(["1.4"]);
+    // 125,1 hh de esforço por índice + 5 dias × 8 hh/dia = 40 hh
+    expect(proposta.esforcoTotal).toBeCloseTo(165.1, 2);
+    expect(proposta.somaPesos).toBeCloseTo(100, 6);
+
+    const db = drizzlePglite(pg);
+    const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
+    const administracao = atividades.find(item => item.wbsCode === "1.4")!;
+
+    expect(Number(administracao.physicalWeight)).toBeCloseTo((40 / 165.1) * 100, 4);
+    expect(administracao.physicalWeightEvidence).toContain("Peso por duração");
+    expect(administracao.physicalWeightApprovedAt).toBeNull();
+
+    // Com a verba coberta pela duração, o conjunto fica completo e aprova.
+    const aprovacao = await caller.planning.aprovarPesosFisicos({ projectId });
+    expect(aprovacao.approved).toBe(true);
+    expect(aprovacao.total).toBeCloseTo(100, 4);
+  });
+
   it("a proposta não aprova: aprovação continua exigindo o conjunto completo", async () => {
     await caller.planning.proporPesosFisicos({ projectId });
     // A verba (1.4) está sem peso e sem quantidade: aprovar agora é recusado.

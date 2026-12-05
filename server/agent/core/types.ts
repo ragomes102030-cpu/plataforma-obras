@@ -80,6 +80,14 @@ export interface ArquimedesEapProposal {
     name: string;
     nodeType: "grupo" | "pacote" | "entrega";
     location?: string | null;
+    /**
+     * Unidade e quantidade nascem na proposta.
+     *
+     * Nó de entrega (`entrega`, ou `pacote` terminal) declara os dois campos:
+     * `unit` é propriedade do serviço (m², pt, un...) e `plannedQuantity` é
+     * o levantamento — `null` quando ainda não levantado, nunca inventado.
+     * A tabela da proposta e a atividade criada herdam os dois.
+     */
     unit?: string | null;
     plannedQuantity?: number | null;
     /** Prazo lido no documento de origem (planilha, memorial, cronograma). */

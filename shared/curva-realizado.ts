@@ -11,6 +11,10 @@
  * Aqui o realizado de um dia é o quanto de peso da obra foi confirmado ATÉ
  * aquele dia, pela data do lançamento de produção. É a definição que o
  * engenheiro usa na reunião: "até o dia 22 eu tinha 12% executado".
+ *
+ * Chave de identidade: o código EAP (`codigo`). É a mesma chave do motor
+ * planejado (shared/curva-fisica.ts): o id interno muda quando o plano é
+ * refeito; o código EAP não.
  */
 
 export type EntradaRealizada = {
@@ -113,6 +117,9 @@ export function avaliarSituacaoCurva(input: {
  *  - quantidade acima do planejado é limitada a 100% da atividade (o excedente
  *    aparece no saldo, não na curva);
  *  - dia negativo (lançamento anterior ao início do cronograma) cai no dia 0.
+ *  - o teto de 100% é cumulativo por código EAP — a mesma regra do motor
+ *    planejado (shared/curva-fisica.ts): dois lançamentos de 60% da mesma
+ *    atividade somam 100%, não 120%.
  */
 export function acumularRealizado(
   entradas: EntradaRealizada[],
@@ -120,12 +127,16 @@ export function acumularRealizado(
   diaDe: (data: string) => number
 ): PontoRealizado[] {
   const porDia = new Map<number, number>();
+  const totaisPorCodigo = new Map<string, number>();
 
   for (const entrada of entradas) {
     if (!entrada.codigo) continue;
     const peso = pesos.get(entrada.codigo);
     if (!peso || peso.peso <= 0 || !(peso.planejado > 0)) continue;
-    const fracao = Math.min(1, Math.max(0, entrada.quantidade / peso.planejado));
+    const anterior = totaisPorCodigo.get(entrada.codigo) ?? 0;
+    const atual = Math.min(peso.planejado, anterior + entrada.quantidade);
+    totaisPorCodigo.set(entrada.codigo, atual);
+    const fracao = Math.max(0, (atual - anterior) / peso.planejado);
     const dia = Math.max(0, diaDe(entrada.data));
     porDia.set(dia, (porDia.get(dia) ?? 0) + fracao * peso.peso);
   }

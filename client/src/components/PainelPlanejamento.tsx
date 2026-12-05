@@ -61,7 +61,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
   const [unidadesProposta, setUnidadesProposta] = useState<Record<number, string>>({});
   const [quantidadesProposta, setQuantidadesProposta] = useState<Record<number, string>>({});
   const [edicoes, setEdicoes] = useState<Record<string, string>>({});
-  const [liberandoPesosQa, setLiberandoPesosQa] = useState(false);
+  const [liberandoPesosQa, setLiberandoPesosQa] = useState(false);   const [pesoPorDuracao, setPesoPorDuracao] = useState(false);
   const [busca, setBusca] = useState("");
   const [localDosServicos, setLocalDosServicos] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
@@ -180,7 +180,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
     onSuccess: async resultado => {
       const partes = [`${resultado.propostos} peso(s) calculado(s) a partir de quantidade × esforço (${resultado.esforcoTotal} hh, soma ${resultado.somaPesos}%).`];
       if (resultado.semQuantidade.length) partes.push(`Sem quantidade: ${resultado.semQuantidade.join(", ")}.`);
-      if (resultado.semIndice.length) partes.push(`Sem índice de esforço: ${resultado.semIndice.join(", ")}.`);
+      if (resultado.semIndice.length) partes.push(`Sem índice de esforço: ${resultado.semIndice.join(", ")}.`); if (resultado.porDuracao.length) partes.push(`Peso por duração: ${resultado.porDuracao.join(", ")}.`);
       setMensagem(partes.join(" "));
       await Promise.all([
         utils.planning.list.invalidate({ projectId: projetoId }),
@@ -544,7 +544,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
         </div>
       )}
       {activities.length > 0 && <details className="pl-atividades-fisico-opcional">
-        <summary>Avanço físico (opcional) · {resumoPesos.completos}/{resumoPesos.total} pesos informados</summary>
+        <summary>Avanço físico (opcional) · {resumoPesos.completos}/{resumoPesos.total} pesos informados</summary><label title="Serviços sem índice entram pelo peso por duração: 1 pessoa × 8 hh/dia. A memória de cálculo marca a origem."><input type="checkbox" checked={pesoPorDuracao} onChange={evento => setPesoPorDuracao(evento.target.checked)} /> Incluir serviços sem índice pelo peso por duração</label>
         <div className="pl-atividades-alerta" role="status">
         <strong>{resumoPesos.cenarioQa ? "CENÁRIO QA — " : ""}Pesos físicos: {resumoPesos.completos}/{resumoPesos.total} informados · {resumoPesos.comQuantidade}/{resumoPesos.total} quantidades · {resumoPesos.comEvidencia}/{resumoPesos.total} evidências · soma {resumoPesos.soma.toFixed(2)}% · {resumoPesos.aprovados ? (resumoPesos.cenarioQa ? "premissas QA liberadas" : "aprovados") : "aguardando validação"}.</strong>{" "}
         {resumoPesos.cenarioQa
@@ -557,7 +557,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
               className="pl-atividades-btn secondary"
               disabled={proporPesos.isPending}
               title="Peso é dado de medição: calcula por quantidade × homem-hora na própria versão aprovada, com a memória de cálculo. Depois você aprova."
-              onClick={() => { setMensagem(null); proporPesos.mutate({ projectId: projetoId }); }}
+              onClick={() => { setMensagem(null); proporPesos.mutate({ projectId: projetoId, pesoPorDuracao }); }}
             >
               {proporPesos.isPending ? "Calculando pesos…" : "Calcular pesos pela quantidade"}
             </button>
@@ -568,7 +568,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
               className="pl-atividades-btn secondary"
               disabled={proporPesos.isPending}
               title="Calcula o peso de cada atividade por quantidade × homem-hora por unidade (índice provisório do sistema) e grava a memória de cálculo. Depois você aprova."
-              onClick={() => { setMensagem(null); proporPesos.mutate({ projectId: projetoId }); }}
+              onClick={() => { setMensagem(null); proporPesos.mutate({ projectId: projetoId, pesoPorDuracao }); }}
             >
               {proporPesos.isPending ? "Calculando pesos…" : "Calcular pesos pela quantidade"}
             </button>

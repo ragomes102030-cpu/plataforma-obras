@@ -29,6 +29,9 @@ export const INDICES_DE_ESFORCO: readonly IndiceDeEsforco[] = [
   { grupo: "Movimento de terra", unidade: "m³", hhPorUnidade: 1.2, referencia: REFERENCIA },
   { grupo: "Fundação", unidade: "m³", hhPorUnidade: 6, referencia: REFERENCIA },
   { grupo: "Estrutura", unidade: "m³", hhPorUnidade: 12, referencia: REFERENCIA },
+  // Forma de madeira (m²) e armação de aço (kg): sem estes dois, a estrutura medida fora do volume ficava sem peso.
+  { grupo: "Estrutura", unidade: "m²", hhPorUnidade: 1.2, referencia: REFERENCIA },
+  { grupo: "Estrutura", unidade: "kg", hhPorUnidade: 0.08, referencia: REFERENCIA },
   { grupo: "Alvenaria", unidade: "m²", hhPorUnidade: 0.55, referencia: REFERENCIA },
   { grupo: "Alvenaria", unidade: "ml", hhPorUnidade: 0.35, referencia: REFERENCIA },
   { grupo: "Revestimentos", unidade: "m²", hhPorUnidade: 0.45, referencia: REFERENCIA },
@@ -44,12 +47,18 @@ export const INDICES_DE_ESFORCO: readonly IndiceDeEsforco[] = [
   { grupo: "Instalações elétricas", unidade: "pt", hhPorUnidade: 2.5, referencia: REFERENCIA },
   // Quadro de distribuição é unidade, não ponto: tem montagem própria.
   { grupo: "Instalações elétricas", unidade: "un", hhPorUnidade: 8, referencia: REFERENCIA },
+  // Eletroduto e cabo por metro linear.
+  { grupo: "Instalações elétricas", unidade: "ml", hhPorUnidade: 0.4, referencia: REFERENCIA },
   { grupo: "Instalações hidrossanitárias", unidade: "pt", hhPorUnidade: 3.5, referencia: REFERENCIA },
   { grupo: "Instalações hidrossanitárias", unidade: "un", hhPorUnidade: 4, referencia: REFERENCIA },
+  // Tubulação por metro linear.
+  { grupo: "Instalações hidrossanitárias", unidade: "ml", hhPorUnidade: 0.5, referencia: REFERENCIA },
   // Fechamento da obra: limpeza fina, testes finais e entrega. Sem este índice
   // as duas últimas folhas da reforma ficavam sem peso e o avanço físico nunca
   // fechava 100%.
   { grupo: "Limpeza e entrega", unidade: "m²", hhPorUnidade: 0.1, referencia: REFERENCIA },
+  // Teste final por ponto de verificação.
+  { grupo: "Limpeza e entrega", unidade: "pt", hhPorUnidade: 2, referencia: REFERENCIA },
 ];
 
 /**
@@ -108,4 +117,33 @@ export function memoriaDoPeso(input: {
   return `${q} ${input.unidade} × ${input.hhPorUnidade} hh/unidade = ${hh.toFixed(2)} hh `
     + `de ${input.esforcoTotal.toFixed(2)} hh totais = ${input.peso.toFixed(4)}%. `
     + "Base: esforço de mão de obra por unidade executada (índice provisório do sistema).";
+}
+
+/**
+ * PESO POR DURAÇÃO.
+ *
+ * Opção explícita do painel de planejamento para o serviço sem índice de esforço
+ * (o caso típico é a Administração da obra: uma verba não tem hh por unidade,
+ * mas ocupa a equipe enquanto dura). A duração vira esforço a uma equipe mínima
+ * de 1 pessoa (8 hh/dia) — nunca um cálculo silencioso: o peso fica marcado
+ * como "por duração" na memória e volta na resposta da proposta.
+ */
+export const HH_POR_DIA_PESO_POR_DURACAO = 8;
+
+/** Esforço equivalente (hh) da duração em dias, a 1 pessoa × 8 hh/dia. */
+export function esforcoPorDuracao(duracaoDias: number): number {
+  return duracaoDias * HH_POR_DIA_PESO_POR_DURACAO;
+}
+
+/** Texto de memória de cálculo do peso por duração. */
+export function memoriaDoPesoPorDuracao(input: {
+  duracaoDias: number;
+  esforco: number;
+  esforcoTotal: number;
+  peso: number;
+}): string {
+  const hh = input.esforco;
+  return `Peso por duração: ${input.duracaoDias} dias × ${HH_POR_DIA_PESO_POR_DURACAO} hh/dia = ${hh.toFixed(2)} hh `
+    + `de ${input.esforcoTotal.toFixed(2)} hh totais = ${input.peso.toFixed(4)}%. `
+    + "Base: duração da atividade a 1 pessoa (opção explícita do painel; sem índice de esforço).";
 }
