@@ -23,6 +23,11 @@
  * que o engenheiro já mediu. Nesse caso o sistema abre a versão de trabalho
  * sozinho — sem pedir que ele faça isso à mão — e a produção é religada pelo
  * código da EAP.
+ *
+ * Fase B #7: a decisão também diz se a tela precisa AVISAR antes de abrir a
+ * versão (avisarAntesDeAbrirVersao, quando há produção confirmada) e traz um
+ * resumo de uma linha (resumo) para o aviso "Nova versão vN criada por <ação>"
+ * e para o diff na tela de Baseline.
  */
 
 export type CampoDeAtividade =
@@ -67,6 +72,14 @@ export type DecisaoDeEdicao = {
   destino: "em_vigor" | "versao_de_trabalho";
   /** Por que essa escolha — a resposta da API e a tela repetem isto ao engenheiro. */
   motivo: string;
+  /**
+   * Verdadeiro quando a edição vai abrir uma versão de trabalho e já existe
+   * produção confirmada: a tela avisa ANTES de abrir a versão e mostra o diff.
+   * A mudança só vale após aprovação do Ramon. (Fase B #7)
+   */
+  avisarAntesDeAbrirVersao: boolean;
+  /** Resumo de uma linha para a tela (aviso de abertura de versão / diff). (Fase B #7) */
+  resumo: string;
 };
 
 const ROTULO_DO_CAMPO: Record<CampoDeAtividade, string> = {
@@ -109,6 +122,8 @@ export function decidirEdicaoDaAtividade(input: {
     return {
       destino: "em_vigor",
       motivo: "A versão de trabalho já está aberta; a edição é gravada nela.",
+      avisarAntesDeAbrirVersao: false,
+      resumo: `${ROTULO_DO_CAMPO[campo]} grava na versão de trabalho já aberta.`,
     };
   }
 
@@ -117,6 +132,8 @@ export function decidirEdicaoDaAtividade(input: {
     return {
       destino: "versao_de_trabalho",
       motivo: "Esta atividade pertence a uma versão substituída; a edição vai para a versão corrente, encontrada pelo código da EAP.",
+      avisarAntesDeAbrirVersao: input.temProducaoConfirmada,
+      resumo: `${ROTULO_DO_CAMPO[campo]} vai para a versão corrente, encontrada pelo código da EAP.`,
     };
   }
 
@@ -125,6 +142,8 @@ export function decidirEdicaoDaAtividade(input: {
     return {
       destino: "versao_de_trabalho",
       motivo: `${ROTULO_DO_CAMPO[campo]} muda o compromisso de prazo aprovado; a versão de trabalho é aberta automaticamente e a aprovada continua congelada para comparação.`,
+      avisarAntesDeAbrirVersao: input.temProducaoConfirmada,
+      resumo: `${ROTULO_DO_CAMPO[campo]} abre a versão de trabalho; só vale após aprovação.`,
     };
   }
 
@@ -132,6 +151,8 @@ export function decidirEdicaoDaAtividade(input: {
     return {
       destino: "versao_de_trabalho",
       motivo: `${ROTULO_DO_CAMPO[campo]} é base de medição e esta atividade já tem produção confirmada; alterar na versão aprovada reescreveria o realizado. A versão de trabalho é aberta automaticamente e a produção é religada pelo código da EAP.`,
+      avisarAntesDeAbrirVersao: true,
+      resumo: `${ROTULO_DO_CAMPO[campo]} abre a versão de trabalho; a produção confirmada é religada pelo código da EAP e a mudança só vale após aprovação.`,
     };
   }
 
@@ -140,5 +161,7 @@ export function decidirEdicaoDaAtividade(input: {
     motivo: ehCampoDeMedicao(campo)
       ? `${ROTULO_DO_CAMPO[campo]} é dado de medição sem produção confirmada: corrige na versão aprovada, fica registrado na auditoria e não cria versão nem baseline.`
       : `${ROTULO_DO_CAMPO[campo]} não altera medição nem prazo: corrige na própria versão, com registro em auditoria.`,
+    avisarAntesDeAbrirVersao: false,
+    resumo: `${ROTULO_DO_CAMPO[campo]} corrige na versão vigente, sem criar versão.`,
   };
 }
