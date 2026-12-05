@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activityScheduleUpdates, productionEntries, projectAuditEvents, projects, projectPlanVersions, scheduleActivities, users, wbsNodes } from "../drizzle/schema";
 import type { TrpcContext } from "./_core/context";
 import { pgliteComSchema } from "./test-helpers/pglite";
+import { hojeNoBrasil } from "./construction/calendario-obra";
 
 /**
  * ROTINA DO CANTEIRO NO SERVIDOR.
@@ -28,7 +29,10 @@ describe("production.registrarDia", () => {
   let caller: ReturnType<typeof appRouter.createCaller>;
   let projectId: number;
   let atividadeId: number;
-  const HOJE = new Date().toISOString().slice(0, 10);
+  // "Hoje" é o dia no BRASIL, não o dia em UTC. À noite o UTC já virou o dia
+  // seguinte e o registro do dia era recusado como "data no futuro" — o teste
+  // quebrava todo dia depois das 21h locais.
+  const HOJE = hojeNoBrasil();
 
   beforeEach(async () => {
     pg = await pgliteComSchema();
