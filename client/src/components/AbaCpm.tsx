@@ -5,6 +5,7 @@ import { revalidarPlanejamentoDaObra } from "@/lib/revalidar-planejamento";
 import { avaliarCpmGantt } from "@shared/gantt-cpm-validade";
 import { selectOperationalPlanning } from "@shared/operational-planning";
 import { cpmResultadoAusente } from "@shared/posicao-no-plano";
+import { bloqueioAntesDoCpm } from "@shared/bloqueios-do-cpm";
 import { PainelMonteCarlo } from "./PainelMonteCarlo";
 
 type Props = { projetoId: number };
@@ -63,16 +64,12 @@ export function AbaCpm({ projetoId }: Props) {
   // faltava o início da obra.
   const inicioDefinido = grade.data?.inicioObra != null;
 
-  const problemaRede =
-    activities.length === 0
-      ? "Crie atividades a partir da EAP aprovada antes de calcular o CPM."
-      : resumo.validas.length !== activities.length
-        ? `${activities.length - resumo.validas.length} atividade(s) ainda possuem duração inválida.`
-        : !inicioDefinido
-          ? "Falta o início planejado da obra (aba ESCOPO). O CPM conta dias úteis a partir dessa data; sem ela não existe dia zero para transformar inicio cedo em data."
-          : activities.length > 1 && dependencies.length === 0
-            ? "A rede ainda não possui dependências. Com mais de uma atividade, o CPM bloqueia redes desconectadas; registre as precedências e os marcos comuns que representem a lógica da obra."
-            : null;
+  const problemaRede = bloqueioAntesDoCpm({
+    totalAtividades: activities.length,
+    atividadesComDuracaoValida: resumo.validas.length,
+    inicioDefinido,
+    totalDependencias: dependencies.length,
+  });
 
   if (plano.isPending) {
     return (
