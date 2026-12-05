@@ -20,6 +20,12 @@ import { lancamentosDaVersaoAtual } from "@shared/producao-vinculo";
 import { cpmResultadoAusente } from "@shared/posicao-no-plano";
 import { dateAt, indexOf } from "@shared/work-calendar";
 
+/** `yyyy-mm-dd` → `dd/mm/aaaa`, sem passar por fuso (que andava um dia). */
+const dataCurta = (iso: string) => {
+  const achado = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ""));
+  return achado ? `${achado[3]}/${achado[2]}/${achado[1]}` : String(iso ?? "");
+};
+
 export function CurvaFisicaDashboard({
   projetoId,
   codigosExemplo,
@@ -112,6 +118,19 @@ export function CurvaFisicaDashboard({
     // (`activityAtualId`). Somar pelo id gravado fazia a curva dizer "0 de 19
     // atividades têm produção confirmada" numa obra com 48,3% medidos — o
     // Controle casava por código e a curva, por id.
+    /**
+     * PRODUÇÃO ANTES DO INÍCIO PLANEJADO CONTA.
+     *
+     * A obra 46 começava em 07/12 e tinha medição confirmada de 04/12. O índice
+     * do dia saía negativo, e tanto a cobertura quanto a série filtravam por
+     * `dia <= hojeNum` com `hojeNum = -1`: o gráfico ficava vazio e o rodapé
+     * dizia "0 de 7 atividades" enquanto o Controle mostrava 2,3%.
+     *
+     * Serviço executado é fato. Ele entra no dia 0 do eixo (a obra ainda não
+     * começou no calendário) e a leitura "até hoje" passa a usar esse mesmo
+     * limite — o número da curva e o do Controle passam a ser o mesmo.
+     */
+    const diaDaEntrada = (data: string) => Math.max(0, indexOf(cal, inicio, data));
     const entradas = lancamentosDaVersaoAtual(producao.data)
       .filter(
         e =>
@@ -137,32 +156,32 @@ export function CurvaFisicaDashboard({
           e.data <= hoje &&
           Number.isFinite(e.quantidade) &&
           e.quantidade >= 0
-      );
+      )
+      .map(e => ({ ...e, dia: diaDaEntrada(e.data) }));
+    const hojeNum = hoje < inicio ? -1 : indexOf(cal, inicio, hoje);
+    // Até onde o realizado é conhecido: o dia de hoje, ou o dia 0 quando a obra
+    // ainda não começou mas já tem serviço executado.
+    const limiteRealizado = Math.max(0, hojeNum);
     const pontos = acumularProducaoFisica(
-      entradas.map(e => ({
-        activityId: e.activityId,
-        quantidade: e.quantidade,
-        dia: indexOf(cal, inicio, e.data),
-      })),
+      entradas.map(e => ({ activityId: e.activityId, quantidade: e.quantidade, dia: e.dia })),
       base.porAtividade
     );
-    const hojeNum = hoje < inicio ? -1 : indexOf(cal, inicio, hoje);
-    const entradasDatadas = entradas.map(e => ({ activityId: e.activityId, dia: indexOf(cal, inicio, e.data) }));
-    const cobertura = coberturaDeProducao(entradasDatadas, base.porAtividade, hojeNum);
-    const fim = Math.max(curva.duration, hojeNum, ...pontos.map(p => p.dia));
+    const entradasDatadas = entradas.map(e => ({ activityId: e.activityId, dia: e.dia }));
+    const cobertura = coberturaDeProducao(entradasDatadas, base.porAtividade, limiteRealizado);
+    const fim = Math.max(curva.duration, limiteRealizado, ...pontos.map(p => p.dia));
     const passo = Math.max(1, Math.ceil(fim / 150));
     const dias: number[] = [];
     for (let dia = 0; dia <= fim; dia += passo) dias.push(dia);
     dias.push(fim, curva.duration);
     for (const ponto of pontos) dias.push(ponto.dia);
-    if (hojeNum >= 0) dias.push(hojeNum);
+    dias.push(limiteRealizado);
     const serie = [...new Set(dias)]
       .sort((a, b) => a - b)
       .map(dia => ({
         data: dateAt(cal, inicio, dia),
         planejado: curva.points[Math.min(dia, curva.duration)]?.planned ?? 0,
         realizado:
-          pontos.length && dia >= pontos[0]!.dia && dia <= hojeNum
+          pontos.length && dia >= pontos[0]!.dia && dia <= limiteRealizado
             ? realizadoNoDia(pontos, dia)
             : null,
       }));
@@ -173,7 +192,7 @@ export function CurvaFisicaDashboard({
      * dizia o percentual realizado — então comparar com o Controle exigia ler o
      * eixo. É o MESMO cálculo ponderado: se divergir, é defeito.
      */
-    const realizadoAteHoje = hojeNum < 0 || !pontos.length ? null : realizadoNoDia(pontos, hojeNum);
+    const realizadoAteHoje = pontos.length ? realizadoNoDia(pontos, limiteRealizado) : null;
     const planejadoAteHoje = hojeNum < 0
       ? null
       : curva.points[Math.min(Math.max(hojeNum, 0), curva.duration)]?.planned ?? 0;
@@ -238,7 +257,8 @@ export function CurvaFisicaDashboard({
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={dados.serie}>
                 <XAxis dataKey="data" tick={{ fontSize: 10 }} minTickGap={45} />
-                <YAxis domain={[0, 100]} tickFormatter={n => n + "%"} />
+                {/* Uma casa decimal: `n + "%"` imprimia "100.00000000000001%". */}
+                <YAxis domain={[0, 100]} tickFormatter={n => `${Number(n).toFixed(1)}%`} />
                 <Tooltip
                   formatter={v =>
                     typeof v === "number" ? v.toFixed(1) + "%" : "Sem dado"
@@ -271,8 +291,11 @@ export function CurvaFisicaDashboard({
                   + (dados.planejadoAteHoje == null
                     ? ""
                     : ` · planejado até hoje: ${dados.planejadoAteHoje.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`)}{" "}
-              · {dados.cobertura.registradas} de {dados.cobertura.total} atividades têm produção confirmada. É o mesmo
-              avanço ponderado do Controle; a curva mostra apenas o registrado.
+              · {dados.cobertura.registradas} de {dados.cobertura.total} atividades têm produção confirmada.
+              {inicio && hoje < inicio
+                ? ` A obra começa em ${dataCurta(inicio)}; produção registrada antes do início já conta no realizado.`
+                : " A curva mostra apenas o registrado."}
+              {" "}O percentual é o mesmo avanço ponderado do Controle — se divergir, é defeito.
             </span>
             <button type="button" onClick={() => abrirAba("producao")}>
               Conferir produção
