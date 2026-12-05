@@ -1225,7 +1225,7 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
               </div>
 
               <div className="eap-proposta-tree-head">
-                <span>CÓDIGO</span><span>ESCOPO / ENTREGÁVEL</span><span>TIPO</span><span>JUSTIFICATIVA</span>
+                <span>CÓDIGO</span><span>ESCOPO / ENTREGÁVEL</span><span>TIPO</span><span>UN.</span><span>QTDE</span><span>JUSTIFICATIVA</span>
               </div>
               <div className="eap-proposta-tree">
                 {proposalNodes.map((item, index) => {
@@ -1238,7 +1238,7 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
                   return (
                     <div className={`eap-proposta-tree-row depth-${Math.min(depth, 4)}${aceito ? "" : " eap-proposta-recusada"}`} key={chave}>
                       {/* O aceite e a confiança ficam dentro das colunas que já
-                          existem, para não quebrar a grade do preview. */}
+                          existem; Un. e Qtde ganharam colunas próprias na grade (ver index.css). */}
                       <span className="eap-proposta-code">
                         <label className="eap-proposta-aceite" title={aceito ? "Incluir na EAP" : "Não incluir na EAP"}>
                           <input
@@ -1255,7 +1255,7 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
                         </label>
                       </span>
                       <span className="eap-proposta-name">{item.name}</span>
-                      <span className="eap-proposta-type">{type}</span>
+                      <span className="eap-proposta-type">{type}</span><span className="eap-proposta-unit">{item.unit ?? "—"}</span><span className="eap-proposta-quantity">{item.plannedQuantity == null ? "—" : Number(item.plannedQuantity).toLocaleString("pt-BR")}</span>
                       <span className="eap-proposta-rationale">
                         {confianca == null ? "" : `confiança ${Math.round(confianca * 100)}% · `}
                         {extras.evidence ? `${item.rationale} · origem: ${extras.evidence}` : item.rationale}
