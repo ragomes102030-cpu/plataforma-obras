@@ -30,7 +30,7 @@ export type PreparacaoCurvaFisica = {
   motivo: string;
   /** Avisos por atividade excluída — a curva segue parcial, nunca some. */
   avisos: string[];
-  /** Códigos EAP excluídos por falta de insumo válido. */
+  /** Códigos EAP excluídos por falta de insumo válido (peso ou quantidade). */
   excluidas: string[];
   /** Peso físico (renormalizado para somar 100) por código EAP. */
   porAtividade: Map<string, { peso: number; planejado: number }>;
@@ -51,7 +51,6 @@ export function prepararInsumosDaCurvaFisica(
     }
     if (vistos.has(codigo)) {
       avisos.push(`Código EAP ${codigo} duplicado: só a primeira atividade entra na Curva S física.`);
-      excluidas.push(codigo);
       continue;
     }
     vistos.add(codigo);
@@ -94,9 +93,13 @@ export function prepararInsumosDaCurvaFisica(
       ];
     }),
   );
+  // O aviso conta toda atividade fora da curva — inclusive a sem código EAP
+  // e a duplicada, que não têm código para listar em `excluidas` (a
+  // duplicada, aliás, está na curva pela primeira atividade com o código).
+  const foraDaCurva = atividades.length - validas.length;
   const motivo =
-    excluidas.length > 0
-      ? `Curva S física parcial: ${excluidas.length} ${excluidas.length === 1 ? "atividade excluída" : "atividades excluídas"} por falta de insumo válido; pesos renormalizados para 100%.`
+    foraDaCurva > 0
+      ? `Curva S física parcial: ${foraDaCurva} ${foraDaCurva === 1 ? "atividade excluída" : "atividades excluídas"} por falta de insumo válido; pesos renormalizados para 100%.`
       : "";
   return { disponivel: true, motivo, avisos, excluidas, porAtividade };
 }
