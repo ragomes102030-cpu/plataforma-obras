@@ -97,8 +97,8 @@ describe("peso físico provisório por esforço", () => {
     expect(esforcoProvisorioDoServico("Instalações hidrossanitárias", "ml")).toMatchObject({
       grupo: "Instalações hidrossanitárias", hhPorUnidade: 0.5,
     });
-    // Teste final por ponto de verificação.
-    expect(esforcoProvisorioDoServico("Limpeza e entrega", "pt")).toMatchObject({
+    // Teste final por ponto de verificação. O rótulo é o serviço ("Testes finais"): o nome do grupo ("Limpeza e entrega") classifica como preliminares, pelo termo "limpeza".
+    expect(esforcoProvisorioDoServico("Testes finais", "pt")).toMatchObject({
       grupo: "Limpeza e entrega", hhPorUnidade: 2,
     });
   });
