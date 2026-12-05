@@ -149,8 +149,10 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
   const dados = look.data;
   const semanas = dados?.semanas ?? [];
   const indiceCorrente = semanas.findIndex(semana => semana.situacao === "corrente");
+  // No fim de semana, a aba ativa é a última encerrada.
+  const indiceUltimaEncerrada = semanas.map(semana => semana.situacao).lastIndexOf("encerrada");
   const indiceAtivo =
-    semanaEscolhida ?? (indiceCorrente >= 0 ? indiceCorrente : 0);
+    semanaEscolhida ?? (indiceCorrente >= 0 ? indiceCorrente : indiceUltimaEncerrada >= 0 ? indiceUltimaEncerrada : 0);
   const semana = semanas[indiceAtivo];
   const abertas = restricoes.data?.itens ?? [];
 
@@ -204,7 +206,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
           <strong>{percentual(dados?.ppcCorrente)}</strong>
           <span className="pl-look-mini">
             {dados?.referenciaEncerrada && dados?.semanas?.[0]
-              ? `semana ${dataCurta(dados.semanas[0].inicio)}–${dataCurta(dados.semanas[0].fim)} · `
+              ? `Semana encerrada ${dataCurta(dados.semanas[0].inicio)}–${dataCurta(dados.semanas[0].fim)} · PPC ${percentual(dados?.ppcCorrente)} · `
               : ""}
             média das encerradas: {percentual(dados?.ppcMedio)}
             {dados?.tendencia && dados.tendencia !== "sem_dados"
