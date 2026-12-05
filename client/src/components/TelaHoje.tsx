@@ -27,6 +27,18 @@ const dataBr = (iso: string | null | undefined) =>
 const pctBr = (valor: number) =>
   `${valor.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
+/**
+ * Dia civil de um lançamento.
+ *
+ * `productionDate` chega como `Date` (superjson revive o timestamp), e
+ * `String(date).slice(0,10)` devolve "Sat Dec 05" — nunca casa com "2026-12-05".
+ * Era por isso que a tela dizia "Registrado hoje: 0" logo depois de registrar.
+ */
+const diaDoLancamento = (valor: unknown): string => {
+  if (valor instanceof Date) return Number.isNaN(valor.getTime()) ? "" : valor.toISOString().slice(0, 10);
+  return String(valor ?? "").slice(0, 10);
+};
+
 const diaLongo = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString("pt-BR", {
     timeZone: "UTC",
@@ -99,7 +111,7 @@ export function TelaHoje({
     () =>
       (producao.data ?? [])
         .filter(entrada => entrada.status === "confirmada")
-        .filter(entrada => String(entrada.productionDate).slice(0, 10) === hoje),
+        .filter(entrada => diaDoLancamento(entrada.productionDate) === hoje),
     [producao.data, hoje]
   );
 

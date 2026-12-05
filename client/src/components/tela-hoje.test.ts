@@ -41,6 +41,13 @@ describe("tela Hoje", () => {
     expect(hoje).toContain("trpc.planning.grade.useQuery");
     expect(hoje).toContain("linha.inicio <= hoje && linha.fim >= hoje");
   });
+
+  it("compara a data do lançamento como dia civil, não como texto de Date", () => {
+    // `String(new Date())` dá "Sat Dec 05 …": a tela dizia "Registrado hoje: 0"
+    // logo depois de registrar o dia.
+    expect(hoje).toContain("diaDoLancamento(entrada.productionDate) === hoje");
+    expect(hoje).toContain("valor instanceof Date");
+  });
 });
 
 describe("tela Acompanhar", () => {
