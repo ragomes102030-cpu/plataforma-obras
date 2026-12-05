@@ -73,6 +73,15 @@ type AtividadeSpec = {
    * fechava. A quantidade continua em branco na proposta.
    */
   unidade?: "m²" | "m³" | "ml" | "un" | "pt" | "vb" | "conj" | "kg";
+  /**
+   * Quantidade planejada do serviço, quando conhecida no momento da proposta.
+   *
+   * É levantamento e não se inventa: `null` (ou ausente) significa "ainda não
+   * levantada" e chega em branco à tabela da proposta e à atividade criada.
+   * Quando o valor existe, ele nasce aqui — na proposta — e é herdado pela
+   * atividade, em vez de ser digitado depois à mão.
+   */
+  quantidade?: number | null;
 };
 type FaseSpec = {
   nome: string;
@@ -261,9 +270,11 @@ function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], 
         parentCode: codigoFase,
         decompositionBasis: "system" as const,
         rationale: atividade.rationale,
-        // A unidade acompanha o serviço desde a proposta; a quantidade, não —
-        // ela é levantamento e continua em branco.
+        // A unidade acompanha o serviço desde a proposta; a quantidade nasce
+        // aqui quando conhecida e, quando não é, chega em branco (`null`) —
+        // nunca inventada.
         unit: atividade.unidade ?? null,
+        plannedQuantity: atividade.quantidade ?? null,
         /**
          * DICIONÁRIO NA PRÓPRIA PROPOSTA — senão a obra trava antes de começar.
          *
@@ -398,6 +409,11 @@ export function buildInitialEapProposal(
           parentCode: "1",
           decompositionBasis: hasBuildingCue ? "deliverable" as const : "phase" as const,
           rationale,
+          // Fase macro sem unidade nem quantidade mensurável: o contrato exige
+          // os dois campos declarados, mesmo em branco, para a tela e a
+          // aplicação não precisarem adivinhar o que está ausente.
+          unit: null,
+          plannedQuantity: null,
           // Fase terminal também é folha: sem dicionário a EAP não aprova e a
           // obra para antes da primeira atividade (ver o comentário na proposta
           // de reforma). O texto é o que a própria fase já declara.
