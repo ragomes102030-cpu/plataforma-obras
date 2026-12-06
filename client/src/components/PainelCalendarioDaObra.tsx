@@ -27,17 +27,17 @@ const DIAS = [
 ] as const;
 
 const TIPOS = [
-  { valor: "national_holiday", rotulo: "Feriado" },
-  { valor: "facultative", rotulo: "Facultativo (não trabalha)" },
-  { valor: "working", rotulo: "Dia trabalhado (compensa)" },
-  { valor: "observance", rotulo: "Data comemorativa (trabalha)" },
+  { valor: "national_holiday", rotulo: "Feriado (não é dia útil)" },
+  { valor: "facultative", rotulo: "Facultativo (não é dia útil)" },
+  { valor: "working", rotulo: "Dia trabalhado (dia útil — compensa)" },
+  { valor: "observance", rotulo: "Data comemorativa (dia útil — trabalha)" },
 ] as const;
 
 const TIPO_ROTULO: Record<string, string> = {
-  national_holiday: "Feriado",
-  facultative: "Facultativo",
-  working: "Dia trabalhado",
-  observance: "Comemorativa",
+  national_holiday: "Feriado (não é dia útil)",
+  facultative: "Facultativo (não é dia útil)",
+  working: "Dia trabalhado (dia útil)",
+  observance: "Comemorativa (dia útil)",
 };
 
 const dataBr = (iso: string) => {
