@@ -560,7 +560,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
       <div className="eap-workspace-grid">
         <div className="eap-workspace-grid-head"><span className="rownum">#</span><span className="tree-col"></span><span>EAP</span><span>ESCOPO / ENTREGÁVEL</span><span>TIPO</span><span>RESPONSÁVEL</span><span>LOCAL</span><span>STATUS</span></div>
         <div className="eap-workspace-grid-body" role="tree" aria-label="Estrutura analítica da obra">
-          {filtradaPorTipo.map(no=><NoDaArvore key={no.no.id} ramo={no} abertos={busca.trim()||filtroEap!=="todos"?new Set(nos.map(n=>n.id)):aberto} onAlternar={id=>setAberto(antigo=>{const novo=new Set(antigo);if(novo.has(id))novo.delete(id);else novo.add(id);return novo;})} aoTrazer={abrirEstimativaAtividade} aoAdicionar={id=>setEditor({mode:"create",parentId:id})} aoEditar={id=>setEditor({mode:"edit",nodeId:id})} modoRevisao={modoRevisao} jaNoCronograma={jaNoCronograma} podeCriarAtividade={podeCriarAtividade} profundidade={0} selecionadoId={selecionadoId} aoSelecionar={setSelecionadoId}/>)}
+          {filtradaPorTipo.map(no=><NoDaArvore key={no.no.id} ramo={no} abertos={busca.trim()||filtroEap!=="todos"?new Set(nos.map(n=>n.id)):aberto} onAlternar={id=>setAberto(antigo=>{const novo=new Set(antigo);if(novo.has(id))novo.delete(id);else novo.add(id);return novo;})} aoTrazer={abrirEstimativaAtividade} aoAdicionar={id=>setEditor({mode:"create",parentId:id})} aoEditar={id=>setEditor({mode:"edit",nodeId:id})} modoRevisao={modoRevisao} jaNoCronograma={jaNoCronograma} podeCriarAtividade={podeCriarAtividade} aoVerNoCronograma={() => navegar("atividades")} profundidade={0} selecionadoId={selecionadoId} aoSelecionar={setSelecionadoId}/>)}
           {filtradaPorTipo.length===0&&<div className="eap-workspace-empty"><strong>Nenhum item encontrado.</strong><span>Ajuste a pesquisa ou o filtro para localizar outra parte da EAP.</span></div>}
         </div>
       </div>
@@ -694,6 +694,7 @@ export function NoDaArvore({
   modoRevisao,
   jaNoCronograma,
   podeCriarAtividade,
+  aoVerNoCronograma,
   profundidade,
   selecionadoId,
   aoSelecionar,
@@ -707,6 +708,7 @@ export function NoDaArvore({
   modoRevisao: boolean;
   jaNoCronograma: (codigo: string) => boolean;
   podeCriarAtividade: boolean;
+  aoVerNoCronograma: () => void;
   profundidade: number;
   selecionadoId: number | null;
   aoSelecionar: (id: number) => void;
@@ -750,7 +752,7 @@ export function NoDaArvore({
         <span className="eap-status-cell">
           {terminal ? (
             jaNoCronograma(no.code) ? (
-              <span className="eap-no-crono">No cronograma</span>
+              <button type="button" className="eap-trazer" onClick={aoVerNoCronograma} title="Atividade criada a partir desta linha. Abrir o cronograma.">Criada · ver no cronograma ↗</button>
             ) : !podeCriarAtividade ? (
               <span className="eap-no-crono" title="Aprove a versão vigente da EAP antes de criar atividades">Após aprovação da EAP</span>
             ) : (
@@ -796,6 +798,7 @@ export function NoDaArvore({
               modoRevisao={modoRevisao}
               jaNoCronograma={jaNoCronograma}
               podeCriarAtividade={podeCriarAtividade}
+              aoVerNoCronograma={aoVerNoCronograma}
               profundidade={profundidade + 1}
               selecionadoId={selecionadoId}
               aoSelecionar={aoSelecionar}
