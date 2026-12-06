@@ -10,7 +10,7 @@ export function OrientacaoDeEtapa({
   compacta?: boolean;
 }) {
   const navegar = () => window.dispatchEvent(new CustomEvent("abrir-aba", {
-    detail: { aba: orientacao.abaDestino },
+  detail: { aba: orientacao.abaDestino, ancora: orientacao.ancora },
   }));
 
   return (
