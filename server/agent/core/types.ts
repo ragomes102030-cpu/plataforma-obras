@@ -83,13 +83,26 @@ export interface ArquimedesEapProposal {
     /**
      * Unidade e quantidade nascem na proposta.
      *
-     * Nó de entrega (`entrega`, ou `pacote` terminal) declara os dois campos:
-     * `unit` é propriedade do serviço (m², pt, un...) e `plannedQuantity` é
-     * o levantamento — `null` quando ainda não levantado, nunca inventado.
-     * A tabela da proposta e a atividade criada herdam os dois.
+     * Todo nó de entrega (`entrega`, ou `pacote` terminal) declara os dois
+     * campos: `unit` é propriedade do serviço (m², pt, un...) e
+     * `plannedQuantity` é o levantamento. A quantidade vem do escopo — par
+     * número+unidade explícito; quando não houver, estima-se pela área ou
+     * pela tipologia e marca-se a origem em `evidence`, com confiança baixa
+     * em `confidence`; sem nenhuma base, `plannedQuantity` fica `null` e o
+     * motivo vai no `rationale`. Nunca inventar. A tabela da proposta e a
+     * atividade criada herdam os dois.
      */
     unit?: string | null;
     plannedQuantity?: number | null;
+    /**
+     * Confiança do candidato (0 a 1). Obrigatória quando a proposta vem de
+     * extração automática (planta, planilha, catálogo): a tela precisa poder
+     * ordenar e destacar o que é palpite. Itens abaixo da confiança mínima
+     * (0,6) só entram com aceite explícito de baixa confiança.
+     */
+    confidence?: number;
+    /** De onde o item veio: camada do DWG, página do PDF, item do catálogo, trecho do escopo. */
+    evidence?: string;
     /** Prazo lido no documento de origem (planilha, memorial, cronograma). */
     plannedDurationDays?: number | null;
     description?: string | null;

@@ -25,7 +25,7 @@ describe("applyEapProposalToDraft", () => {
 });
 
 describe("criadasDaPropostaAplicada", () => {
-  it("devolve codigo, wbsNodeId e activityId — null quando a atividade ainda não existe", async () => {
+  it("devolve codigo, wbsNodeId, activityId e durationDays — null quando a atividade ainda não existe", async () => {
     const dbFalso = {
       select: () => ({ from: () => ({ where: () => Promise.resolve([{ id: 77, wbsNodeId: 5 }]) }) }),
     };
@@ -38,12 +38,12 @@ describe("criadasDaPropostaAplicada", () => {
         { operation: "update", nodeId: 9 },
         { operation: "create", code: "9.9.9" },
       ],
-      new Map([["1.6.1", { id: 5, code: "1.6.1" }]]),
-      new Map([[9, { id: 9, code: "1.6.2" }]]),
+      new Map([["1.6.1", { id: 5, code: "1.6.1", plannedDurationDays: 5 }]]),
+      new Map([[9, { id: 9, code: "1.6.2", plannedDurationDays: null }]]),
     );
     expect(criadas).toEqual([
-      { codigo: "1.6.1", wbsNodeId: 5, activityId: 77 },
-      { codigo: "1.6.2", wbsNodeId: 9, activityId: null },
+      { codigo: "1.6.1", wbsNodeId: 5, activityId: 77, durationDays: 5 },
+      { codigo: "1.6.2", wbsNodeId: 9, activityId: null, durationDays: null },
     ]);
   });
 });

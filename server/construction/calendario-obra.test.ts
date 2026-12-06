@@ -49,7 +49,7 @@ describe("horizonte civil plurianual do CPM", () => {
     const inicial: CalendarioDaObra = {calendar: defaultCalendar(2026), origem:"padrao_br", nome:null, ano:2026};
     expect(dateAt(inicial.calendar,"2026-11-13",612)).toBe("2029-03-26");
     const completo = estenderCalendarioAteIndice(inicial,2026,"2026-11-13",612);
-    expect(dateAt(completo.calendar,"2026-11-13",612)).toBe("2029-05-04");
+    expect(dateAt(completo.calendar,"2026-11-13",612)).toBe("2029-05-09"); // Cinzas cai numa quarta em 2027, 2028 e 2029 (não útil): 3 dias úteis a menos.
     expect(completo.calendar.exceptions.some(e=>e.date==="2029-01-01")).toBe(true);
     expect(inicial.calendar.exceptions.every(e=>e.date.startsWith("2026"))).toBe(true);
     expect(new Set(completo.calendar.exceptions.map(e=>e.date)).size).toBe(completo.calendar.exceptions.length);

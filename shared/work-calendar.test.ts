@@ -66,6 +66,28 @@ describe("brazilianHolidays", () => {
     expect(c?.type).toBe("facultative");
   });
 
+  it("Carnaval terça-feira é Easter − 47 dias", () => {
+    // easterSunday(2026)=2026-04-05 → 2026-02-17
+    const c = byDate.get("2026-02-17");
+    expect(c?.name).toContain("Carnaval");
+    expect(c?.type).toBe("facultative");
+  });
+
+  it("Quarta-feira de Cinzas é Easter − 46 dias", () => {
+    // easterSunday(2026)=2026-04-05 → 2026-02-18 (quarta-feira).
+    // Regressão: com −49 dias caía em 2026-02-15, um domingo.
+    const c = byDate.get("2026-02-18");
+    expect(c?.name).toContain("Cinzas");
+    expect(c?.type).toBe("facultative");
+    expect(byDate.get("2026-02-15")).toBeUndefined();
+  });
+
+  it("Sexta-feira Santa é Easter − 2 dias", () => {
+    // easterSunday(2026)=2026-04-05 → 2026-04-03
+    expect(byDate.get("2026-04-03")?.type).toBe("national_holiday");
+    expect(byDate.get("2026-04-03")?.name).toContain("Sexta-feira Santa");
+  });
+
   it("20 de novembro é feriado nacional", () => {
     expect(byDate.get("2026-11-20")?.type).toBe("national_holiday");
   });
@@ -93,6 +115,22 @@ describe("brazilianHolidays 2027", () => {
   it("Corpus Christi 2027-05-27 é ponto facultativo", () => {
     // easterSunday(2027)=2027-03-28 → 2027-05-27
     expect(byDate.get("2027-05-27")?.type).toBe("facultative");
+  });
+  it("Carnaval segunda-feira 2027-02-08 é ponto facultativo", () => {
+    // easterSunday(2027)=2027-03-28 → 2027-02-08
+    expect(byDate.get("2027-02-08")?.type).toBe("facultative");
+  });
+  it("Carnaval terça-feira 2027-02-09 é ponto facultativo", () => {
+    // easterSunday(2027)=2027-03-28 → 2027-02-09
+    expect(byDate.get("2027-02-09")?.type).toBe("facultative");
+  });
+  it("Quarta-feira de Cinzas 2027-02-10 é ponto facultativo", () => {
+    // easterSunday(2027)=2027-03-28 → 2027-02-10 (quarta-feira).
+    // Regressão: com −49 dias caía em 2027-02-07, um domingo.
+    const c = byDate.get("2027-02-10");
+    expect(c?.name).toContain("Cinzas");
+    expect(c?.type).toBe("facultative");
+    expect(byDate.get("2027-02-07")).toBeUndefined();
   });
   it("12 de outubro de 2027 é feriado nacional", () => {
     expect(byDate.get("2027-10-12")?.type).toBe("national_holiday");

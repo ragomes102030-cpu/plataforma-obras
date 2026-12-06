@@ -124,7 +124,7 @@ export function brazilianHolidays(year: number): CalendarException[] {
     // Ponto facultativo (Lei 662/1949 art. 3º)
     f(iso(addDays(parseISO(easter), -48)), "Carnaval — segunda-feira"),
     f(iso(addDays(parseISO(easter), -47)), "Carnaval — terça-feira"),
-    f(iso(addDays(parseISO(easter), -49)), "Quarta-feira de Cinzas"),
+    f(iso(addDays(parseISO(easter), -46)), "Quarta-feira de Cinzas"), // Páscoa − 46 dias (início da Quaresma)
     d(iso(addDays(parseISO(easter), -2)), "Sexta-feira Santa"),
     // Lei 6.802/1980 — 12 out é feriado nacional; observância só 24 e 31 dez
     d(`${year}-10-12`, "Nossa Senhora Aparecida"),

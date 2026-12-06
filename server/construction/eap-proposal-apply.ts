@@ -277,15 +277,17 @@ export async function applyEapProposalToDraft(args: {
  * cronograma correspondente quando ela já existe na versão aberta.
  * Sem este retorno a tela marcava a linha como "pendente" para sempre:
  * nada dizia qual nó (e qual atividade) cada linha aplicada gerou.
+ * Devolve também `durationDays` (prazo do nó, restaurado na Fase B) para a
+ * tela mostrar o prazo da linha criada sem precisar adivinhar.
  */
 export async function criadasDaPropostaAplicada(
   db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
   projectId: number,
   versionId: number,
   aceitos: Array<{ operation: string; code?: string | null; nodeId?: number | null }>,
-  porCodigo: Map<string, { id: number; code: string }>,
-  porId: Map<number, { id: number; code: string }>,
-): Promise<Array<{ codigo: string; wbsNodeId: number; activityId: number | null }>> {
+  porCodigo: Map<string, { id: number; code: string; plannedDurationDays?: number | null }>,
+  porId: Map<number, { id: number; code: string; plannedDurationDays?: number | null }>,
+): Promise<Array<{ codigo: string; wbsNodeId: number; activityId: number | null; durationDays: number | null }>> {
   const atividades = await db
     .select({ id: scheduleActivities.id, wbsNodeId: scheduleActivities.wbsNodeId })
     .from(scheduleActivities)
@@ -300,6 +302,6 @@ export async function criadasDaPropostaAplicada(
         : item.operation === "update"
           ? porId.get(item.nodeId ?? -1)
           : undefined;
-    return no == null ? [] : [{ codigo: no.code, wbsNodeId: no.id, activityId: atividadePorNo.get(no.id) ?? null }];
+    return no == null ? [] : [{ codigo: no.code, wbsNodeId: no.id, activityId: atividadePorNo.get(no.id) ?? null, durationDays: no.plannedDurationDays ?? null }];
   });
 }
