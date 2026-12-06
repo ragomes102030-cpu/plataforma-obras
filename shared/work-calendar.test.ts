@@ -41,7 +41,7 @@ describe("brazilianHolidays", () => {
   const byDate = new Map(h.map((x) => [x.date, x]));
 
   it("gera 16 candidatos para 2026", () => {
-    // 9 nacional + 4 facultativo + 3 observance
+    // 10 nacional + 4 facultativo + 2 observance
     expect(h.length).toBe(16);
   });
 
@@ -49,14 +49,13 @@ describe("brazilianHolidays", () => {
     const nacionais = h.filter((x) => x.type === "national_holiday");
     const facultativo = h.filter((x) => x.type === "facultative");
     const observance = h.filter((x) => x.type === "observance");
-    expect(nacionais).toHaveLength(9);
+    expect(nacionais).toHaveLength(10);
     expect(facultativo).toHaveLength(4);
-    expect(observance).toHaveLength(3);
+    expect(observance).toHaveLength(2);
   });
-
-  it("Corpus Christi é Easter + 60 dias", () => {
+  it("Corpus Christi é Easter + 60 dias (ponto facultativo)", () => {
     // easterSunday(2026)=2026-04-05 → 2026-06-04
-    expect(byDate.get("2026-06-04")?.type).toBe("national_holiday");
+    expect(byDate.get("2026-06-04")?.type).toBe("facultative");
     expect(byDate.get("2026-06-04")?.name).toContain("Corpus Christi");
   });
 
@@ -76,8 +75,27 @@ describe("brazilianHolidays", () => {
     expect(byDate.get("2026-11-15")?.type).toBe("national_holiday");
   });
 
-  it("12 de outubro é observância, não feriado nacional", () => {
-    expect(byDate.get("2026-10-12")?.type).toBe("observance");
+  it("12 de outubro é feriado nacional (Lei 6.802/1980)", () => {
+    expect(byDate.get("2026-10-12")?.type).toBe("national_holiday");
+  });
+});
+describe("brazilianHolidays 2027", () => {
+  const h = brazilianHolidays(2027);
+  const byDate = new Map(h.map((x) => [x.date, x]));
+  it("gera 16 candidatos para 2027", () => {
+    // 10 nacional + 4 facultativo + 2 observance
+    expect(h.length).toBe(16);
+  });
+  it("Sexta-feira Santa 2027-03-26 é feriado nacional", () => {
+    // easterSunday(2027)=2027-03-28 → 2027-03-26
+    expect(byDate.get("2027-03-26")?.type).toBe("national_holiday");
+  });
+  it("Corpus Christi 2027-05-27 é ponto facultativo", () => {
+    // easterSunday(2027)=2027-03-28 → 2027-05-27
+    expect(byDate.get("2027-05-27")?.type).toBe("facultative");
+  });
+  it("12 de outubro de 2027 é feriado nacional", () => {
+    expect(byDate.get("2027-10-12")?.type).toBe("national_holiday");
   });
 });
 
@@ -103,7 +121,7 @@ describe("isWorkingDay", () => {
     expect(isWorkingDay(cal, new Date(2026, 3, 20))).toBe(true);
   });
 
-  it("Sexta-feira Santa (ponto facultativo) não é útil", () => {
+  it("Sexta-feira Santa (feriado nacional) não é útil", () => {
     // 2026-04-03 = sexta, Sexta-feira Santa (easter 04-05 − 2)
     expect(isWorkingDay(cal, new Date(2026, 3, 3))).toBe(false);
   });
