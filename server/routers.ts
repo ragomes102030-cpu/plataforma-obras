@@ -6615,6 +6615,12 @@ export const appRouter = router({
         if (!writableNode) {
           throw badRequest("Não foi possível preparar a versão de trabalho da EAP para a atividade.");
         }
+        const nosDaVersao = await db
+          .select({ id: wbsNodes.id, parentId: wbsNodes.parentId, name: wbsNodes.name })
+        .from(wbsNodes)
+        .where(and(eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, writable.id)));
+    // Fase de execução é o nó-pai na EAP (mesma regra do #6), nunca "Execução" fixo.
+        const faseDaAtividade = nomeDaFasePai(nosDaVersao, writableNode) ?? writableNode.name;
         const unidadesFisicas = await db.select({ name: productionUnits.name }).from(productionUnits).where(eq(productionUnits.projectId, input.projectId));
         const localOperacional = writableNode.location?.trim() && unidadesFisicas.some(unit => unit.name.trim() === writableNode.location!.trim())
           ? writableNode.location.trim()
@@ -6645,7 +6651,7 @@ export const appRouter = router({
           // quando ela coincidir exatamente com uma unidade física cadastrada.
           // Textos amplos (ex.: "por torre/local") permanecem como escopo EAP.
           pavimento: localOperacional,
-          phase: "Execução",
+          phase: faseDaAtividade,
           startOffset: 0,
           durationDays: Number(durationDays),
           plannedQuantity: input.plannedQuantity != null ? input.plannedQuantity.toFixed(3) : writableNode.plannedQuantity ?? null,
@@ -6672,7 +6678,7 @@ export const appRouter = router({
               eapRef: writableNode.code,
               wbsCode: writableNode.code,
               name: writableNode.name,
-              phase: "Execução",
+              phase: faseDaAtividade,
               startOffset: 0,
               durationDays: Number(durationDays),
               durationSource: input.durationDays != null ? "explicit" : "derived",
