@@ -8,6 +8,7 @@ export type OrientacaoDeBloqueio = {
   porQueBloqueia: string;
   passos: string[];
   abaDestino: "eap" | "atividades" | "dependencias" | "cpm" | "baseline" | "producao" | "financeiro";
+  ancora?: string;
   rotuloAcao: string;
   evidenciaDeResolucao: string;
   dadosPreservados?: string;
@@ -49,6 +50,7 @@ export function orientarFluxoPlanejamento(input: EntradaDaOrientacao) {
         "Aprove a versão depois da revisão do engenheiro.",
       ],
       abaDestino: "eap",
+      ancora: "governanca-eap",
       rotuloAcao: "Revisar e aprovar EAP",
       evidenciaDeResolucao: "A versão da EAP aparece como aprovada e a criação de atividades é liberada.",
       dadosPreservados: "O escopo e as versões existentes permanecem preservados durante a revisão.",
