@@ -8,6 +8,7 @@ import {
   YAxis,
 } from "recharts";
 import { trpc } from "@/lib/trpc";
+import { pctEixo } from "@/lib/pct-eixo";
 import { buildSCurve } from "@shared/s-curve";
 import {
   calcularProgressoRealPorCodigo,
@@ -321,10 +322,10 @@ export function CurvaFisicaDashboard({
               <LineChart data={dados.serie}>
                 <XAxis dataKey="data" tick={{ fontSize: 10 }} minTickGap={45} />
                 {/* Uma casa decimal: `n + "%"` imprimia "100.00000000000001%". */}
-                <YAxis domain={[0, 100]} tickFormatter={n => `${Number(n).toFixed(1)}%`} />
+            <YAxis domain={[0, 100]} tickFormatter={pctEixo} />
                 <Tooltip
                   formatter={v =>
-                    typeof v === "number" ? v.toFixed(1) + "%" : "Sem dado"
+                typeof v === "number" ? pctEixo(v) : "Sem dado";
                   }
                 />
                 <Line
