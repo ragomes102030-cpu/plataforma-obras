@@ -60,6 +60,9 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
   const [densidade, setDensidade] = useState<"compacta" | "normal" | "confortavel">("compacta");
   const [validacaoAberta, setValidacaoAberta] = useState(false);
   const [modoRevisao, setModoRevisao] = useState(false);
+  // #8 — a revisão técnica continua aberta depois de aplicar: sem isso a tela
+  // voltava direto para a árvore (fechada) e nenhuma linha marcava "Criada".
+  const [revisaoAberta, setRevisaoAberta] = useState(false);
   const [selecionadoId, setSelecionadoId] = useState<number | null>(null);
   const [filtroEap, setFiltroEap] = useState<"todos" | "grupos" | "folhas" | "pendencias">("todos");
   const [atividadeAlvoId, setAtividadeAlvoId] = useState<number | null>(null);
@@ -432,6 +435,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
 
   const aplicarPropostaEap = trpc.eap.aplicarPropostaEap.useMutation({
     onSuccess: async () => {
+      setRevisaoAberta(true);
       await revalidarPlanejamentoDaObra(utils, projetoId);
     },
   });
@@ -462,7 +466,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
   }
 
   if (nos.length === 0) {
-    return <EapVazia projetoId={projetoId} tipoDeObra={tipoDeObra} />;
+    return <EapVazia projetoId={projetoId} tipoDeObra={tipoDeObra} onAplicouProposta={() => setRevisaoAberta(true)} />;
   }
 
   const total = nos.length;
@@ -523,7 +527,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
       {validacaoAberta&&!!validacao.data?.issues.length&&<div className="eap-workspace-issues">{validacao.data.issues.slice(0,12).map((issue,index)=><div key={`${issue.code}-${issue.entityRef??"obra"}-${index}`}><span>{issue.severity==="error"?"BLOQUEIO":"ATENÇÃO"}</span><p>{issue.message}</p></div>)}{validacao.data.issues.length>12&&<small>+ {validacao.data.issues.length-12} apontamentos adicionais.</small>}</div>}
       {coordenador.data?.stage==="EAP_PROPOSTA"&&<div className="eap-workspace-stage"><div><strong>Proposta pronta para revisão</strong><span>A EAP foi estruturada. O próximo passo é a revisão técnica antes da aprovação.</span></div><button type="button" className="eap-workspace-btn principal" disabled={!coordenador.data?.canAdvance||enviarEapParaRevisao.isPending} onClick={()=>enviarEapParaRevisao.mutate({projectId:projetoId})}>{enviarEapParaRevisao.isPending?"Enviando…":"Enviar para revisão"}</button></div>}
       {coordenador.data?.stage==="EAP_REVISAO"&&<div className="eap-workspace-stage review"><div><strong>EAP em revisão técnica</strong><span>Gere uma proposta do Arquimedes, revise as alterações e aplique somente como rascunho. O chat orienta, mas não grava mudanças diretamente.</span></div>{propostaArquimedes?<span className="eap-stage-status"><CheckCircle2 size={13}/> Análise registrada</span>:<span className="eap-stage-status"><Info size={13}/> Aguardando análise coordenada</span>}</div>}
-      {propostaArquimedes&&<details className="eap-workspace-details"><summary><Bot size={14}/> Revisão técnica do Arquimedes <span>{propostaArquimedes.nodes.length} ações · {propostaArquimedes.missingInformation.length} pendências</span></summary><div className="eap-workspace-details-body">
+      {propostaArquimedes&&<details className="eap-workspace-details" open={revisaoAberta} onToggle={event => setRevisaoAberta(event.currentTarget.open)}><summary><Bot size={14}/> Revisão técnica do Arquimedes <span>{propostaArquimedes.nodes.length} ações · {propostaArquimedes.missingInformation.length} pendências</span></summary><div className="eap-workspace-details-body">
         <div className="eap-workspace-review-kpis"><div><span>Ações propostas</span><strong>{propostaArquimedes.nodes.length}</strong></div><div><span>Decisões pendentes</span><strong>{propostaArquimedes.missingInformation.length}</strong></div><div><span>Criadas no cronograma</span><strong>{propostasCriadas}</strong></div><div><span>Linhas pendentes</span><strong>{propostasPendentes}</strong></div><div><span>Bloqueios após correção</span><strong>{bloqueiosAposCorrecao}</strong></div></div>
         {propostaMudancas.length>0&&<section className="eap-workspace-proposal-changes" aria-label="Alterações propostas antes de aplicar"><h3>Confira cada alteração antes de aplicar</h3>{propostaMudancas.map(({item,atual,mudancas,criada},index)=><article key={`${item.operation}-${item.nodeId??item.code??index}`}><header><strong>{atual?.code??item.code??`Novo item sob ${item.parentCode??"raiz"}`} · {atual?.name??item.name}</strong><span>{item.operation==="create"?"CRIAR":"ATUALIZAR"}</span>{criada&&<button type="button" className="eap-trazer" onClick={()=>navegar("atividades")} title="Atividade criada a partir desta linha. Abrir o cronograma.">Criada · ver no cronograma ↗</button>}</header>{mudancas.length>0?<ul>{mudancas.map(mudanca=><li key={mudanca.label}><b>{mudanca.label}</b>{mudanca.antes!==null&&<><span className="eap-proposal-before">{mudanca.antes}</span><span aria-hidden="true">→</span></>}<span className="eap-proposal-after">{mudanca.depois}</span></li>)}</ul>:<p>Sem diferença de campo em relação ao cadastro atual.</p>}<p className="eap-proposal-rationale">Motivo: {item.rationale}</p></article>)}</section>}
         {!!resumoCorrecao.length&&<div className="eap-workspace-review-list">{resumoCorrecao.map((item,index)=><div key={index}><span>{String(index+1).padStart(2,"0")}</span><p>{item}</p></div>)}</div>}
@@ -964,7 +968,7 @@ function ConfirmacaoDeAplicacao({
 }
 
 /** Estado vazio: o escopo vem primeiro; o catálogo pode apenas sugerir uma semente. */
-function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: TipoDeObraEap | "" }) {
+function EapVazia({ projetoId, tipoDeObra, onAplicouProposta }: { projetoId: number; tipoDeObra: TipoDeObraEap | ""; onAplicouProposta?: () => void }) {
   const utils = trpc.useUtils();
   // Fila de revisão da extração: o que o extrator propõe só entra se for aceito.
   const [rejeitados, setRejeitados] = useState<Set<string>>(() => new Set());
@@ -978,11 +982,12 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
   });
   const aplicarProposta = trpc.eap.aplicarPropostaEap.useMutation({
     onSuccess: async () => {
-      await Promise.all([
-        utils.projects.wbs.invalidate({ projectId: projetoId }),
-        utils.eap.validateWbsStructure.invalidate({ projectId: projetoId }),
-        utils.eap.eapArquimedesReview.invalidate({ projectId: projetoId }),
-      ]);
+      await utils.projects.wbs.invalidate({ projectId: projetoId });
+      // A grade precisa voltar com as linhas criadas: sem ela o selo "Criada"
+      // não aparece — a revisão marcaria tudo como pendente mesmo depois de
+      // aplicado (#8).
+      await revalidarPlanejamentoDaObra(utils, projetoId);
+      onAplicouProposta?.();
     },
   });
   const criarRaiz = trpc.projects.createWbsNode.useMutation({
@@ -1465,5 +1470,6 @@ function EapVazia({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObra: Ti
     </div>
   );
 }
+
 
 
