@@ -53,8 +53,8 @@ const EXCLUSION_LABELS: Record<string, string> = {
 export function extrairExclusoes(descricao: string | null | undefined): string[] {
   const texto = normalizar(descricao ?? "");
   const clausula =
-    texto.match(/(nao (?:inclui|contempla|abrange|faz parte)[\s\S]*?)(?:\.\|$)/)?.[1] ??
-    texto.match(/(sem [\s\S]*?)(?:\.\|$)/)?.[1] ??
+    texto.match(/(nao (?:inclui|contempla|abrange|faz parte)[\s\S]*?)(?:\.|$)/)?.[1] ??
+    texto.match(/(sem [\s\S]*?)(?:\.|$)/)?.[1] ??
     "";
   if (!clausula) return [];
   return EXCLUSION_KEYS.filter(item => item.padrao.test(clausula)).map(item => item.chave);
