@@ -321,7 +321,7 @@ export function CurvaFisicaDashboard({
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={dados.serie}>
                 <XAxis dataKey="data" tick={{ fontSize: 10 }} minTickGap={45} />
-                {/* Uma casa decimal: `n + "%"` imprimia "100.00000000000001%". */}
+                {/* Uma casa decimal via pctEixo (antes, sem arredondar, imprimia "100.00000000000001%"). */}
             <YAxis domain={[0, 100]} tickFormatter={pctEixo} />
                 <Tooltip
                   formatter={v =>
