@@ -22,7 +22,7 @@ HÍBRIDA — funciona sem MCP quando o contexto já contém evidência suficient
 
 ## Regras aprendidas
 - responsible pode ser obrigatório, mas não deve ser preenchido com pessoa/empresa inventada. Quando não houver responsável nominal, registrar responsabilidade técnica/disciplina somente se sustentada pelo contexto.
-- location, unit e plannedQuantity são condicionais quando não houver evidência. Não fabricar esses dados.
+- location é condicional quando não houver evidência. Já unit e plannedQuantity são obrigatórios em todo nó de entrega (ou pacote terminal): a quantidade vem do escopo (par número+unidade explícito) ou de estimativa pela área/tipologia, com a origem em evidence e confiança baixa; sem nenhuma base, plannedQuantity fica null e o motivo vai no rationale. Não fabricar esses dados.
 - Descrição/inclusão/exclusão devem ser específicas ao pacote. Texto genérico pode gerar eap_scope_overlap_evidence.
 - Interfaces como 1.9 × 1.11, 1.4.4 × 1.6.1 e cobertura × drenagem devem permanecer rastreáveis.
 - Ausência de um ramo de Engenharia/Projeto deve ser tratada como decisão arquitetural, não corrigida artificialmente sem evidência de escopo.
