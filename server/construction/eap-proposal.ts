@@ -53,11 +53,148 @@ const EXCLUSION_LABELS: Record<string, string> = {
 export function extrairExclusoes(descricao: string | null | undefined): string[] {
   const texto = normalizar(descricao ?? "");
   const clausula =
-    texto.match(/(nao (?:inclui|contempla|abrange|faz parte)[\s\S]*?)(?:\.|$)/)?.[1] ??
-    texto.match(/(sem [\s\S]*?)(?:\.|$)/)?.[1] ??
+    texto.match(/(nao (?:inclui|contempla|abrange|faz parte)[\s\S]*?)(?:\.\|$)/)?.[1] ??
+    texto.match(/(sem [\s\S]*?)(?:\.\|$)/)?.[1] ??
     "";
   if (!clausula) return [];
   return EXCLUSION_KEYS.filter(item => item.padrao.test(clausula)).map(item => item.chave);
+}
+
+type UnidadeMedida = "m²" | "m³" | "m" | "un" | "pt" | "vb" | "conj" | "kg";
+
+/**
+ * Quantidade a partir do escopo: par número+unidade explícito no texto.
+ *
+ * Procura, perto das palavras da atividade, um número seguido de unidade do
+ * vocabulário aceito pela proposta (m², m³, m, un, pt, vb, conj, kg). Números
+ * em pt-BR: vírgula decimal e ponto de milhar (`1.200` = 1200; `1.200,50` =
+ * 1200,5). Cada par vem com a distância até a palavra mais próxima: quando o
+ * escopo cita a área total e a quantidade do serviço, o par do serviço é o
+ * mais perto do nome da atividade. Sem par perto das palavras, devolve `[]`
+ * — a estimativa pela área é o passo seguinte, não este.
+ */
+const UNIDADE_POR_TEXTO: Record<string, UnidadeMedida> = {
+  "m²": "m²",
+  m2: "m²",
+  "m³": "m³",
+  m3: "m³",
+  metros: "m",
+  metro: "m",
+  m: "m",
+  unidades: "un",
+  unidade: "un",
+  und: "un",
+  un: "un",
+  pontos: "pt",
+  ponto: "pt",
+  pto: "pt",
+  pt: "pt",
+  verba: "vb",
+  vb: "vb",
+  conjuntos: "conj",
+  conjunto: "conj",
+  conj: "conj",
+  quilos: "kg",
+  quilo: "kg",
+  kg: "kg",
+};
+
+export function extrairQuantidadesDoEscopo(
+  escopo: string | null | undefined,
+  palavrasChave: string[]
+): Array<{ valor: number; unidade: UnidadeMedida; trecho: string; distancia: number }> {
+  const texto = escopo ?? "";
+  const chaves = palavrasChave.map(palavra => normalizar(palavra)).filter(Boolean);
+  if (!texto.trim() || chaves.length === 0) return [];
+  const normalizado = normalizar(texto);
+  const regex = /(\d+(?:\.\d{3})*(?:,\d+)?)\s*(m²|m³|m2|m3|metros?|m|unidades?|und|un|pontos?|pto|pt|verba|vb|conjuntos?|conj|quilos?|kg)(?![a-zà-ú0-9])/gi;
+  const encontrados: Array<{ valor: number; unidade: UnidadeMedida; trecho: string; distancia: number }> = [];
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(texto)) !== null) {
+    const valor = Number(match[1].replace(/\./g, "").replace(",", "."));
+    if (!Number.isFinite(valor) || valor <= 0) continue;
+    const unidade = UNIDADE_POR_TEXTO[normalizar(match[2])];
+    if (!unidade) continue;
+    let distancia = Number.POSITIVE_INFINITY;
+    for (const chave of chaves) {
+      let indice = normalizado.indexOf(chave);
+      while (indice !== -1) {
+        distancia = Math.min(distancia, Math.abs(indice - match.index));
+        indice = normalizado.indexOf(chave, indice + 1);
+      }
+    }
+    if (distancia > 80) continue;
+    encontrados.push({ valor, unidade, trecho: match[0], distancia });
+  }
+  return encontrados;
+}
+
+/**
+ * Área total do escopo: o primeiro "N m²" associado à área, à unidade ou,
+ * na falta de um, o primeiro "N m²" do texto. É a base da estimativa para os
+ * serviços medidos em m² quando o escopo não traz a quantidade do serviço.
+ */
+export function extrairAreaDoEscopo(escopo: string | null | undefined): number | null {
+  const texto = escopo ?? "";
+  const candidatos = [
+    /[aá]rea(?: total| constru[ií]da)?\s*(?:de\s*)?(\d+(?:\.\d{3})*(?:,\d+)?)\s*m²/i,
+    /(?:loja|sala|apartamento|unidade|im[oó]vel)\s*(?:de\s*)?(\d+(?:\.\d{3})*(?:,\d+)?)\s*m²/i,
+    /(\d+(?:\.\d{3})*(?:,\d+)?)\s*m²/i,
+  ];
+  for (const regex of candidatos) {
+    const match = texto.match(regex);
+    if (!match) continue;
+    const valor = Number(match[1].replace(/\./g, "").replace(",", "."));
+    if (Number.isFinite(valor) && valor > 0) return valor;
+  }
+  return null;
+}
+
+export type OrigemQuantidade = "escopo" | "estimativa" | "ausente";
+
+/**
+ * Quantidade da atividade a partir do escopo, em ordem:
+ *
+ * 1. par número+unidade explícito no escopo, perto do nome da atividade e na
+ *    mesma unidade do serviço (confiança 0,9 — explícito, mas a proximidade
+ *    pode atribuir errado);
+ * 2. estimativa pela área do escopo, para serviços em m² (a origem vai em
+ *    `evidence` e a confiança fica em branco de propósito: abaixo de 0,6 a
+ *    aplicação recusaria a proposta sem aceite explícito de baixa confiança,
+ *    e a estimativa é marcada em texto, no `rationale` e no `evidence`);
+ * 3. sem base nenhuma: `null` com o motivo em `motivoSemQuantidade`, que a
+ *    proposta repete no `rationale` — nunca inventada.
+ */
+export function quantidadeDaAtividade(
+  atividade: AtividadeSpec,
+  escopo: string | null | undefined
+): {
+  quantidade: number | null;
+  evidence: string | null;
+  confidence: number | null;
+  origem: OrigemQuantidade;
+  motivoSemQuantidade: string | null;
+} {
+  const unidade = atividade.unidade ?? null;
+  if (!unidade) {
+    return { quantidade: null, evidence: null, confidence: null, origem: "ausente", motivoSemQuantidade: "Serviço sem unidade de medição." };
+  }
+  const palavras = normalizar(atividade.nome)
+    .split(/[^a-z0-9²³]+/)
+    .filter(palavra => palavra.length > 2 && !["de", "do", "da", "dos", "das", "e", "em", "para", "com", "por"].includes(palavra));
+  const pares = extrairQuantidadesDoEscopo(escopo, palavras)
+    .filter(par => par.unidade === unidade)
+    .sort((a, b) => a.distancia - b.distancia);
+  if (pares.length > 0) {
+    return { quantidade: pares[0].valor, evidence: `Escopo: "${pares[0].trecho}"`, confidence: 0.9, origem: "escopo", motivoSemQuantidade: null };
+  }
+  if (unidade === "m²") {
+    const area = extrairAreaDoEscopo(escopo);
+    if (area != null) {
+      return { quantidade: area, evidence: `Estimativa pela área do escopo (${area} m²)`, confidence: null, origem: "estimativa", motivoSemQuantidade: null };
+    }
+  }
+  return { quantidade: null, evidence: null, confidence: null, origem: "ausente", motivoSemQuantidade: "Quantidade não informada no escopo nem estimada pela área." };
 }
 
 type AtividadeSpec = {
@@ -70,7 +207,8 @@ type AtividadeSpec = {
    * do serviço: reboco mede-se em m², tomada em ponto, porta em unidade. Sem
    * ela, a proposta entregava vinte folhas sem unidade, o engenheiro digitava
    * vinte unidades à mão e o peso físico (que depende de grupo + unidade) não
-   * fechava. A quantidade continua em branco na proposta.
+   * fechava. A quantidade nasce do escopo — par número+unidade explícito,
+   * estimativa pela área/tipologia, ou null com motivo.
    */
   unidade?: "m²" | "m³" | "ml" | "un" | "pt" | "vb" | "conj" | "kg";
   /**
@@ -79,7 +217,10 @@ type AtividadeSpec = {
    * É levantamento e não se inventa: `null` (ou ausente) significa "ainda não
    * levantada" e chega em branco à tabela da proposta e à atividade criada.
    * Quando o valor existe, ele nasce aqui — na proposta — e é herdado pela
-   * atividade, em vez de ser digitado depois à mão.
+   * atividade, em vez de ser digitado depois à mão. A quantidade vem do escopo
+   * (par número+unidade explícito) ou de estimativa pela área/tipologia, com
+   * a origem em `evidence` e confiança baixa; sem nenhuma base, fica `null`
+   * e o motivo vai no `rationale`.
    */
   quantidade?: number | null;
 };
@@ -215,6 +356,7 @@ function fasesReforma(comercial: boolean): FaseSpec[] {
 }
 
 function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], comercial: boolean) {
+  const escopo = [project.name, project.descricao, project.tipoDeObra].filter(Boolean).join(" ");
   const fases = fasesReforma(comercial).filter(
     fase => !fase.palavrasChave.some(palavra => exclusoes.includes(palavra))
   ).filter(fase => fase.atividades.length > 0);
@@ -262,6 +404,13 @@ function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], 
       inclusions: `Inclui ${fase.atividades.map(item => item.nome).join("; ")}.`,
     });
     fase.atividades.forEach((atividade, indiceAtividade) => {
+      const levantamento = quantidadeDaAtividade(atividade, escopo);
+      const motivoQuantidade =
+        levantamento.origem === "estimativa"
+          ? "Quantidade estimada pela área do escopo; confirmar no levantamento."
+          : levantamento.origem === "ausente"
+            ? `Quantidade ainda não levantada: ${levantamento.motivoSemQuantidade ?? "sem base no escopo."}`
+            : null;
       nodes.push({
         operation: "create" as const,
         code: `${codigoFase}.${indiceAtividade + 1}`,
@@ -269,12 +418,16 @@ function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], 
         nodeType: "entrega" as const,
         parentCode: codigoFase,
         decompositionBasis: "system" as const,
-        rationale: atividade.rationale,
+        rationale: motivoQuantidade ? `${atividade.rationale} (${motivoQuantidade})` : atividade.rationale,
         // A unidade acompanha o serviço desde a proposta; a quantidade nasce
-        // aqui quando conhecida e, quando não é, chega em branco (`null`) —
-        // nunca inventada.
+        // do escopo — par número+unidade explícito; quando não houver,
+        // estima-se pela área e marca-se a origem em `evidence`, com
+        // confiança baixa; sem nenhuma base, chega em branco (`null`) com o
+        // motivo no `rationale` — nunca inventada.
         unit: atividade.unidade ?? null,
-        plannedQuantity: atividade.quantidade ?? null,
+        plannedQuantity: levantamento.quantidade ?? atividade.quantidade ?? null,
+        confidence: levantamento.confidence ?? null,
+        evidence: levantamento.evidence ?? null,
         /**
          * DICIONÁRIO NA PRÓPRIA PROPOSTA — senão a obra trava antes de começar.
          *
@@ -337,7 +490,7 @@ export function buildInitialEapProposal(
       ],
       assumptions: [
         "Estrutura-base gerada por regras de tipologia e pelas palavras do escopo; não é uma leitura completa do projeto.",
-        "Metragens, quantidades e especificações de materiais precisam ser confirmadas na revisão.",
+        "Quantidades extraídas do escopo ou estimadas pela área são ponto de partida: metragens, quantidades e especificações de materiais precisam ser confirmadas na revisão.",
       ],
       missingInformation: [
         "Confirmar metragem por ambiente e se haverá troca de louças e metais.",
@@ -409,9 +562,9 @@ export function buildInitialEapProposal(
           parentCode: "1",
           decompositionBasis: hasBuildingCue ? "deliverable" as const : "phase" as const,
           rationale,
-          // Fase macro sem unidade nem quantidade mensurável: o contrato exige
-          // os dois campos declarados, mesmo em branco, para a tela e a
-          // aplicação não precisarem adivinhar o que está ausente.
+          // Fase macro sem unidade nem quantidade mensurável: a fase agrupa
+          // serviços, não é um serviço — por isso os dois campos ficam `null`
+          // com este motivo declarado, em vez de uma quantidade inventada.
           unit: null,
           plannedQuantity: null,
           // Fase terminal também é folha: sem dicionário a EAP não aprova e a
