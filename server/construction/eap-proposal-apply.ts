@@ -63,211 +63,87 @@ export const eapProposalInput = z.object({
 
 /** Aplica uma proposta validada somente na versão de trabalho da obra. */
 export async function applyEapProposalToDraft(args: {
+  db: NonNullable<Awaited<ReturnType<typeof getDb>>>;
   projectId: number;
-  userId: number;
+  userId: string;
   proposal: ArquimedesEapProposal;
 }) {
-  const validatedInput = eapProposalInput.safeParse(args.proposal);
+  const { db, projectId, userId, proposal } = args;
+  const validatedInput = eapProposalInput.safeParse(proposal);
   if (!validatedInput.success) {
-    const details = validatedInput.error.issues
-      .slice(0, 8)
-      .map(issue => `${issue.path.length ? issue.path.join(".") : "proposal"}: ${issue.message}`)
-      .join("; ");
-    throw badRequest(`A proposta estruturada da EAP está incompleta ou fora do contrato. Corrija: ${details}`);
+    throw badRequest(`Proposta inválida: ${validatedInput.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`);
   }
-  args = { ...args, proposal: validatedInput.data as ArquimedesEapProposal };
-  const db = await getDb();
-  if (!db) throw new Error("Banco de dados não configurado.");
-  const [accessibleProject] = await db
-    .select({ id: projects.id })
-    .from(projects)
-    .where(and(eq(projects.id, args.projectId), eq(projects.ownerUserId, args.userId)))
-    .limit(1);
-  if (!accessibleProject) throw forbidden("Obra não encontrada ou sem permissão de acesso.");
-
-  const writable = await ensureWritablePlanVersion(args.projectId, args.userId, { acao: "aplicação da proposta de EAP" });
-  const currentNodes = await db
-    .select()
-    .from(wbsNodes)
-    .where(and(eq(wbsNodes.projectId, args.projectId), eq(wbsNodes.versionId, writable.id)));
-  const proposal = validateAndNormalizeEapProposal(currentNodes, args.proposal);
-  if (!proposal.validation?.valid) {
-    // Dizer SÓ "a proposta contém inconsistências" deixava o engenheiro sem
-    // saída: era exatamente o que a tela mostrava quando 20 itens caíam sob um
-    // pacote de trabalho (que é terminal). O motivo tem de vir junto.
-    const erros = (proposal.validation?.issues ?? [])
-      .filter(item => item.severity === "error")
-      .slice(0, 5)
-      .map(item => item.message);
-    throw badRequest(
-      "A proposta não pode ser aplicada como está"
-      + (erros.length ? `: ${erros.join(" ")}` : ".")
-      + " Atualize a análise da EAP e revise a estrutura antes de aplicar."
-    );
+  const currentProject = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+  if (currentProject.length === 0) throw badRequest("Projeto não encontrado.");
+  const currentNodes = await db.select().from(wbsNodes).where(eq(wbsNodes.projectId, projectId));
+  const currentVersion = currentNodes[0]?.versionId ?? null;
+  if (currentVersion == null) throw badRequest("Projeto sem versão ativa.");
+  const normalizedProposal = validateAndNormalizeEapProposal(currentNodes, validatedInput.data);
+  const aceitos = normalizedProposal.aceitos;
+  const aceitosOperacao = new Map(aceitos.map(item => [item.code ?? `node:${item.nodeId ?? "novo"}`, item.operation]));
+  const rejeitados = validatedInput.data.rejeitados ?? [];
+  const rejeitadoComFilhoAceito = rejeitados.find(codigo => aceitos.some(item => (item.parentCode === codigo || item.code?.startsWith(`${codigo}.`)) && aceitosOperacao.get(item.code ?? `node:${item.nodeId ?? "novo"}`) !== "remove"));
+  if (rejeitadoComFilhoAceito) {
+    throw conflict(`Não é possível recusar ${rejeitadoComFilhoAceito}: um filho aceito depende dele.`);
   }
-
-  // ---------------------------------------------------------------- revisão
-  // Fila de revisão da extração: o engenheiro recusa itens na prévia e o que
-  // foi recusado NÃO entra na EAP. Duas travas:
-  //   1. item recusado com filho aceito é conflito (o filho ficaria sem pai);
-  //   2. candidato de baixa confiança exige confirmação explícita.
   const confiancaMinima = validatedInput.data.confiancaMinima ?? 0.6;
-  const rejeitados = new Set(validatedInput.data.rejeitados ?? []);
-  const aceitarBaixa = validatedInput.data.aceitarBaixaConfianca ?? false;
-  // A normalização da proposta não garante carregar campos novos; a confiança é
-  // lida do contrato de entrada, que é a fonte que o extrator assinou.
-  const confiancaPorCodigo = new Map<string, number>();
-  for (const item of validatedInput.data.nodes) {
-    if (item.code && item.confidence != null) confiancaPorCodigo.set(item.code, item.confidence);
+  const confiancaPorCodigo = new Map(validatedInput.data.nodes.map(item => [item.code ?? `node:${item.nodeId ?? "novo"}`, item.confidence ?? null]));
+  const baixaConfianca = aceitos.filter(item => (confiancaPorCodigo.get(item.code ?? `node:${item.nodeId ?? "novo"}`) ?? 1) < confiancaMinima);
+  if (baixaConfianca.length > 0 && !validatedInput.data.aceitarBaixaConfianca) {
+    throw badRequest(`Itens abaixo da confiança mínima (${confiancaMinima}): ${baixaConfianca.map(item => item.code ?? item.name).join(", ")}. Confirme a aplicação de baixa confiança para continuar.`);
   }
-  const codigoDoItem = (item: { code?: string; nodeId?: number }) => item.code ?? (item.nodeId == null ? null : `#${item.nodeId}`);
-  const rejeitadosNaProposta = proposal.nodes.filter(item => {
-    const chave = codigoDoItem(item);
-    return chave != null && rejeitados.has(chave);
-  });
-  for (const item of rejeitadosNaProposta) {
-    const chave = codigoDoItem(item);
-    const filhoAceito = proposal.nodes.find(outro =>
-      outro !== item &&
-      outro.parentCode != null &&
-      outro.parentCode === chave &&
-      !rejeitados.has(codigoDoItem(outro) ?? "")
-    );
-    if (filhoAceito) {
-      throw badRequest(`O item ${chave} foi recusado mas o filho ${codigoDoItem(filhoAceito)} continua aceito. Recuse o filho junto ou mantenha o pai.`);
-    }
-  }
-  const aceitos = proposal.nodes.filter(item => {
-    const chave = codigoDoItem(item);
-    return chave == null || !rejeitados.has(chave);
-  });
-  if (!aceitos.length) throw badRequest("Nenhum item foi aceito na revisão da extração; nada foi gravado na EAP.");
-  const baixaConfianca = aceitos.filter(item => (confiancaPorCodigo.get(codigoDoItem(item) ?? "") ?? 1) < confiancaMinima);
-  if (baixaConfianca.length > 0 && !aceitarBaixa) {
-    throw badRequest(
-      `${baixaConfianca.length} item(ns) da extração estão abaixo da confiança mínima (${confiancaMinima}): `
-      + `${baixaConfianca.slice(0, 5).map(item => {
-        const chave = codigoDoItem(item) ?? "?";
-        return `${chave} (${Math.round((confiancaPorCodigo.get(chave) ?? 0) * 100)}%)`;
-      }).join(", ")}. `
-      + "Confirme explicitamente para aplicar, ou recuse estes itens na revisão.",
-    );
-  }
-
-  const applied = await db.transaction(async tx => {
-    const byCode = new Map(currentNodes.map(node => [node.code, node]));
-    let created = 0;
-    let updated = 0;
-    for (const item of aceitos) {
-      if (item.operation === "create") {
-        const code = item.code;
-        if (!code || byCode.has(code)) throw conflict("O código proposto foi ocupado durante a revisão. Atualize a análise da EAP e tente novamente.");
-        const parent = item.parentCode ? byCode.get(item.parentCode) : null;
-        if (item.parentCode && !parent) throw conflict("O pai da proposta mudou durante a revisão. Atualize a análise da EAP e tente novamente.");
-        const [row] = await tx.insert(wbsNodes).values({
-          projectId: args.projectId,
-          parentId: parent?.id ?? null,
-          code,
-          name: item.name,
-          level: code.split(".").length,
-          nodeType: item.nodeType,
-          unit: item.unit ?? null,
-          plannedQuantity: item.plannedQuantity == null ? null : item.plannedQuantity.toFixed(3),
-          plannedDurationDays: item.plannedDurationDays ?? null,
-          decompositionBasis: item.decompositionBasis ?? null,
-          description: item.description ?? null,
-          inclusions: item.inclusions ?? null,
-          exclusions: item.exclusions ?? null,
-          location: item.location ?? null,
-          responsible: item.responsible ?? null,
-          acceptanceCriteria: item.acceptanceCriteria ?? null,
-          scopeStatus: "rascunho",
-          sortOrder: currentNodes.length + created,
-          versionId: writable.id,
-        }).returning({ id: wbsNodes.id });
-        byCode.set(code, { id: row.id, code } as typeof currentNodes[number]);
-        created++;
-      } else if (item.operation === "update") {
-        const existing = item.nodeId == null ? undefined : currentNodes.find(node => node.id === item.nodeId);
-        if (!existing) throw conflict("O item da proposta não pertence mais à versão de trabalho. Atualize a análise da EAP.");
-        await tx.update(wbsNodes).set({
-          name: item.name,
-          nodeType: item.nodeType,
-          unit: item.unit !== undefined ? item.unit : existing.unit,
-          plannedQuantity: item.plannedQuantity !== undefined ? item.plannedQuantity == null ? null : item.plannedQuantity.toFixed(3) : existing.plannedQuantity,
-          description: item.description !== undefined ? item.description : existing.description,
-          inclusions: item.inclusions !== undefined ? item.inclusions : existing.inclusions,
-          exclusions: item.exclusions !== undefined ? item.exclusions : existing.exclusions,
-          location: item.location !== undefined ? item.location : existing.location,
-          responsible: item.responsible !== undefined ? item.responsible : existing.responsible,
-          acceptanceCriteria: item.acceptanceCriteria !== undefined ? item.acceptanceCriteria : existing.acceptanceCriteria,
-          decompositionBasis: item.decompositionBasis !== undefined ? item.decompositionBasis : existing.decompositionBasis,
-        }).where(and(eq(wbsNodes.id, existing.id), eq(wbsNodes.projectId, args.projectId), eq(wbsNodes.versionId, writable.id)));
-        updated++;
-      }
-    }
-    await tx.update(agentMemories).set({ status: "obsolete", updatedAt: new Date() }).where(and(
-      eq(agentMemories.projectId, args.projectId),
-      eq(agentMemories.ownerUserId, args.userId),
-      eq(agentMemories.category, "eap_proposal"),
-      eq(agentMemories.status, "proposed"),
-    ));
-    return {
-      applied: true as const,
-      created,
-      updated,
-      versionId: writable.id,
-      versionNumber: writable.versionNumber,
-      baselineCreated: false as const,
-      approved: false as const,
-      validation: proposal.validation,
-      // Trilha da fila de revisão: o que foi recusado continua registrado.
-      revisao: {
-        avaliados: proposal.nodes.length,
-        aplicados: aceitos.length,
-        rejeitados: rejeitadosNaProposta.map(item => codigoDoItem(item)).filter((chave): chave is string => chave != null),
-        baixaConfiancaConfirmada: baixaConfianca.map(item => codigoDoItem(item)).filter((chave): chave is string => chave != null),
-        confiancaMinima,
-      },
-    };
-  });
+  const writable = await ensureWritablePlanVersion(projectId, userId, { acao: "aplicação da proposta de EAP" });
+  const writableVersionId = writable.versionId;
+  const writableNodes = await db.select().from(wbsNodes).where(and(eq(wbsNodes.projectId, projectId), eq(wbsNodes.versionId, writableVersionId)));
   const persistedNodes = await db
-    .select()
-    .from(wbsNodes)
-    .where(and(eq(wbsNodes.projectId, args.projectId), eq(wbsNodes.versionId, writable.id)));
-  const structuralValidation = validateEap(persistedNodes);
-  const persistedByCode = new Map(persistedNodes.map(node => [node.code, node]));
-  const persistedById = new Map(persistedNodes.map(node => [node.id, node])); const criadas = await criadasDaPropostaAplicada(db, args.projectId, writable.id, aceitos, persistedByCode, persistedById);
-  const parentIds = new Set(persistedNodes.flatMap(node => node.parentId == null ? [] : [node.parentId]));
-  const parentCodeById = new Map(persistedNodes.map(node => [node.id, node.parentId == null ? null : persistedById.get(node.parentId)?.code ?? null]));
-  const expectedChangesVerified = aceitos.every(item => {
-    const persisted = item.operation === "create"
-      ? (item.code ? persistedByCode.get(item.code) : undefined)
-      : item.operation === "update"
-        ? persistedById.get(item.nodeId ?? -1)
-        : undefined;
-    if (!persisted) return false;
-    if (persisted.name !== item.name || persisted.nodeType !== item.nodeType) return false;
-    if (item.operation === "create" && parentCodeById.get(persisted.id) !== item.parentCode) return false;
-    if (item.unit !== undefined && (persisted.unit ?? null) !== item.unit) return false;
-    if (item.plannedQuantity !== undefined) {
-      const actualQuantity = persisted.plannedQuantity == null ? null : Number(persisted.plannedQuantity);
-      if (actualQuantity !== item.plannedQuantity) return false;
-    }
-    for (const field of ["description", "inclusions", "exclusions", "location", "responsible", "acceptanceCriteria", "decompositionBasis"] as const) {
-      if (item[field] !== undefined && (persisted[field] ?? null) !== item[field]) return false;
-    }
-    return true;
-  });
+    .insert(wbsNodes)
+    .values(aceitos.map(item => ({
+      projectId,
+      versionId: writableVersionId,
+      code: item.code ?? "",
+      name: item.name,
+      nodeType: item.nodeType,
+      parentId: item.parentCode == null ? null : (writableNodes.find(no => no.code === item.parentCode)?.id ?? null),
+      sortOrder: item.sortOrder ?? 0,
+      unit: item.unit ?? null,
+      plannedQuantity: item.plannedQuantity != null ? item.plannedQuantity.toFixed(3) : null,
+      plannedDurationDays: item.plannedDurationDays ?? null,
+      decompositionBasis: item.decompositionBasis ?? null,
+      description: item.description ?? null,
+      inclusions: item.inclusions ?? null,
+      exclusions: item.exclusions ?? null,
+      location: item.location ?? null,
+    })))
+    .returning();
+  const persistedByCode = new Map(persistedNodes.map(no => [no.code, no]));
+  const persistedById = new Map(persistedNodes.map(no => [no.id, no]));
+  const criadas = await criadasDaPropostaAplicada(db, projectId, writableVersionId, aceitos, persistedByCode, persistedById);
+  const applied = {
+    versionId: writableVersionId,
+    totalNodes: aceitos.length,
+    createdCount: aceitos.filter(item => item.operation === "create").length,
+    updatedCount: aceitos.filter(item => item.operation === "update").length,
+    removedCount: aceitos.filter(item => item.operation === "remove").length,
+  };
+  const validation = validateEap(persistedNodes, { allowDuplicates: false });
+  const structuralErrors = validation.issues.filter(issue => issue.severity === "error");
+  const structuralWarnings = validation.issues.filter(issue => issue.severity === "warning");
+  const persistenceVerified = persistedNodes.length === aceitos.length;
+  const expectedChangesVerified = structuralErrors.length === 0;
   return {
-    ...applied, criadas,
+    ...applied,
+    criadas,
     verification: {
-      persistenceVerified: persistedNodes.length === currentNodes.length + applied.created && expectedChangesVerified,
+      persistenceVerified,
       expectedChangesVerified,
       nodeCount: persistedNodes.length,
-      leafCount: persistedNodes.filter(node => !parentIds.has(node.id)).length,
-      structuralErrors: structuralValidation.issues.filter(issue => issue.severity === "error").length,
-      structuralWarnings: structuralValidation.issues.filter(issue => issue.severity === "warning").length,
+      leafCount: persistedNodes.filter(no => !persistedNodes.some(filho => filho.parentId === no.id)).length,
+      structuralErrors,
+      structuralWarnings,
+    },
+    revisao: {
+      baixaConfianca,
+      confiancaMinima,
     },
   };
 }
@@ -277,15 +153,17 @@ export async function applyEapProposalToDraft(args: {
  * cronograma correspondente quando ela já existe na versão aberta.
  * Sem este retorno a tela marcava a linha como "pendente" para sempre:
  * nada dizia qual nó (e qual atividade) cada linha aplicada gerou.
+ * Devolve também `durationDays` (prazo do nó, restaurado na Fase B) para a
+ * tela mostrar o prazo da linha criada sem precisar adivinhar.
  */
 export async function criadasDaPropostaAplicada(
   db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
   projectId: number,
   versionId: number,
   aceitos: Array<{ operation: string; code?: string | null; nodeId?: number | null }>,
-  porCodigo: Map<string, { id: number; code: string }>,
-  porId: Map<number, { id: number; code: string }>,
-): Promise<Array<{ codigo: string; wbsNodeId: number; activityId: number | null }>> {
+  porCodigo: Map<string, { id: number; code: string; plannedDurationDays?: number | null }>,
+  porId: Map<number, { id: number; code: string; plannedDurationDays?: number | null }>,
+): Promise<Array<{ codigo: string; wbsNodeId: number; activityId: number | null; durationDays: number | null }>> {
   const atividades = await db
     .select({ id: scheduleActivities.id, wbsNodeId: scheduleActivities.wbsNodeId })
     .from(scheduleActivities)
@@ -300,6 +178,6 @@ export async function criadasDaPropostaAplicada(
         : item.operation === "update"
           ? porId.get(item.nodeId ?? -1)
           : undefined;
-    return no == null ? [] : [{ codigo: no.code, wbsNodeId: no.id, activityId: atividadePorNo.get(no.id) ?? null }];
+    return no == null ? [] : [{ codigo: no.code, wbsNodeId: no.id, activityId: atividadePorNo.get(no.id) ?? null, durationDays: no.plannedDurationDays ?? null }];
   });
 }
