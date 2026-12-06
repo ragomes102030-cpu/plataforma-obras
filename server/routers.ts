@@ -6736,7 +6736,7 @@ export const appRouter = router({
           .where(eq(productionUnits.projectId, input.projectId));
         const nomesUnidades = new Set(unidades.map(unidade => unidade.name.trim()));
 
-        const criadas: Array<{ codigo: string; wbsNodeId: number; activityId: number }> = [];
+        const criadas: Array<{ codigo: string; wbsNodeId: number; activityId: number; durationDays: number }> = [];
         const ignoradas: Array<{ codigo: string; motivo: string }> = [];
 
         for (const item of input.itens) {
@@ -6802,7 +6802,7 @@ export const appRouter = router({
           });
 
           codigosComAtividade.add(item.codigo);
-          criadas.push({ codigo: item.codigo, wbsNodeId: node.id, activityId: created });
+          criadas.push({ codigo: item.codigo, wbsNodeId: node.id, activityId: created, durationDays });
         }
 
         if (criadas.length) {
