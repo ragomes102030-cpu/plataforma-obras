@@ -105,7 +105,7 @@ import type {
 } from "./construction/domain-types";
 import { isTerminalEapNode, nomeDaFasePai, normalizePlanningDecimal, resolveActivityDuration } from "./construction/activity-planning";
 import { sameEapContent } from "./construction/eap-content";
-import { buildInitialEapProposal } from "./construction/eap-proposal";
+import { buildInitialEapProposal, preencherQuantidadesDaProposta } from "./construction/eap-proposal";
 import { semearEapDoCatalogo } from "./construction/eap-seeder";
 import { applyEapProposalToDraft, eapProposalInput } from "./construction/eap-proposal-apply";
 import { planejarRegistroDoDia, registrarDiaInput } from "./construction/registro-do-dia";
@@ -2500,6 +2500,8 @@ export const appRouter = router({
       } else {
         proposal=buildInitialEapProposal(project, false);
       }
+      // Preenche unidade e quantidade que o agente deixou em branco (o template já preenche as suas).
+      proposal = preencherQuantidadesDaProposta(proposal, project);
       await db.update(agentMemories).set({status:"obsolete",updatedAt:new Date()}).where(and(eq(agentMemories.projectId,input.projectId),eq(agentMemories.ownerUserId,ctx.user.id),eq(agentMemories.category,"eap_proposal"),eq(agentMemories.status,"proposed")));
       await db.insert(agentMemories).values({projectId:input.projectId,ownerUserId:ctx.user.id,scope:"project",category:"eap_proposal",memoryKey:"latest",valueJson:JSON.stringify(proposal),sourceType:"arquimedes",sourceRef:nodes.length>0?"arquimedes-eap-review":"eap-estrutura-base-por-tipologia",confidence:"medium",status:"proposed"});
       return {proposal};
