@@ -325,7 +325,7 @@ export function CurvaFisicaDashboard({
             <YAxis domain={[0, 100]} tickFormatter={pctEixo} />
                 <Tooltip
                   formatter={v =>
-                typeof v === "number" ? pctEixo(v) : "Sem dado";
+                typeof v === "number" ? pctEixo(v) : "Sem dado"
                   }
                 />
                 <Line
