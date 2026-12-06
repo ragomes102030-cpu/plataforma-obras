@@ -426,8 +426,8 @@ function propostasReforma(project: InitialEapProjectScope, exclusoes: string[], 
         // motivo no `rationale` — nunca inventada.
         unit: atividade.unidade ?? null,
         plannedQuantity: levantamento.quantidade ?? atividade.quantidade ?? null,
-        confidence: levantamento.confidence ?? null,
-        evidence: levantamento.evidence ?? null,
+        confidence: levantamento.confidence ?? undefined,
+        evidence: levantamento.evidence ?? undefined,
         /**
          * DICIONÁRIO NA PRÓPRIA PROPOSTA — senão a obra trava antes de começar.
          *
