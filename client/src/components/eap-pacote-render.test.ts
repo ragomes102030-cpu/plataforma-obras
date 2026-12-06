@@ -12,14 +12,14 @@ const no = {
 const renderizar = (nodeType: string, jaNoCronograma: boolean) => renderToStaticMarkup(createElement(NoDaArvore, {
   ramo: { no: { ...no, nodeType }, filhos: [] }, abertos: new Set<number>(),
   onAlternar: () => {}, aoTrazer: () => {}, aoAdicionar: () => {}, aoEditar: () => {},
-  modoRevisao: true, jaNoCronograma: () => jaNoCronograma, podeCriarAtividade: true,
+  modoRevisao: true, jaNoCronograma: () => jaNoCronograma, podeCriarAtividade: true, aoVerNoCronograma: () => {},
   profundidade: 1, selecionadoId: null, aoSelecionar: () => {},
 }));
 
 describe("pacote terminal da EAP", () => {
   it("mostra o vínculo do pacote e não oferece adicionar filhos", () => {
     const html = renderizar("pacote", true);
-    expect(html).toContain("No cronograma");
+    expect(html).toContain("Criada · ver no cronograma ↗");
     expect(html).not.toContain("Adicionar item filho");
     expect(html).not.toContain('class="eap-grupo-label"');
   });
