@@ -100,9 +100,9 @@ export interface ArquimedesEapProposal {
      * ordenar e destacar o que é palpite. Itens abaixo da confiança mínima
      * (0,6) só entram com aceite explícito de baixa confiança.
      */
-    confidence?: number | null;
+    confidence?: number;
     /** De onde o item veio: camada do DWG, página do PDF, item do catálogo, trecho do escopo. */
-    evidence?: string | null;
+    evidence?: string;
     /** Prazo lido no documento de origem (planilha, memorial, cronograma). */
     plannedDurationDays?: number | null;
     description?: string | null;
