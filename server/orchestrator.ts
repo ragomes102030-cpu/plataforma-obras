@@ -6,7 +6,7 @@ import { validateEap } from "./construction/eap-validator";
 import { validateDependencies } from "./construction/dependency-validator";
 import { ensureWritablePlanVersion, getCurrentPlanVersion } from "./construction/plan-versions";
 import { persistCpmResult } from "./construction/cpm-persister";
-import { resolveActivityDuration } from "./construction/activity-planning";
+import { nomeDaFasePai, resolveActivityDuration } from "./construction/activity-planning";
 import { gerarPlanoAcao, formatarPlanoAcao } from "./agent/planning";
 import { createStructuredResponse } from "./agent/response-schema";
 import type { AgentMessage, AgentProjectContext } from "./agent";
@@ -1491,7 +1491,7 @@ async function createLocalAgentActivity(args: {
   const resolvedDuration = resolveActivityDuration({ durationDays });
   const writable = await ensureWritablePlanVersion(args.projectId, args.userId, { acao: "criação de atividade" });
   const [writableNode] = await db
-    .select({ id: wbsNodes.id, code: wbsNodes.code, name: wbsNodes.name, sortOrder: wbsNodes.sortOrder })
+    .select({ id: wbsNodes.id, code: wbsNodes.code, name: wbsNodes.name, parentId: wbsNodes.parentId, sortOrder: wbsNodes.sortOrder })
     .from(wbsNodes)
     .where(and(
       eq(wbsNodes.projectId, args.projectId),
@@ -1507,7 +1507,13 @@ async function createLocalAgentActivity(args: {
     .limit(1);
   if (writableChild) throw new Error(`O código de EAP ${eapRef} foi decomposto na versão atual; vincule a atividade a uma de suas folhas filhas.`);
 
-  const existingCandidates = await db
+  const nosDaVersao = await db
+        .select({ id: wbsNodes.id, parentId: wbsNodes.parentId, name: wbsNodes.name })
+      .from(wbsNodes)
+      .where(and(eq(wbsNodes.projectId, args.projectId), eq(wbsNodes.versionId, writable.id)));
+    // Fase de execução é o nó-pai na EAP (mesma regra do #6), nunca o prefixo do código.
+    const faseDaAtividade = nomeDaFasePai(nosDaVersao, writableNode) ?? writableNode.name;
+      const existingCandidates = await db
     .select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode, name: scheduleActivities.name, durationDays: scheduleActivities.durationDays, plannedQuantity: scheduleActivities.plannedQuantity, unit: scheduleActivities.unit, productivity: scheduleActivities.productivity, versionId: scheduleActivities.versionId })
     .from(scheduleActivities)
     .where(and(eq(scheduleActivities.projectId, args.projectId), eq(scheduleActivities.versionId, writable.id), eq(scheduleActivities.wbsCode, writableNode.code)));
@@ -1537,7 +1543,7 @@ async function createLocalAgentActivity(args: {
       wbsCode: writableNode.code,
       eapRef: writableNode.code,
       name,
-      phase: eapRef.split(".").slice(0, 2).join(".") || "Execução",
+      phase: faseDaAtividade,
       startOffset: 0,
       durationDays: Number(resolvedDuration),
       plannedQuantity: plannedQuantity ?? null,

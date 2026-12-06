@@ -101,9 +101,13 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
   const selecionada = atividades.find(a => a.id === atividadeId) ?? null;
   const semUnidade = Boolean(selecionada && !selecionada.unidade.trim());
   const pendentes = atividades.filter(a => a.relato == null).length;
+  // Erro derivado da data corrente: aparece ao digitar data futura e some
+  // sozinho quando a data é corrigida, sem precisar enviar.
+  const erroDataFutura = data > hoje;
   const podeEnviar = Boolean(
     selecionada
     && !semUnidade
+    && !erroDataFutura
     && !registrar.isPending
     && (quantidade.trim() !== "" || estado !== "")
     && (estado !== "em_andamento" || previsao !== "")
@@ -133,7 +137,12 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
           <input type="date" value={data} max={hoje} onChange={evento => { setData(evento.target.value); setFeedback(null); }} />
         </label>
 
-        <label className="rdd-campo rdd-campo-atividade">
+        {erroDataFutura && (
+            <p className="rdd-feedback rdd-feedback-erro" role="alert">
+      A data não pode ser futura.
+            </p>
+            )}
+            <label className="rdd-campo rdd-campo-atividade">
           <span>Serviço</span>
           <select
             value={atividadeId ?? ""}

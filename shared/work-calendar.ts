@@ -71,18 +71,19 @@ export function easterSunday(year: number): IsoDate {
 // Classificação legal verificada nas leis do Planalto:
 //
 //   Lei 662/1949 art. 1º (redação da Lei 10.607/2002):
-//     1 jan · 21 abr · 1 mai · 7 set · 2 nov · 15 nov · 25 dez
+//     1 jan · Sexta-feira Santa · 21 abr · 1 mai · 7 set · 2 nov · 15 nov · 25 dez
 //   Lei 14.759/2023: 20 nov — Dia Nacional de Zumbi e da Consciência Negra
 //
-//   Corpus Christi: feriado do Executivo federal (Lei 9.093/1995) e feriado
-//   civil nos municípios/estados que o decreta — NÃO está no art. 1º de
-//   Lei 662. É o feriado móvel mais observado em obras de construção.
+//   Corpus Christi NÃO é feriado nacional: não está no art. 1º da Lei 662/1949.
+//   É ponto facultativo (na administração pública federal, por portaria anual)
+//   e feriado civil onde o município o decreta.
 //
-//   Ponto facultativo (Lei 662/1949 art. 3º): Carnaval (seg/ter),
-//   Sexta-feira Santa, Quarta-feira de Cinzas.
+//   Ponto facultativo (Lei 662/1949 art. 3º): Carnaval (seg/ter) e
+//   Quarta-feira de Cinzas.
 //
-//   Observância (não é feriado nacional): 12 out (Aparecida),
-//   24/25 dez (recesso), 31 dez (ponto facultativo federal).
+//   Lei 6.802/1980: 12 out — Nossa Senhora Aparecida (feriado nacional).
+//   Observância (não é feriado nacional): 24 dez (Véspera de Natal) e
+//   31 dez (Réveillon).
 //
 // A distinção importa porque o art. 2º da Lei 662 permite atividade
 // privada/administrativa *absolutamente indispensável* em feriado nacional —
@@ -118,15 +119,15 @@ export function brazilianHolidays(year: number): CalendarException[] {
     d(`${year}-12-25`, "Natal"),
     // Lei 14.759/2023
     d(`${year}-11-20`, "Dia Nacional de Zumbi e da Consciência Negra"),
-    // Lei 9.093/1995 — feriado do Executivo federal / amplamente observado
-    d(iso(addDays(parseISO(easter), 60)), "Corpus Christi"),
+    // Corpus Christi — ponto facultativo (não é feriado nacional: não está na Lei 662/1949 art. 1º)
+    f(iso(addDays(parseISO(easter), 60)), "Corpus Christi"),
     // Ponto facultativo (Lei 662/1949 art. 3º)
     f(iso(addDays(parseISO(easter), -48)), "Carnaval — segunda-feira"),
     f(iso(addDays(parseISO(easter), -47)), "Carnaval — terça-feira"),
     f(iso(addDays(parseISO(easter), -49)), "Quarta-feira de Cinzas"),
-    f(iso(addDays(parseISO(easter), -2)), "Sexta-feira Santa"),
-    // Observância — não é feriado nacional, mas obra costuma parar
-    o(`${year}-10-12`, "Nossa Senhora Aparecida"),
+    d(iso(addDays(parseISO(easter), -2)), "Sexta-feira Santa"),
+    // Lei 6.802/1980 — 12 out é feriado nacional; observância só 24 e 31 dez
+    d(`${year}-10-12`, "Nossa Senhora Aparecida"),
     o(`${year}-12-24`, "Véspera de Natal"),
     o(`${year}-12-31`, "Réveillon"),
   ];

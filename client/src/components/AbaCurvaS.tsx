@@ -11,6 +11,7 @@ import {
 import { indexOf } from "@shared/work-calendar";
 import { selectConfirmedProductionEntries } from "@shared/production-entries";
 import { calcularPesosDaCurva } from "@/lib/curva-s-pesos";
+import { pctEixo } from "@/lib/pct-eixo";
 import { CurvaFisicaDashboard } from "./CurvaFisicaDashboard";
 import { EstadoCarregando } from "./EstadoCarregando";
 
@@ -390,7 +391,7 @@ export function AbaCurvaS({ projetoId, hoje, codigosExemplo = new Set<string>() 
           {[0, 25, 50, 75, 100].map(v => (
             <g key={v}>
               <line x1="50" y1={260 - v * 2.4} x2="580" y2={260 - v * 2.4} stroke="#1e293b" strokeWidth="0.5" strokeDasharray="2,2" />
-              <text x="45" y={263 - v * 2.4} textAnchor="end" fontSize="10" fill="#94a3b8">{v}%</text>
+          <text x="45" y={263 - v * 2.4} textAnchor="end" fontSize="10" fill="#94a3b8">{pctEixo(v)}</text>
             </g>
           ))}
 

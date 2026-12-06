@@ -159,9 +159,27 @@ export default function Home() {
     const openCatalogo = () => setAba("catalogo");
     const openEap = () => setAba("eap");
     const openAtividades = () => setAba("atividades");
+const rolarParaAncora = (ancora: string) => {
+  // A aba de destino pode montar depois de carregar os dados, então
+  // tenta por até ~2 s antes de desistir.
+  const inicio = Date.now();
+  const tentar = () => {
+    const alvo = document.getElementById(ancora);
+    if (alvo) {
+      if (alvo instanceof HTMLDetailsElement) alvo.open = true;
+      alvo.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (Date.now() - inicio < 2000) window.setTimeout(tentar, 100);
+  };
+  window.setTimeout(tentar, 0);
+};
+    
     const openAba = (evento: Event) => {
-      const alvo = (evento as CustomEvent<{ aba?: string }>).detail?.aba;
+      const detalhe = (evento as CustomEvent<{ aba?: string; ancora?: string }>).detail;
+      const alvo = detalhe?.aba;
       if (alvo) setAba(alvo as Parameters<typeof setAba>[0]);
+      if (detalhe?.ancora) rolarParaAncora(detalhe.ancora);
     };
     window.addEventListener("abrir-configuracao-llm", openConfig);
     window.addEventListener("abrir-catalogo", openCatalogo);

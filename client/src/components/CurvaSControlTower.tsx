@@ -8,6 +8,7 @@ import { buildSCurve } from "@shared/s-curve";
 import { acumularRealizado, realizadoNoDia } from "@shared/curva-realizado";
 import { dateAt, indexOf } from "@shared/work-calendar";
 import { calcularPesosDaCurva } from "@/lib/curva-s-pesos";
+import { pctEixo } from "@/lib/pct-eixo";
 import { isPhysicalWeightQaEvidence } from "@shared/physical-weight-qa";
 import { calcularProducaoQa } from "@shared/qa-production-simulation";
 import { AlertTriangle, ArrowUpRight, ChartNoAxesCombined } from "lucide-react";
@@ -25,7 +26,7 @@ type Props = {
 };
 type Faixa = "90" | "365" | "total";
 const pct = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
-const pctExibir = (n: unknown) => typeof n === "number" && Number.isFinite(n) ? pct(n) : "Sem dado";
+const pctExibir = (n: unknown) => typeof n === "number" && Number.isFinite(n) ? pctEixo(n) : "Sem dado";
 const dataBr = (iso: string) => iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4);
 const inicioValido = (iso: string | null | undefined) => Boolean(iso && /^\d{4}-\d{2}-\d{2}$/.test(iso));
 const soFinito = (n: number) => Number.isFinite(n) ? n : 0;
@@ -203,7 +204,7 @@ export function CurvaSControlTower({ projetoId, codigosExemplo, hoje, abrirAba }
                 <CartesianGrid strokeDasharray="3 6" stroke="#e6edf1" vertical={false} />
                 <XAxis dataKey="dia" type="number" scale="linear" domain={[curvaDados!.inicio, curvaDados!.fim]} tickLine={false} tick={{ fontSize: 11, fill: "#6a8090" }} axisLine={false}
                   tickFormatter={d => cal && inicio ? dataBr(dateAt(cal, inicio, Number(d))) : String(d)} minTickGap={38} />
-                <YAxis type="number" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#6a8090" }} tickFormatter={n => n + "%"} />
+        <YAxis type="number" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#6a8090" }} tickFormatter={pctEixo} />
                 <Tooltip formatter={v => pctExibir(v)} labelFormatter={v => cal && inicio ? dataBr(dateAt(cal, inicio, Number(v))) : String(v)}
                   contentStyle={{ borderRadius: 10, border: "1px solid #dce6eb", fontSize: 12 }} />
                 {hojeNum >= curvaDados!.inicio && hojeNum <= curvaDados!.fim && <ReferenceLine x={hojeNum} stroke="#d59d4b" strokeDasharray="4 5" />}
