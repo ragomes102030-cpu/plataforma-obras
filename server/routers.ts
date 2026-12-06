@@ -292,7 +292,7 @@ import {
   ensureWritablePlanVersion,
   getCurrentPlanVersion,
   listPlanVersionDetails,
-} from "./construction/plan-versions";
+} from "./construction/plan-versions"; import { listarBaselinesComMotivo } from "./construction/baseline-motivos";
 import { revincularProducaoAVersao } from "./construction/revinculo-producao";
 import { decidirEdicaoDaAtividade } from "./construction/edicao-em-vigor";
 import { redeDePrecedencia, validarCoberturaDaRede } from "../shared/sequenciamento";
@@ -6335,7 +6335,7 @@ export const appRouter = router({
           db.select().from(scheduleDependencies).where(eq(scheduleDependencies.projectId, input.projectId)),
           db.select({ name: productionUnits.name }).from(productionUnits).where(eq(productionUnits.projectId, input.projectId)),
           db.select().from(planningResources).where(eq(planningResources.projectId, input.projectId)).orderBy(planningResources.name),
-          db.select().from(scheduleBaselines).where(eq(scheduleBaselines.projectId, input.projectId)).orderBy(desc(scheduleBaselines.createdAt)),
+          listarBaselinesComMotivo(input.projectId),
           db.select({ id: projectAuditEvents.id, payload: projectAuditEvents.payload })
             .from(projectAuditEvents)
             .where(and(
@@ -7691,7 +7691,7 @@ export const appRouter = router({
         };
       }),
     captureBaseline: protectedProcedure
-      .input(z.object({ projectId: z.number().int().positive(), name: z.string().trim().min(2).max(160) }))
+      .input(z.object({ projectId: z.number().int().positive(), name: z.string().trim().min(2).max(160), motivo: z.string().trim().max(500).optional() }))
       .mutation(async ({ ctx, input }) => {
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
@@ -7861,7 +7861,7 @@ export const appRouter = router({
           })));
           await tx.insert(projectAuditEvents).values({
             projectId: input.projectId, userId: ctx.user.id, action: "schedule_baseline_captured",
-            payload: { baselineId: created.id, snapshotVersion: 1, activityDates: datasCapturadas, avisosOrcamento },
+            payload: { baselineId: created.id, name: input.name, motivo: input.motivo ?? null, versionId: currentVersion.id, versionNumber: currentVersion.versionNumber, snapshotVersion: 1, activityDates: datasCapturadas, avisosOrcamento },
           });
           return {
             id: created.id, activityCount: activities.length,
