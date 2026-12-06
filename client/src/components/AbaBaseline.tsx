@@ -15,13 +15,13 @@ export function AbaBaseline({ projetoId }: Props) {
     { projectId: projetoId },
     { enabled: projetoId > 0 }
   );
-  const [nome, setNome] = useState("");
+  const [nome, setNome] = useState(""); const [motivo, setMotivo] = useState(""); // #7 motivo próprio da baseline
   const [mensagem, setMensagem] = useState<string | null>(null);
 
   const capturar = trpc.planning.captureBaseline.useMutation({
     onSuccess: async result => {
       setMensagem(`Baseline de prazo "${nome.trim()}" criada com ${result.activityCount} atividade(s). ${(result.avisosOrcamento ?? []).join(" ")}`);
-      setNome("");
+      setNome(""); setMotivo("");
       await revalidarPlanejamentoDaObra(utils, projetoId);
       await utils.planning.compararComBaseline.invalidate({ projectId: projetoId });
     },
@@ -282,7 +282,7 @@ export function AbaBaseline({ projetoId }: Props) {
               <span>Use um nome que permita identificar a referência aprovada pelo planejamento.</span>
             </div>
           </div>
-          <div className="pl-baseline-form">
+          <div className="pl-baseline-form"><input value={motivo} onChange={event => setMotivo(event.target.value)} placeholder="Motivo (opcional): por que esta baseline?" maxLength={500} />
             <input
               value={nome}
               onChange={event => setNome(event.target.value)}
@@ -295,7 +295,7 @@ export function AbaBaseline({ projetoId }: Props) {
               onClick={() => {
                 const valor = nome.trim();
                 if (!valor) return setMensagem("Informe um nome para a baseline.");
-                capturar.mutate({ projectId: projetoId, name: valor });
+                capturar.mutate({ projectId: projetoId, name: valor, motivo: motivo.trim() ? motivo.trim() : undefined });
               }}
               disabled={!podeCapturar}
               title={
@@ -327,7 +327,7 @@ export function AbaBaseline({ projetoId }: Props) {
             <div className="pl-baseline-lista">
               {baselines.map(baseline => (
                 <div key={baseline.id} className="pl-baseline-item">
-                  <div><strong>{baseline.name}</strong><small>{baseline.status}</small></div>
+                  <div><strong>{baseline.name}</strong><small>{baseline.status}</small>{baseline.motivo ? <small>Motivo: {baseline.motivo}</small> : null}</div>
                   <span>{new Date(baseline.createdAt).toLocaleDateString("pt-BR")}</span>
                 </div>
               ))}
