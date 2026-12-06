@@ -328,7 +328,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
     });
   }, [nos, propostaArquimedes, grade.data]);
   // #8 - linhas da proposta que já viraram atividade (grupos não viram).
-  const linhasCriaveisDaProposta = propostaMudancas.filter({ item, atual }) => (atual?.nodeType ?? item.nodeType) !== "grupo");
+  const linhasCriaveisDaProposta = propostaMudancas.filter(({ item, atual }) => (atual?.nodeType ?? item.nodeType) !== "grupo");
   const propostasPendentes = linhasCriaveisDaProposta.filter(linha => !linha.criada).length;
   const propostasCriadas = linhasCriaveisDaProposta.length - propostasPendentes;
   const cicloRevisao = revisaoArquimedes.data?.resolutionCycle as {
