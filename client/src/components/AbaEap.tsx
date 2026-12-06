@@ -983,9 +983,9 @@ function EapVazia({ projetoId, tipoDeObra, onAplicouProposta }: { projetoId: num
   const aplicarProposta = trpc.eap.aplicarPropostaEap.useMutation({
     onSuccess: async () => {
       await utils.projects.wbs.invalidate({ projectId: projetoId });
-      // A grade precisa voltar com as linhas criadas: sem ela o selo "Criada"
-      // não aparece — a revisão marcaria tudo como pendente mesmo depois de
-      // aplicado (#8).
+      await utils.eap.validateWbsStructure.invalidate({ projectId: projetoId });
+      await utils.eap.eapArquimedesReview.invalidate({ projectId: projetoId });
+      // #8 a grade precisa voltar com as linhas criadas para o selo "Criada" aparecer.
       await revalidarPlanejamentoDaObra(utils, projetoId);
       onAplicouProposta?.();
     },
