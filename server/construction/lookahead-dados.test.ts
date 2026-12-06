@@ -368,3 +368,41 @@ describe("garantias do banco para o PPC", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("coletarDadosLookahead — sábado", () => {
+  it("no sábado, a janela inclui a semana-base já encerrada", async () => {
+    const { projectId } = await criarObra();
+    const atividadeId = await criarAtividade(projectId, { wbsCode: "1.1", startOffset: 0 });
+
+    await db.insert(weeklyCommitments).values([
+      {
+        projectId,
+        activityId: atividadeId,
+        weekStart: new Date("2026-11-30T00:00:00Z"),
+        status: "concluido",
+      },
+      {
+        projectId,
+        activityId: atividadeId,
+        weekStart: new Date("2026-12-07T00:00:00Z"),
+        status: "planejado",
+      },
+    ]);
+
+    // Sábado, 05/12/2026: a semana-base (30/11 a 04/12) já encerrou, mas é a
+    // referência do PPC — os compromissos dela têm de chegar ao cálculo.
+    const dados = await coletarDadosLookahead(
+      db,
+      projectId,
+      "2026-11-30",
+      "2026-12-05",
+      await versaoDoPlano(projectId)
+    );
+
+    expect(dados.input.semanaBaseIso).toBe("2026-11-30");
+    expect(dados.input.compromissos.map(c => c.weekStartIso)).toEqual([
+      "2026-11-30",
+      "2026-12-07",
+    ]);
+  });
+});

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { agentMemories, projects, wbsNodes } from "../../drizzle/schema";
+import { agentMemories, projects, scheduleActivities, wbsNodes } from "../../drizzle/schema";
 import type { ArquimedesEapProposal } from "../agent/core/types";
 import { getDb } from "../db";
 import { validateAndNormalizeEapProposal, validateEap } from "./eap-validator";
@@ -85,7 +85,7 @@ export async function applyEapProposalToDraft(args: {
     .limit(1);
   if (!accessibleProject) throw forbidden("Obra não encontrada ou sem permissão de acesso.");
 
-  const writable = await ensureWritablePlanVersion(args.projectId, args.userId);
+  const writable = await ensureWritablePlanVersion(args.projectId, args.userId, { acao: "aplicação da proposta de EAP" });
   const currentNodes = await db
     .select()
     .from(wbsNodes)
@@ -237,7 +237,7 @@ export async function applyEapProposalToDraft(args: {
     .where(and(eq(wbsNodes.projectId, args.projectId), eq(wbsNodes.versionId, writable.id)));
   const structuralValidation = validateEap(persistedNodes);
   const persistedByCode = new Map(persistedNodes.map(node => [node.code, node]));
-  const persistedById = new Map(persistedNodes.map(node => [node.id, node]));
+  const persistedById = new Map(persistedNodes.map(node => [node.id, node])); const criadas = await criadasDaPropostaAplicada(db, args.projectId, writable.id, aceitos, persistedByCode, persistedById);
   const parentIds = new Set(persistedNodes.flatMap(node => node.parentId == null ? [] : [node.parentId]));
   const parentCodeById = new Map(persistedNodes.map(node => [node.id, node.parentId == null ? null : persistedById.get(node.parentId)?.code ?? null]));
   const expectedChangesVerified = aceitos.every(item => {
@@ -260,7 +260,7 @@ export async function applyEapProposalToDraft(args: {
     return true;
   });
   return {
-    ...applied,
+    ...applied, criadas,
     verification: {
       persistenceVerified: persistedNodes.length === currentNodes.length + applied.created && expectedChangesVerified,
       expectedChangesVerified,
@@ -270,4 +270,36 @@ export async function applyEapProposalToDraft(args: {
       structuralWarnings: structuralValidation.issues.filter(issue => issue.severity === "warning").length,
     },
   };
+}
+
+/**
+ * #8 — linhas da proposta que viraram itens da EAP, com a atividade do
+ * cronograma correspondente quando ela já existe na versão aberta.
+ * Sem este retorno a tela marcava a linha como "pendente" para sempre:
+ * nada dizia qual nó (e qual atividade) cada linha aplicada gerou.
+ */
+export async function criadasDaPropostaAplicada(
+  db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
+  projectId: number,
+  versionId: number,
+  aceitos: Array<{ operation: string; code?: string | null; nodeId?: number | null }>,
+  porCodigo: Map<string, { id: number; code: string }>,
+  porId: Map<number, { id: number; code: string }>,
+): Promise<Array<{ codigo: string; wbsNodeId: number; activityId: number | null }>> {
+  const atividades = await db
+    .select({ id: scheduleActivities.id, wbsNodeId: scheduleActivities.wbsNodeId })
+    .from(scheduleActivities)
+    .where(and(eq(scheduleActivities.projectId, projectId), eq(scheduleActivities.versionId, versionId)));
+  const atividadePorNo = new Map(atividades.map(atividade => [atividade.wbsNodeId, atividade.id]));
+  return aceitos.flatMap(item => {
+    const no =
+      item.operation === "create"
+        ? item.code
+          ? porCodigo.get(item.code)
+          : undefined
+        : item.operation === "update"
+          ? porId.get(item.nodeId ?? -1)
+          : undefined;
+    return no == null ? [] : [{ codigo: no.code, wbsNodeId: no.id, activityId: atividadePorNo.get(no.id) ?? null }];
+  });
 }

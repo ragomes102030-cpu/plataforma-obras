@@ -80,7 +80,7 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
     // e hidráulica correm juntas — são frentes independentes na mesma fase.
     chave: "instalacoes",
     rotulo: "Instalações embutidas (elétrica, hidráulica, gás)",
-    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "eletroduto", "conduite", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "agua fria", "agua quente", "esgoto", "ralo", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "gas", "estanqueidade"],
+    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "eletroduto", "conduite", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "agua fria", "agua quente", "esgoto", "ralo", "sifao", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "gas", "estanqueidade"],
     grupos: ["Instalações elétricas", "Instalações hidrossanitárias", "Instalações"],
   },
   {
@@ -100,7 +100,7 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
   {
     chave: "acabamento",
     rotulo: "Pisos, forro e revestimento cerâmico",
-    termos: ["piso", "porcelanato", "ceramica", "azulejo", "rodape", "soleira", "peitoril", "forro", "gesso", "sanca", "lambri", "rejunte", "silicone", "acabamento",
+    termos: ["piso", "porcelanato", "ceramica", "azulejo", "rodape", "soleira", "peitoril", "forro", "gesso", "sanca", "lambri", "rejunte", "rejuntamento", "silicone", "acabamento",
       // "revestimento cerâmico de parede" é acabamento, não alvenaria: sem estes
       // termos o "parede" da frase mandava o serviço para a fase de vedação.
       "revestimento ceramico", "revestimento de parede"],
@@ -192,6 +192,8 @@ export type RedeDePrecedencia = {
   fases: { chave: string; rotulo: string; atividades: number[] }[];
   /** Atividades que não couberam em nenhuma fase — o engenheiro decide. */
   semFase: number[];
+  conexa: boolean;
+  componentes: number;
 };
 
 function ordenar(a: AtividadeParaSequenciar, b: AtividadeParaSequenciar): number {
@@ -256,5 +258,61 @@ export function redeDePrecedencia(entradas: readonly AtividadeParaSequenciar[]):
     anteriores = { chave, rotulo: fase.rotulo, atividades: doGrupo };
   }
 
-  return { vinculos, fases, semFase };
+  const idsClassificados = fases.flatMap((fase) => fase.atividades);
+  const componentes = contarComponentesConexos(idsClassificados, vinculos);
+  const conexa = componentes <= 1;
+  return { vinculos, fases, semFase, conexa, componentes };
+}
+
+/** Cobertura da rede: toda atividade com fase e um só grafo conexo. */
+export type CoberturaDaRede = {
+  completa: boolean;
+  conexa: boolean;
+  componentes: number;
+  semFase: number[];
+  alerta: string | null;
+};
+
+function contarComponentesConexos(ids: readonly number[], vinculos: readonly VinculoDePrecedencia[]): number {
+  const adjacentes = new Map<number, Set<number>>();
+  for (const id of ids) adjacentes.set(id, new Set());
+  for (const vinculo of vinculos) {
+    adjacentes.get(vinculo.predecessorId)?.add(vinculo.successorId);
+    adjacentes.get(vinculo.successorId)?.add(vinculo.predecessorId);
+  }
+  const visitados = new Set<number>();
+  let componentes = 0;
+  for (const id of ids) {
+    if (visitados.has(id)) continue;
+    componentes += 1;
+    const fila = [id];
+    visitados.add(id);
+    while (fila.length > 0) {
+      const atual = fila.pop()!;
+      for (const vizinho of adjacentes.get(atual) ?? []) {
+        if (visitados.has(vizinho)) continue;
+        visitados.add(vizinho);
+        fila.push(vizinho);
+      }
+    }
+  }
+  return componentes;
+}
+
+/** Valida a cobertura da rede antes de afirmar que o cronograma está coberto. */
+export function validarCoberturaDaRede(rede: RedeDePrecedencia): CoberturaDaRede {
+  const partes: string[] = [];
+  if (rede.semFase.length > 0) {
+    partes.push(`${rede.semFase.length} ${rede.semFase.length === 1 ? "atividade" : "atividades"} sem fase`);
+  }
+  if (!rede.conexa) {
+    partes.push(`rede dividida em ${rede.componentes} blocos desconectados`);
+  }
+  return {
+    completa: rede.semFase.length === 0 && rede.conexa,
+    conexa: rede.conexa,
+    componentes: rede.componentes,
+    semFase: rede.semFase,
+    alerta: partes.length > 0 ? `Cobertura incompleta: ${partes.join("; ")}.` : null,
+  };
 }

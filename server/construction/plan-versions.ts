@@ -24,9 +24,33 @@ export type PlanVersionSummary = {
   approvedAt: Date | null;
 };
 
+/**
+ * O que a criação de uma versão devolve, além dos identificadores (Fase B #7):
+ * nenhuma versão nasce silenciosa — a tela mostra "Nova versão vN criada por
+ * <ação>" com o diff (resumoDasMudancas), e a criação é registrada em
+ * `projectAuditEvents` com a ação `plan_version_created`.
+ */
+export type CriacaoDeVersaoInfo = {
+  criadaAgora: boolean;
+  motivo: string;
+  resumoDasMudancas: string[];
+  acao: string;
+};
+
+export type WritablePlanVersion = {
+  id: number;
+  versionNumber: number;
+  status: PlanVersionStatus;
+} & CriacaoDeVersaoInfo;
+
 export type WritableVersionDecision =
-  | { kind: "create"; nextNumber: number; baseVersionId: number | null }
-  | { kind: "reuse"; version: PlanVersionSummary };
+  | {
+      kind: "create";
+      nextNumber: number;
+      baseVersionId: number | null;
+      motivo: string;
+    }
+  | { kind: "reuse"; version: PlanVersionSummary; motivo: string };
 
 /**
  * Regra do "estado de trabalho" do plano:
@@ -46,27 +70,42 @@ export type WritableVersionDecision =
  * mudança de ESCOPO (EAP), DEPENDÊNCIA ou PRAZO declarado — e para quando o
  * engenheiro aprova. É o que evita o ciclo de quatro etapas para trocar "m²"
  * por "un" e o que impede a medição de ficar órfã a cada reabertura.
+ *
+ * Fase B #7: a decisão de criar já traz o motivo, e `ensureWritablePlanVersion`
+ * devolve motivo + resumo das mudanças e registra a criação em auditoria.
  */
 export function resolveWritablePlanVersion(
-  versions: PlanVersionSummary[]
+  versions: PlanVersionSummary[],
 ): WritableVersionDecision {
   const sorted = [...versions].sort((a, b) => a.versionNumber - b.versionNumber);
   const last = sorted.at(-1) ?? null;
-  if (!last) return { kind: "create", nextNumber: 1, baseVersionId: null };
+  if (!last)
+    return {
+      kind: "create",
+      nextNumber: 1,
+      baseVersionId: null,
+      motivo:
+        "Primeira versão do plano: ainda não existe versão; a v1 é criada para receber o planejamento.",
+    };
   if (last.status === "draft" || last.status === "proposed") {
-    return { kind: "reuse", version: last };
+    return {
+      kind: "reuse",
+      version: last,
+      motivo: `A versão de trabalho v${last.versionNumber} já está aberta (${last.status}); nenhuma nova versão foi criada.`,
+    };
   }
   return {
     kind: "create",
     nextNumber: last.versionNumber + 1,
     baseVersionId: last.id,
+    motivo: `A última versão (v${last.versionNumber}) está aprovada; a edição abre a versão v${last.versionNumber + 1} como cópia dela.`,
   };
 }
 
 function requireDatabase<T>(db: T | null): T {
   if (!db) {
     throw new Error(
-      "Banco local indisponível; DATABASE_URL não configurada ou conexão não criada."
+      "Banco local indisponível; DATABASE_URL não configurada ou conexão não criada.",
     );
   }
   return db;
@@ -96,14 +135,14 @@ async function listPlanVersions(projectId: number): Promise<PlanVersionSummary[]
  */
 export async function associateOrphanPlanNodes(
   projectId: number,
-  versionId: number
+  versionId: number,
 ): Promise<void> {
   const db = requireDatabase(await getDb());
   await db
     .update(wbsNodes)
     .set({ versionId })
     .where(
-      and(eq(wbsNodes.projectId, projectId), isNull(wbsNodes.versionId))
+      and(eq(wbsNodes.projectId, projectId), isNull(wbsNodes.versionId)),
     );
   await db
     .update(scheduleActivities)
@@ -111,8 +150,8 @@ export async function associateOrphanPlanNodes(
     .where(
       and(
         eq(scheduleActivities.projectId, projectId),
-        isNull(scheduleActivities.versionId)
-      )
+        isNull(scheduleActivities.versionId),
+      ),
     );
   await db
     .update(scheduleDependencies)
@@ -120,8 +159,8 @@ export async function associateOrphanPlanNodes(
     .where(
       and(
         eq(scheduleDependencies.projectId, projectId),
-        isNull(scheduleDependencies.versionId)
-      )
+        isNull(scheduleDependencies.versionId),
+      ),
     );
 }
 
@@ -144,11 +183,18 @@ export async function associateOrphanPlanNodes(
  * dois caminhos sem custo quando não há o que adotar. O que não pode é voltar
  * para dentro do `if`, porque a diferença entre os dois ramos é a versão
  * escolhida, não a necessidade de reconciliar.
+ *
+ * Fase B #7: `opts.acao` nomeia a ação que pediu a versão ("edição de início
+ * declarado", "aplicação da proposta de EAP", ...). Toda criação devolve
+ * `{ versionNumber, motivo, resumoDasMudancas }` e é registrada em auditoria,
+ * para a tela mostrar "Nova versão vN criada por <ação>" com o diff.
  */
 export async function ensureWritablePlanVersion(
   projectId: number,
-  userId: number
-): Promise<{ id: number; versionNumber: number; status: PlanVersionStatus }> {
+  userId: number,
+  opts?: { acao?: string },
+): Promise<WritablePlanVersion> {
+  const acao = opts?.acao ?? "edição do plano";
   const db = requireDatabase(await getDb());
   const versions = await listPlanVersions(projectId);
   const decision = resolveWritablePlanVersion(versions);
@@ -163,6 +209,10 @@ export async function ensureWritablePlanVersion(
       id: decision.version.id,
       versionNumber: decision.version.versionNumber,
       status: decision.version.status,
+      criadaAgora: false,
+      motivo: decision.motivo,
+      resumoDasMudancas: [],
+      acao,
     };
   }
   const criada = await db.transaction(async tx => {
@@ -180,7 +230,9 @@ export async function ensureWritablePlanVersion(
     if (!created) {
       throw new Error("Não foi possível criar uma versão do plano.");
     }
-
+    // Resumo do que a nova versão contém, para o aviso "Nova versão vN criada
+    // por <ação>" e para a auditoria (Fase B #7). Sem base, é a primeira versão.
+    let resumoDasMudancas = ["Primeira versão do plano"];
     // Antes do fork, reconciliamos órfãos com a versão que realmente os
     // referencia. Uma atividade ainda pertencente à versão base não pode ficar
     // apontando para um WBS sem versão, porque o mapa de IDs do fork depende
@@ -192,8 +244,8 @@ export async function ensureWritablePlanVersion(
         .where(
           and(
             eq(scheduleActivities.projectId, projectId),
-            eq(scheduleActivities.versionId, decision.baseVersionId)
-          )
+            eq(scheduleActivities.versionId, decision.baseVersionId),
+          ),
         );
       const wbsReferenciados = [...new Set(atividadesDaBase.map(row => row.wbsNodeId))];
       if (wbsReferenciados.length > 0) {
@@ -204,26 +256,24 @@ export async function ensureWritablePlanVersion(
             and(
               eq(wbsNodes.projectId, projectId),
               isNull(wbsNodes.versionId),
-              inArray(wbsNodes.id, wbsReferenciados)
-            )
+              inArray(wbsNodes.id, wbsReferenciados),
+            ),
           );
       }
+      // O restante dos órfãos pertence ao novo estado de trabalho.
+      await tx
+        .update(wbsNodes)
+        .set({ versionId: created })
+        .where(and(eq(wbsNodes.projectId, projectId), isNull(wbsNodes.versionId)));
+      await tx
+        .update(scheduleActivities)
+        .set({ versionId: created })
+        .where(and(eq(scheduleActivities.projectId, projectId), isNull(scheduleActivities.versionId)));
+      await tx
+        .update(scheduleDependencies)
+        .set({ versionId: created })
+        .where(and(eq(scheduleDependencies.projectId, projectId), isNull(scheduleDependencies.versionId)));
     }
-
-    // O restante dos órfãos pertence ao novo estado de trabalho.
-    await tx
-      .update(wbsNodes)
-      .set({ versionId: created })
-      .where(and(eq(wbsNodes.projectId, projectId), isNull(wbsNodes.versionId)));
-    await tx
-      .update(scheduleActivities)
-      .set({ versionId: created })
-      .where(and(eq(scheduleActivities.projectId, projectId), isNull(scheduleActivities.versionId)));
-    await tx
-      .update(scheduleDependencies)
-      .set({ versionId: created })
-      .where(and(eq(scheduleDependencies.projectId, projectId), isNull(scheduleDependencies.versionId)));
-
     // Uma reabertura é um FORK real: a versão aprovada continua intacta e a
     // nova versão recebe cópias próprias da EAP, atividades e dependências.
     // IDs mudam; os mapas abaixo preservam as referências entre os três níveis.
@@ -234,11 +284,10 @@ export async function ensureWritablePlanVersion(
         .where(
           and(
             eq(wbsNodes.projectId, projectId),
-            eq(wbsNodes.versionId, decision.baseVersionId)
-          )
+            eq(wbsNodes.versionId, decision.baseVersionId),
+          ),
         )
         .orderBy(wbsNodes.level, wbsNodes.sortOrder, wbsNodes.id);
-
       const wbsIdMap = new Map<number, number>();
       // Clone em LOTES por nível, não linha a linha.
       //
@@ -256,57 +305,57 @@ export async function ensureWritablePlanVersion(
         if (!lote.length) continue;
         const inseridos = await tx
           .insert(wbsNodes)
-          .values(lote.map(node => {
-            const paiAntigo = node.parentId;
-            const idDoPaiAntigo = paiAntigo == null ? null : paiAntigo;
-            return {
-              projectId: node.projectId,
-              externalId: node.externalId,
-              externalUid: node.externalUid,
-              // O pai está no nível anterior: já tem ID novo no mapa.
-              parentId: idDoPaiAntigo == null ? null : (wbsIdMap.get(idDoPaiAntigo) ?? null),
-              code: node.code,
-              name: node.name,
-              description: node.description,
-              inclusions: node.inclusions,
-              exclusions: node.exclusions,
-              location: node.location,
-              responsible: node.responsible,
-              acceptanceCriteria: node.acceptanceCriteria,
-              decompositionBasis: node.decompositionBasis,
-              scopeStatus: node.scopeStatus,
-              level: node.level,
-              nodeType: node.nodeType,
-              unit: node.unit,
-              plannedQuantity: node.plannedQuantity,
-              versionId: created,
-              sortOrder: node.sortOrder,
-            };
-          }))
+          .values(
+            lote.map(node => {
+              const paiAntigo = node.parentId;
+              const idDoPaiAntigo = paiAntigo == null ? null : paiAntigo;
+              return {
+                projectId: node.projectId,
+                externalId: node.externalId,
+                externalUid: node.externalUid,
+                // O pai está no nível anterior: já tem ID novo no mapa.
+                parentId: idDoPaiAntigo == null ? null : (wbsIdMap.get(idDoPaiAntigo) ?? null),
+                code: node.code,
+                name: node.name,
+                description: node.description,
+                inclusions: node.inclusions,
+                exclusions: node.exclusions,
+                location: node.location,
+                responsible: node.responsible,
+                acceptanceCriteria: node.acceptanceCriteria,
+                decompositionBasis: node.decompositionBasis,
+                scopeStatus: node.scopeStatus,
+                level: node.level,
+                nodeType: node.nodeType,
+                unit: node.unit,
+                plannedQuantity: node.plannedQuantity,
+                versionId: created,
+                sortOrder: node.sortOrder,
+              };
+            }),
+          )
           .returning({ id: wbsNodes.id, code: wbsNodes.code });
         for (const node of lote) {
           const codigo = (node.code ?? "").trim();
           const achados = inseridos.filter(item => (item.code ?? "").trim() === codigo);
           if (achados.length !== 1) {
             throw new Error(
-              `Falha ao clonar o nó EAP ${node.code}: ${achados.length} códigos correspondentes no lote.`
+              `Falha ao clonar o nó EAP ${node.code}: ${achados.length} códigos correspondentes no lote.`,
             );
           }
           wbsIdMap.set(node.id, achados[0]!.id);
         }
       }
-
       const baseActivities = await tx
         .select()
         .from(scheduleActivities)
         .where(
           and(
             eq(scheduleActivities.projectId, projectId),
-            eq(scheduleActivities.versionId, decision.baseVersionId)
-          )
+            eq(scheduleActivities.versionId, decision.baseVersionId),
+          ),
         )
         .orderBy(scheduleActivities.sortOrder, scheduleActivities.id);
-
       const activityIdMap = new Map<number, number>();
       // Código da EAP é único por versão; se não for (EAP legada com código
       // repetido), cai no clone linha a linha em vez de adivinhar o par.
@@ -381,32 +430,34 @@ export async function ensureWritablePlanVersion(
           activityIdMap.set(activity.id, inserted);
         }
       }
-
       // Cada versão herda as parcelas físicas da versão base usando os novos
       // IDs de atividade; a versão histórica permanece imutável.
       const parcelasBase = await tx.select().from(lobActivityLocations).where(and(
-        eq(lobActivityLocations.projectId,projectId),
-        eq(lobActivityLocations.versionId,decision.baseVersionId)
+        eq(lobActivityLocations.projectId, projectId),
+        eq(lobActivityLocations.versionId, decision.baseVersionId),
       ));
       const parcelasNovas = parcelasBase.map(parcela => {
         const novaAtividade = activityIdMap.get(parcela.activityId);
         if (!novaAtividade) throw new Error("Parcela LOB sem atividade correspondente no fork.");
         return {
-          projectId,versionId:created,activityId:novaAtividade,
-          unitId:parcela.unitId,plannedQuantity:parcela.plannedQuantity,
-          startDate:parcela.startDate,finishDate:parcela.finishDate,
+          projectId,
+          versionId: created,
+          activityId: novaAtividade,
+          unitId: parcela.unitId,
+          plannedQuantity: parcela.plannedQuantity,
+          startDate: parcela.startDate,
+          finishDate: parcela.finishDate,
         };
       });
       if (parcelasNovas.length) await tx.insert(lobActivityLocations).values(parcelasNovas);
-
       const baseDependencies = await tx
         .select()
         .from(scheduleDependencies)
         .where(
           and(
             eq(scheduleDependencies.projectId, projectId),
-            eq(scheduleDependencies.versionId, decision.baseVersionId)
-          )
+            eq(scheduleDependencies.versionId, decision.baseVersionId),
+          ),
         );
       const dependenciasNovas = baseDependencies.map(dependency => {
         const predecessorId = activityIdMap.get(dependency.predecessorId);
@@ -425,7 +476,6 @@ export async function ensureWritablePlanVersion(
         };
       });
       if (dependenciasNovas.length) await tx.insert(scheduleDependencies).values(dependenciasNovas);
-
       // A classificação "fora da LOB" é uma decisão sobre o SERVIÇO, não sobre a
       // geração da atividade. Ela vive em evento de auditoria com `versionId`,
       // então sem herança o fork a perdia: na obra 28, abrir a v4 para gravar os
@@ -438,40 +488,69 @@ export async function ensureWritablePlanVersion(
         versaoNovaId: created,
         activityIdMap,
       });
+      resumoDasMudancas = [
+        `EAP clonada da v${decision.nextNumber - 1}: ${baseNodes.length} nós`,
+        `${baseActivities.length} atividades`,
+        `${baseDependencies.length} dependências`,
+        "produção religada pelo código da EAP",
+      ];
     }
-
     // Compatibilidade com dados antigos: qualquer nó ainda órfão do projeto
     // entra na versão de trabalho. O fork acima nunca depende desse caminho.
     await tx
       .update(wbsNodes)
       .set({ versionId: created })
       .where(
-        and(eq(wbsNodes.projectId, projectId), isNull(wbsNodes.versionId))
+        and(eq(wbsNodes.projectId, projectId), isNull(wbsNodes.versionId)),
       );
     await tx
       .update(scheduleActivities)
       .set({ versionId: created })
       .where(
-        and(eq(scheduleActivities.projectId, projectId), isNull(scheduleActivities.versionId))
+        and(eq(scheduleActivities.projectId, projectId), isNull(scheduleActivities.versionId)),
       );
     await tx
       .update(scheduleDependencies)
       .set({ versionId: created })
       .where(
-        and(eq(scheduleDependencies.projectId, projectId), isNull(scheduleDependencies.versionId))
+        and(eq(scheduleDependencies.projectId, projectId), isNull(scheduleDependencies.versionId)),
       );
-
     return {
       id: created,
       versionNumber: decision.nextNumber,
       status: "draft" as const,
+      resumoDasMudancas,
     };
   });
   // A versão nova nasceu com ids próprios: a produção que apontava para a
   // geração anterior é religada aqui, pelo código da EAP, para não existir
   // medição órfã nem "plano anterior" na tela de uma obra em execução.
   await revincularProducaoAVersao(db, projectId, criada.id);
-  return criada;
+  // Fase B #7: a criação é registrada em auditoria com motivo e resumo, para a
+  // tela de Baseline mostrar "Nova versão vN criada por <ação>" com o diff.
+  // Best-effort: a auditoria nunca derruba a versão que já foi criada.
+  try {
+    await db.insert(projectAuditEvents).values({
+      projectId,
+      userId,
+      action: "plan_version_created",
+      payload: {
+        versionId: criada.id,
+        versionNumber: criada.versionNumber,
+        motivo: decision.motivo,
+        resumoDasMudancas: criada.resumoDasMudancas,
+        acao,
+      },
+    });
+  } catch {
+    // A versão já existe; a tela mostra o motivo/resumo devolvidos aqui.
+  }
+  return {
+    ...criada,
+    criadaAgora: true,
+    motivo: decision.motivo,
+    acao,
+  };
 }
 
 /**
@@ -496,16 +575,16 @@ export async function herdarClassificacaoLob(params: {
 }): Promise<number> {
   const { tx, projectId, versaoBaseId, versaoNovaId, activityIdMap } = params;
   if (activityIdMap.size === 0) return 0;
-
   const eventos = await tx
     .select({ payload: projectAuditEvents.payload })
     .from(projectAuditEvents)
-    .where(and(
-      eq(projectAuditEvents.projectId, projectId),
-      eq(projectAuditEvents.action, "activity_lob_applicability_changed"),
-    ))
+    .where(
+      and(
+        eq(projectAuditEvents.projectId, projectId),
+        eq(projectAuditEvents.action, "activity_lob_applicability_changed"),
+      ),
+    )
     .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id));
-
   // Última decisão de cada atividade da versão base (o evento mais recente manda).
   const decisao = new Map<number, { applicability: "aplicavel" | "fora_lob"; reason: string | null }>();
   for (const evento of eventos) {
@@ -519,7 +598,6 @@ export async function herdarClassificacaoLob(params: {
     decisao.set(activityId, { applicability, reason: reason || null });
   }
   if (decisao.size === 0) return 0;
-
   const agora = new Date().toISOString();
   let herdadas = 0;
   for (const [atividadeAntiga, { applicability, reason }] of decisao) {
@@ -552,15 +630,16 @@ export async function herdarClassificacaoLob(params: {
 export async function approveCurrentPlanVersion(
   projectId: number,
   decisionId: number,
-  userId: number
+  userId: number,
 ): Promise<{
   id: number;
   versionNumber: number;
   revinculo: ResultadoRevinculoProducao;
 }> {
-  const ensured = await ensureWritablePlanVersion(projectId, userId);
+  const ensured = await ensureWritablePlanVersion(projectId, userId, {
+    acao: "aprovação da versão",
+  });
   const db = requireDatabase(await getDb());
-
   // Uma obra pode ter somente uma versão vigente com status approved.
   // Aprovar uma nova versão não apaga o histórico: versões aprovadas anteriores
   // passam a superseded, preservando decisão, auditoria e rastreabilidade.
@@ -571,35 +650,38 @@ export async function approveCurrentPlanVersion(
     const [candidate] = await tx
       .select({ id: projectPlanVersions.id, status: projectPlanVersions.status })
       .from(projectPlanVersions)
-      .where(and(
-        eq(projectPlanVersions.id, ensured.id),
-        eq(projectPlanVersions.projectId, projectId)
-      ))
+      .where(
+        and(
+          eq(projectPlanVersions.id, ensured.id),
+          eq(projectPlanVersions.projectId, projectId),
+        ),
+      )
       .for("update");
     if (!candidate || !["draft", "proposed"].includes(candidate.status)) {
       throw new Error("Versão de trabalho indisponível para aprovação.");
     }
-
     await tx
       .update(projectPlanVersions)
       .set({ status: "superseded", updatedAt: now })
-      .where(and(
-        eq(projectPlanVersions.projectId, projectId),
-        eq(projectPlanVersions.status, "approved"),
-        ne(projectPlanVersions.id, ensured.id)
-      ));
-
+      .where(
+        and(
+          eq(projectPlanVersions.projectId, projectId),
+          eq(projectPlanVersions.status, "approved"),
+          ne(projectPlanVersions.id, ensured.id),
+        ),
+      );
     const [approved] = await tx
       .update(projectPlanVersions)
       .set({ status: "approved", decisionId, approvedAt: now, updatedAt: now })
-      .where(and(
-        eq(projectPlanVersions.id, ensured.id),
-        eq(projectPlanVersions.projectId, projectId)
-      ))
+      .where(
+        and(
+          eq(projectPlanVersions.id, ensured.id),
+          eq(projectPlanVersions.projectId, projectId),
+        ),
+      )
       .returning({ id: projectPlanVersions.id });
     if (!approved) throw new Error("A versão não pôde ser aprovada.");
   });
-
   // A versão aprovada passa a ser a referência da obra: a produção que ficou
   // apontando para os ids da geração anterior é relida pelo código da EAP e
   // reescrita aqui. Sem isso a tela de Controle (que casa por código) mostra
@@ -611,7 +693,7 @@ export async function approveCurrentPlanVersion(
 
 /** Retorna a versão de maior número sem criar ou alterar estado. */
 export async function getCurrentPlanVersion(
-  projectId: number
+  projectId: number,
 ): Promise<PlanVersionSummary | null> {
   const versions = await listPlanVersions(projectId);
   return versions[0] ?? null;
@@ -639,6 +721,17 @@ export type PlanVersionDetail = PlanVersionSummary & {
    * troca a mentira pela lacuna, e lacuna é o que um gate consegue usar.
    */
   unversionedNodeCount: number;
+  /**
+   * Motivo e resumo da criação desta versão (Fase B #7), lidos do evento
+   * `plan_version_created` em `projectAuditEvents`. Null quando a versão foi
+   * criada antes desse registro existir. A tela de Baseline mostra
+   * "Nova versão vN criada por <ação>" com o diff a partir daqui.
+   */
+  criacao: {
+    motivo: string;
+    resumoDasMudancas: string[];
+    acao: string;
+  } | null;
 };
 
 /** Quantas linhas caem em cada versão, e quantas não caem em nenhuma. */
@@ -648,7 +741,7 @@ type ContagemPorVersao = {
 };
 
 function contarPorVersao(
-  rows: { versionId: number | null; total: number }[]
+  rows: { versionId: number | null; total: number }[],
 ): ContagemPorVersao {
   const porVersao = new Map<number, number>();
   let semVersao = 0;
@@ -667,7 +760,7 @@ function contarPorVersao(
  * painel de gate ("versão 3 aprovada · EAP 12 nós · 18 atividades").
  */
 export async function listPlanVersionDetails(
-  projectId: number
+  projectId: number,
 ): Promise<PlanVersionDetail[]> {
   const versions = await listPlanVersions(projectId);
   if (versions.length === 0) return [];
@@ -686,8 +779,8 @@ export async function listPlanVersionDetails(
       .where(
         and(
           eq(wbsNodes.projectId, projectId),
-          or(isNull(wbsNodes.versionId), inArray(wbsNodes.versionId, ids))
-        )
+          or(isNull(wbsNodes.versionId), inArray(wbsNodes.versionId, ids)),
+        ),
       )
       .groupBy(wbsNodes.versionId),
     db
@@ -701,9 +794,9 @@ export async function listPlanVersionDetails(
           eq(scheduleActivities.projectId, projectId),
           or(
             isNull(scheduleActivities.versionId),
-            inArray(scheduleActivities.versionId, ids)
-          )
-        )
+            inArray(scheduleActivities.versionId, ids),
+          ),
+        ),
       )
       .groupBy(scheduleActivities.versionId),
     db
@@ -717,9 +810,9 @@ export async function listPlanVersionDetails(
           eq(scheduleDependencies.projectId, projectId),
           or(
             isNull(scheduleDependencies.versionId),
-            inArray(scheduleDependencies.versionId, ids)
-          )
-        )
+            inArray(scheduleDependencies.versionId, ids),
+          ),
+        ),
       )
       .groupBy(scheduleDependencies.versionId),
   ]);
@@ -728,11 +821,43 @@ export async function listPlanVersionDetails(
   const dependencia = contarPorVersao(dependencyRows);
   const unversionedNodeCount =
     eap.semVersao + atividade.semVersao + dependencia.semVersao;
+  // Fase B #7: motivo/resumo da criação de cada versão, para a tela de Baseline.
+  // O evento mais recente de cada versão manda; versões anteriores ao registro
+  // ficam com `criacao: null`.
+  const eventosCriacao = await db
+    .select({ payload: projectAuditEvents.payload })
+    .from(projectAuditEvents)
+    .where(
+      and(
+        eq(projectAuditEvents.projectId, projectId),
+        eq(projectAuditEvents.action, "plan_version_created"),
+      ),
+    )
+    .orderBy(desc(projectAuditEvents.id));
+  const criacaoPorVersao = new Map<
+    number,
+    { motivo: string; resumoDasMudancas: string[]; acao: string }
+  >();
+  for (const evento of eventosCriacao) {
+    const payload = evento.payload as Record<string, unknown> | null;
+    const versionId = Number(payload?.versionId);
+    if (!Number.isSafeInteger(versionId) || criacaoPorVersao.has(versionId)) continue;
+    criacaoPorVersao.set(versionId, {
+      motivo: typeof payload?.motivo === "string" ? payload.motivo : "",
+      resumoDasMudancas: Array.isArray(payload?.resumoDasMudancas)
+        ? (payload.resumoDasMudancas as unknown[]).filter(
+            (item): item is string => typeof item === "string",
+          )
+        : [],
+      acao: typeof payload?.acao === "string" ? payload.acao : "",
+    });
+  }
   return versions.map(version => ({
     ...version,
     eapNodeCount: eap.porVersao.get(version.id) ?? 0,
     activityCount: atividade.porVersao.get(version.id) ?? 0,
     dependencyCount: dependencia.porVersao.get(version.id) ?? 0,
     unversionedNodeCount,
+    criacao: criacaoPorVersao.get(version.id) ?? null,
   }));
 }

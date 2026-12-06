@@ -376,3 +376,32 @@ describe("PPC — o número que não pode mentir", () => {
     expect(resultado.alertas.some(a => a.includes("Nenhum compromisso"))).toBe(true);
   });
 });
+
+describe("sábado — a semana encerrada vira a referência", () => {
+  it("no sábado, o PPC de referência é o da última semana encerrada", () => {
+    // Hoje é sábado, 05/12/2026: não há semana corrente. A referência passa
+    // a ser a semana-base (30/11 a 04/12), já encerrada — é ela que a tela
+    // mostra como "Semana encerrada 30/11–04/12 · PPC X%".
+    const resultado = computeLookahead(
+      entrada({
+        semanaBaseIso: "2026-11-30",
+        hojeIso: "2026-12-05",
+        compromissos: [
+          compromisso({ id: 1, activityId: 1, weekStartIso: "2026-11-23", status: "concluido" }),
+          compromisso({ id: 2, activityId: 2, weekStartIso: "2026-11-30", status: "concluido" }),
+          compromisso({ id: 3, activityId: 3, weekStartIso: "2026-11-30", status: "nao_concluido", reason: "material" }),
+        ],
+      })
+    );
+
+    expect(resultado.referenciaEncerrada).toBe(true);
+    // Semana 30/11: 1 concluído de 2 avaliados.
+    expect(resultado.ppcCorrente).toBe(50);
+    expect(resultado.semanas[0]!.situacao).toBe("encerrada");
+    expect(resultado.semanas[0]!.inicio).toBe("2026-11-30");
+    expect(resultado.semanas[0]!.fim).toBe("2026-12-04");
+    expect(resultado.semanas[0]!.ppc).toBe(50);
+    // A média conta as duas encerradas com medição: 100% (23/11) e 50% (30/11).
+    expect(resultado.ppcMedio).toBe(75);
+  });
+});

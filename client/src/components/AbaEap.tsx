@@ -315,6 +315,8 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
 
     return (propostaArquimedes?.nodes ?? []).map(item => {
       const atual = item.nodeId == null ? undefined : nos.find(node => node.id === item.nodeId);
+      const codigo = atual?.code ?? item.code;
+      const criada = codigo != null && jaNoCronograma(codigo);
       const mudancas = campos.flatMap(([key, label]) => {
         const depois = item[key];
         if (depois === undefined) return [];
@@ -322,9 +324,13 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
         if (atual && String(antes ?? "") === String(depois ?? "")) return [];
         return [{ label, antes: atual ? mostrar(antes) : null, depois: mostrar(depois) }];
       });
-      return { item, atual, mudancas };
+      return { item, atual, mudancas, criada };
     });
-  }, [nos, propostaArquimedes]);
+  }, [nos, propostaArquimedes, grade.data]);
+  // #8 - linhas da proposta que já viraram atividade (grupos não viram).
+  const linhasCriaveisDaProposta = propostaMudancas.filter(({ item, atual }) => (atual?.nodeType ?? item.nodeType) !== "grupo");
+  const propostasPendentes = linhasCriaveisDaProposta.filter(linha => !linha.criada).length;
+  const propostasCriadas = linhasCriaveisDaProposta.length - propostasPendentes;
   const cicloRevisao = revisaoArquimedes.data?.resolutionCycle as {
     before?: { summary?: { errors?: number; warnings?: number }; issues?: Array<{ code: string; message: string; entityRef?: string }> };
     after?: { summary?: { errors?: number; warnings?: number }; issues?: Array<{ code: string; message: string; entityRef?: string }> };
@@ -518,8 +524,8 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
       {coordenador.data?.stage==="EAP_PROPOSTA"&&<div className="eap-workspace-stage"><div><strong>Proposta pronta para revisão</strong><span>A EAP foi estruturada. O próximo passo é a revisão técnica antes da aprovação.</span></div><button type="button" className="eap-workspace-btn principal" disabled={!coordenador.data?.canAdvance||enviarEapParaRevisao.isPending} onClick={()=>enviarEapParaRevisao.mutate({projectId:projetoId})}>{enviarEapParaRevisao.isPending?"Enviando…":"Enviar para revisão"}</button></div>}
       {coordenador.data?.stage==="EAP_REVISAO"&&<div className="eap-workspace-stage review"><div><strong>EAP em revisão técnica</strong><span>Gere uma proposta do Arquimedes, revise as alterações e aplique somente como rascunho. O chat orienta, mas não grava mudanças diretamente.</span></div>{propostaArquimedes?<span className="eap-stage-status"><CheckCircle2 size={13}/> Análise registrada</span>:<span className="eap-stage-status"><Info size={13}/> Aguardando análise coordenada</span>}</div>}
       {propostaArquimedes&&<details className="eap-workspace-details"><summary><Bot size={14}/> Revisão técnica do Arquimedes <span>{propostaArquimedes.nodes.length} ações · {propostaArquimedes.missingInformation.length} pendências</span></summary><div className="eap-workspace-details-body">
-        <div className="eap-workspace-review-kpis"><div><span>Ações propostas</span><strong>{propostaArquimedes.nodes.length}</strong></div><div><span>Decisões pendentes</span><strong>{propostaArquimedes.missingInformation.length}</strong></div><div><span>Bloqueios após correção</span><strong>{bloqueiosAposCorrecao}</strong></div></div>
-        {propostaMudancas.length>0&&<section className="eap-workspace-proposal-changes" aria-label="Alterações propostas antes de aplicar"><h3>Confira cada alteração antes de aplicar</h3>{propostaMudancas.map(({item,atual,mudancas},index)=><article key={`${item.operation}-${item.nodeId??item.code??index}`}><header><strong>{atual?.code??item.code??`Novo item sob ${item.parentCode??"raiz"}`} · {atual?.name??item.name}</strong><span>{item.operation==="create"?"CRIAR":"ATUALIZAR"}</span></header>{mudancas.length>0?<ul>{mudancas.map(mudanca=><li key={mudanca.label}><b>{mudanca.label}</b>{mudanca.antes!==null&&<><span className="eap-proposal-before">{mudanca.antes}</span><span aria-hidden="true">→</span></>}<span className="eap-proposal-after">{mudanca.depois}</span></li>)}</ul>:<p>Sem diferença de campo em relação ao cadastro atual.</p>}<p className="eap-proposal-rationale">Motivo: {item.rationale}</p></article>)}</section>}
+        <div className="eap-workspace-review-kpis"><div><span>Ações propostas</span><strong>{propostaArquimedes.nodes.length}</strong></div><div><span>Decisões pendentes</span><strong>{propostaArquimedes.missingInformation.length}</strong></div><div><span>Criadas no cronograma</span><strong>{propostasCriadas}</strong></div><div><span>Linhas pendentes</span><strong>{propostasPendentes}</strong></div><div><span>Bloqueios após correção</span><strong>{bloqueiosAposCorrecao}</strong></div></div>
+        {propostaMudancas.length>0&&<section className="eap-workspace-proposal-changes" aria-label="Alterações propostas antes de aplicar"><h3>Confira cada alteração antes de aplicar</h3>{propostaMudancas.map(({item,atual,mudancas,criada},index)=><article key={`${item.operation}-${item.nodeId??item.code??index}`}><header><strong>{atual?.code??item.code??`Novo item sob ${item.parentCode??"raiz"}`} · {atual?.name??item.name}</strong><span>{item.operation==="create"?"CRIAR":"ATUALIZAR"}</span>{criada&&<button type="button" className="eap-trazer" onClick={()=>navegar("atividades")} title="Atividade criada a partir desta linha. Abrir o cronograma.">Criada · ver no cronograma ↗</button>}</header>{mudancas.length>0?<ul>{mudancas.map(mudanca=><li key={mudanca.label}><b>{mudanca.label}</b>{mudanca.antes!==null&&<><span className="eap-proposal-before">{mudanca.antes}</span><span aria-hidden="true">→</span></>}<span className="eap-proposal-after">{mudanca.depois}</span></li>)}</ul>:<p>Sem diferença de campo em relação ao cadastro atual.</p>}<p className="eap-proposal-rationale">Motivo: {item.rationale}</p></article>)}</section>}
         {!!resumoCorrecao.length&&<div className="eap-workspace-review-list">{resumoCorrecao.map((item,index)=><div key={index}><span>{String(index+1).padStart(2,"0")}</span><p>{item}</p></div>)}</div>}
         {propostaArquimedes.missingInformation.length>0&&<div className="eap-workspace-pending"><strong>Decisões do engenheiro</strong><span>{propostaArquimedes.missingInformation.join(" · ")}</span></div>}
         {propostaArquimedes.nodes.length>0&&!cicloRevisaoAplicado&&propostaArquimedes.validation?.valid!==false&&propostaArquimedes.nodes.every(item=>item.operation==="create"||item.operation==="update")&&<div className="eap-workspace-apply"><button type="button" className="eap-workspace-btn principal" disabled={aplicarPropostaEap.isPending} onClick={()=>setConfirmarPropostaArquimedes(true)} data-testid="aplicar-proposta-arquimedes">{aplicarPropostaEap.isPending?"Aplicando rascunho…":"Aplicar proposta como rascunho"}</button></div>}

@@ -63,4 +63,25 @@ describe("onde a edição da atividade cai", () => {
       }
     }
   });
+
+  it("avisa antes de abrir versão quando há produção confirmada e traz resumo (Fase B #7)", () => {
+    const comProducao = decidir("quantidade", "approved", true);
+    expect(comProducao.destino).toBe("versao_de_trabalho");
+    expect(comProducao.avisarAntesDeAbrirVersao).toBe(true);
+    expect(comProducao.resumo.length).toBeGreaterThan(10);
+
+    const compromisso = decidir("inicio", "approved", true);
+    expect(compromisso.destino).toBe("versao_de_trabalho");
+    expect(compromisso.avisarAntesDeAbrirVersao).toBe(true);
+    expect(compromisso.resumo).toMatch(/aprovação/i);
+
+    const semProducao = decidir("inicio", "approved");
+    expect(semProducao.destino).toBe("versao_de_trabalho");
+    expect(semProducao.avisarAntesDeAbrirVersao).toBe(false);
+
+    const noLugar = decidir("unidade", "approved");
+    expect(noLugar.destino).toBe("em_vigor");
+    expect(noLugar.avisarAntesDeAbrirVersao).toBe(false);
+    expect(noLugar.resumo.length).toBeGreaterThan(10);
+  });
 });

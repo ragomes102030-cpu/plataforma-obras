@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEapProposalToDraft } from "./eap-proposal-apply";
+import { applyEapProposalToDraft, criadasDaPropostaAplicada } from "./eap-proposal-apply";
 
 describe("applyEapProposalToDraft", () => {
   it("returns the exact missing field when a structured EAP update is rejected", async () => {
@@ -21,5 +21,29 @@ describe("applyEapProposalToDraft", () => {
         }],
       } as never,
     })).rejects.toThrow(/nodes\.0\.rationale/);
+  });
+});
+
+describe("criadasDaPropostaAplicada", () => {
+  it("devolve codigo, wbsNodeId e activityId — null quando a atividade ainda não existe", async () => {
+    const dbFalso = {
+      select: () => ({ from: () => ({ where: () => Promise.resolve([{ id: 77, wbsNodeId: 5 }]) }) }),
+    };
+    const criadas = await criadasDaPropostaAplicada(
+      dbFalso as never,
+      25,
+      3,
+      [
+        { operation: "create", code: "1.6.1" },
+        { operation: "update", nodeId: 9 },
+        { operation: "create", code: "9.9.9" },
+      ],
+      new Map([["1.6.1", { id: 5, code: "1.6.1" }]]),
+      new Map([[9, { id: 9, code: "1.6.2" }]]),
+    );
+    expect(criadas).toEqual([
+      { codigo: "1.6.1", wbsNodeId: 5, activityId: 77 },
+      { codigo: "1.6.2", wbsNodeId: 9, activityId: null },
+    ]);
   });
 });
