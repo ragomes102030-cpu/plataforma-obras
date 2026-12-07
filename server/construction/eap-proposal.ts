@@ -125,14 +125,18 @@ function expandirPalavrasQuantidade(palavras: string[]): string[] {
           const normalizada = normalizar(palavra);
           if (!normalizada) continue;
           expandidas.add(normalizada);
-          if (normalizada.endsWith("oes")) {
-                  expandidas.add(`${normalizada.slice(0, -3)}ao`);
-          } else if (normalizada.endsWith("s")) {
-                  expandidas.add(normalizada.slice(0, -1));
-          }
-          for (const sinonimo of SINONIMOS_QUANTIDADE[normalizada] ?? []) {
-                  expandidas.add(sinonimo);
-          }
+    let singular = normalizada;
+      if (normalizada.endsWith("oes")) {
+        singular = `${normalizada.slice(0, -3)}ao`;
+      } else if (normalizada.endsWith("s")) {
+        singular = normalizada.slice(0, -1);
+      }
+      expandidas.add(singular);
+      for (const forma of [normalizada, singular]) {
+        for (const sinonimo of SINONIMOS_QUANTIDADE[forma] ?? []) {
+          expandidas.add(sinonimo);
+        }
+      }
     }
     return [...expandidas];
 }
