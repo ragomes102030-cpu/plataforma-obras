@@ -575,10 +575,11 @@ export function PainelPlanejamento({ projetoId }: Props) {
       {mensagem && <div className="pl-atividades-alerta" role="alert" data-testid="mensagem-atividades">{mensagem}</div>}
       {plano.data?.currentVersionStatus === "approved" && activities.length > 0 && (
         <div className="pl-atividades-alerta" role="status">
-          <strong>Versão aprovada, editável no que importa.</strong> Unidade, quantidade, duração, produtividade e peso
-          corrigem aqui mesmo, sem abrir versão e sem nova baseline — fica registrado na auditoria. Só prazo declarado e
-          dependência abrem versão de trabalho; com produção já confirmada na atividade, o sistema abre a versão de
-          trabalho sozinho para não reescrever o realizado.
+          <strong>Uma versão só, editável no que precisar.</strong> Unidade, quantidade, duração, produtividade, peso,
+          início declarado e dependência corrigem aqui mesmo, na versão em vigor, sem abrir versão e sem nova baseline —
+          fica registrado na auditoria com a versão em que a mudança caiu. Com produção já confirmada, a medição continua
+          ligada pelo código da EAP: o avanço passa a ser lido sobre a nova base, mas o realizado não é reescrito nem
+          duplicado.
         </div>
       )}
       {activities.length > 0 && <details className="pl-atividades-fisico-opcional">
