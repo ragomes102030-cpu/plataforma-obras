@@ -57,7 +57,6 @@ describe("extrairQuantidadesDoEscopo", () => {
     expect(pares).toContainEqual(expect.objectContaining({ valor: 120, unidade: "m²" }));
   });
   });
-});
 
 describe("extrairExclusoes", () => { it("extrai a exclusão da cláusula 'não inclui' com ponto final", () => { expect(extrairExclusoes("Reforma de loja. Não inclui pintura nem esquadrias.")).toEqual(["esquadrias", "pintura"]); }); it("extrai a exclusão mesmo sem ponto final no fim do texto", () => { expect(extrairExclusoes("Reforma sem troca de esquadrias")).toEqual(["esquadrias"]); }); it("não inventa exclusão fora da cláusula", () => { expect(extrairExclusoes("Reforma de loja com pintura nova.")).toEqual([]); expect(extrairExclusoes("")).toEqual([]); expect(extrairExclusoes(null)).toEqual([]); }); }); describe("extrairAreaDoEscopo", () => {
   it("lê a área total do escopo", () => {
