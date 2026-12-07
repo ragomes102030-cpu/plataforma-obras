@@ -1266,9 +1266,32 @@ export function validarCoerenciaEngenharia(input: CoerenciaInput): CoerenciaResu
     }
     registrarAlcance("10. atividade sem predecessor", "atividades", atividades.length, avaliados, exclusoes);
     const candidatas = atividades.filter(a => !PODE_COMECAR_SEM_PREDECESSOR.test(a.wbsCode));
-    const semPred = candidatas.filter(a => a.semPredecessor);
+    /**
+     * RAIZ LEGÍTIMA NÃO É DEFEITO.
+     *
+     * Quem começa no dia zero pode começar sem predecessor — é a primeira
+     * frente da obra. O defeito é a atividade que começa DEPOIS do início da
+     * rede e não tem predecessor: ela entra no CPM como se pudesse ser
+     * executada sem nada antes.
+     *
+     * No teste ao vivo de 07/12/2026 (obra 49) a atividade "1.1" — primeira da
+     * cadeia, código de dois níveis — era acusada como erro, com a rede válida e
+     * o CPM calculado. O padrão antigo só liberava códigos com três níveis
+     * ("1.1.1"), e a EAP atual tem fase terminal em dois.
+     */
+    const inicioDaRede = candidatas.reduce<number | null>((menor, atividade) => {
+      if (atividade.earlyStart == null) return menor;
+      return menor == null || atividade.earlyStart < menor ? atividade.earlyStart : menor;
+    }, null);
+    const ehRaizLegitima = (atividade: (typeof candidatas)[number]) =>
+      atividade.earlyStart == null || inicioDaRede == null || atividade.earlyStart === inicioDaRede;
+    // A contagem de "todas sem predecessor" usa o dado BRUTO: se ninguém tem
+    // predecessor, o problema é vínculo de versão, não engenharia — e isso vale
+    // mesmo quando o CPM ainda não calculou datas.
+    const semPredBruto = candidatas.filter(a => a.semPredecessor);
+    const semPred = candidatas.filter(a => a.semPredecessor && !ehRaizLegitima(a));
 
-    const todasSemPred = candidatas.length > 1 && semPred.length === candidatas.length;
+    const todasSemPred = candidatas.length > 1 && semPredBruto.length === candidatas.length;
     if (todasSemPred) {
       add({
         severity: "error",
@@ -1287,8 +1310,8 @@ export function validarCoerenciaEngenharia(input: CoerenciaInput): CoerenciaResu
         code: "eng_atividade_sem_predecessor",
         refs: semPred.map(a => a.wbsCode),
         message:
-          `${semPred.length} atividade(s) sem predecessor entram no CPM comecando no dia zero, como se ` +
-          `pudessem ser executadas sem nada antes. Itens: ${semPred.map(a => a.wbsCode).slice(0, 10).join(", ")}` +
+          `${semPred.length} atividade(s) começam depois do início da rede e não têm predecessor: ` +
+          `entram no CPM como se pudessem ser executadas sem nada antes. Itens: ${semPred.map(a => a.wbsCode).slice(0, 10).join(", ")}` +
           `${semPred.length > 10 ? ` (+${semPred.length - 10})` : ""}.`,
       });
     }

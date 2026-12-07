@@ -1,4 +1,5 @@
 import type { ArquimedesEapProposal } from "../agent/core/types";
+import { lerQuantitativosDoEscopo, quantitativoDaFase } from "../../shared/quantitativo-do-escopo";
 
 export type InitialEapProjectScope = {
   name?: string | null;
@@ -248,41 +249,48 @@ export function quantidadeDaAtividade(
       * estimativa, no `rationale`, no mesmo padrão da reforma.
        */
 function levantamentoDaFase(
-    nome: string,
-    rationale: string,
-    escopo: string,
-  ): {
-    rationale: string;
-    unit: "m²" | "vb";
-    plannedQuantity: number | null;
-    confidence?: number;
-    evidence?: string;
+  nome: string,
+  rationale: string,
+  escopo: string,
+): {
+  rationale: string;
+  unit: "m²" | "m³" | "ml" | "un" | "pt" | "vb" | "conj" | "kg" | null;
+  plannedQuantity: number | null;
+  confidence?: number;
+  evidence?: string;
 } {
-    if (/comissionamento|documenta[cç][aã]o|entrega|desmobiliza/i.test(nome)) {
-          return {
-                  rationale,
-                  unit: "vb",
-                  plannedQuantity: 1,
-                  evidence: "Etapa de encerramento medida por verba (1 vb).",
-          };
-    }
-    const levantamento = quantidadeDaAtividade({ nome, rationale, unidade: "m²" }, escopo);
-    const motivoQuantidade =
-          levantamento.origem === "estimativa"
-            ? "Quantidade estimada pela área do escopo; confirmar no levantamento."
-          : levantamento.origem === "ausente"
-            ? `Quantidade ainda não levantada: ${levantamento.motivoSemQuantidade ?? "sem base no escopo."}`
-          : null;
+  if (/comissionamento|documenta[cç][aã]o|entrega|desmobiliza/i.test(nome)) {
     return {
-          rationale: motivoQuantidade ? `${rationale} (${motivoQuantidade})` : rationale,
-              unit: "m²",
-                  plannedQuantity: levantamento.quantidade,
-                      confidence: levantamento.confidence ?? undefined,
-                          evidence: levantamento.evidence ?? undefined,
-                            };
-                            }
-                            
-                            /**
+      rationale,
+      unit: "vb",
+      plannedQuantity: 1,
+      evidence: "Etapa de encerramento medida por verba (1 vb).",
+    };
+  }
+  // Quantidade DECLARADA para a fase: o trecho do escopo é classificado pelo
+  // serviço que descreve, não pela distância até o nome da fase. Fase sem
+  // grandeza declarada nasce em branco — a revisão da proposta tem UN./QTDE.
+  const declarado = quantitativoDaFase(nome, lerQuantitativosDoEscopo(escopo));
+  if (!declarado) {
+    return {
+      rationale: rationale + " (Quantidade não declarada no escopo para esta fase; preencher na revisão.)",
+      unit: null,
+      plannedQuantity: null,
+    };
+  }
+  const fora = declarado.foraDaSoma.length
+    ? " " + declarado.foraDaSoma.length + " serviço(s) desta fase estão em outra unidade e ficaram fora da soma."
+    : "";
+  return {
+    rationale: rationale + " (Quantidade lida do escopo: " + declarado.quantidade + " " + declarado.unidade + "." + fora + " Confirmar na revisão.)",
+    unit: declarado.unidade,
+    plannedQuantity: declarado.quantidade,
+    confidence: 0.9,
+    evidence: "Escopo: " + JSON.stringify(declarado.trechos[0] ?? ""),
+  };
+}
+
+/**
                              * Preenche unidade e quantidade dos nós da proposta que o agente deixou em
                               * branco, com a mesma extração do escopo usada pelo template.
                                *
@@ -293,79 +301,54 @@ function levantamentoDaFase(
                                     * escopo, a quantidade fica `null` e o motivo vai no `rationale`.
                                      */
                                      export function preencherQuantidadesDaProposta(
-                                       proposal: ArquimedesEapProposal,
-                                         project: InitialEapProjectScope,
-                                         ): ArquimedesEapProposal {
-                                           const escopo = [project.name, project.descricao, project.tipoDeObra].filter(Boolean).join(" ");
-                                             const codigosComFilhos = new Set(
-                                                 proposal.nodes.map(node => node.parentCode).filter((code): code is string => code != null),
-                                                   );
-                                                     const nodes = proposal.nodes.map(node => {
-                                                         if (!node.parentCode || !node.code || codigosComFilhos.has(node.code)) return node;
-                                                             if (node.unit && node.plannedQuantity != null) return node;
-                                                                 if (node.unit) {
-                                                                       const levantamento = quantidadeDaAtividade(
-                                                                               { nome: node.name, rationale: node.rationale, unidade: node.unit as AtividadeSpec["unidade"]},
-                                                                                       escopo,
-                                                                                             );
-                                                                                                   if (levantamento.quantidade == null) {
-                                                                                                           return {
-                                                                                                                     ...node,
-                                                                                                                               rationale: `${node.rationale} (Quantidade ainda não levantada: ${levantamento.motivoSemQuantidade ?? "sem base no escopo."})`,
-                                                                                                                                       };
-                                                                                                                                             }
-                                                                                                                                                   return {
-                                                                                                                                                           ...node,
-                                                                                                                                                                   plannedQuantity: levantamento.quantidade,
-                                                                                                                                                                           confidence: levantamento.confidence ?? undefined,
-                                                                                                                                                                                   evidence: levantamento.evidence ?? node.evidence,
-                                                                                                                                                                                           rationale:
-                                                                                                                                                                                                     levantamento.origem === "estimativa"
-                                                                                                                                                                                                                 ? `${node.rationale} (Quantidade estimada pela área do escopo; confirmar no levantamento.)`
-                                                                                                                                                                                                                             : node.rationale,
-                                                                                                                                                                                                                                   };
-                                                                                                                                                                                                                                       }
-                                                                                                                                                                                                                                           const palavras = normalizar(node.name)
-                                                                                                                                                                                                                                                 .split(/[^a-z0-9²³]+/)
-                                                                                                                                                                                                                                                       .filter(palavra => palavra.length > 2);
-                                                                                                                                                                                                                                                           const pares = extrairQuantidadesDoEscopo(escopo, palavras).sort((a, b) => a.distancia - b.distancia);
-                                                                                                                                                                                                                                                               if (pares.length > 0) {
-                                                                                                                                                                                                                                                                     const par = pares[0];
-                                                                                                                                                                                                                                                                           return {
-                                                                                                                                                                                                                                                                                   ...node,
-                                                                                                                                                                                                                                                                                           unit: par.unidade,
-                                                                                                                                                                                                                                                                                                   plannedQuantity: par.valor,
-                                                                                                                                                                                                                                                                                                           confidence: 0.9,
-                                                                                                                                                                                                                                                                                                                   evidence: `Escopo: "${par.trecho}"`,
-                                                                                                                                                                                                                                                                                                                         };
-                                                                                                                                                                                                                                                                                                                             }
-                                                                                                                                                                                                                                                                                                                                 if (/comissionamento|documenta[cç][aã]o|entrega|desmobiliza/i.test(node.name)) {
-                                                                                                                                                                                                                                                                                                                                       return {
-                                                                                                                                                                                                                                                                                                                                               ...node,
-                                                                                                                                                                                                                                                                                                                                                       unit: "vb",
-                                                                                                                                                                                                                                                                                                                                                               plannedQuantity: node.plannedQuantity ?? 1,
-                                                                                                                                                                                                                                                                                                                                                                       evidence: "Etapa de encerramento medida por verba (1 vb).",
-                                                                                                                                                                                                                                                                                                                                                                             };
-                                                                                                                                                                                                                                                                                                                                                                                 }
-                                                                                                                                                                                                                                                                                                                                                                                     const area = extrairAreaDoEscopo(escopo);
-                                                                                                                                                                                                                                                                                                                                                                                         if (area != null) {
-                                                                                                                                                                                                                                                                                                                                                                                               return {
-                                                                                                                                                                                                                                                                                                                                                                                                       ...node,
-                                                                                                                                                                                                                                                                                                                                                                                                               unit: "m²",
-                                                                                                                                                                                                                                                                                                                                                                                                                       plannedQuantity: node.plannedQuantity ?? area,
-                                                                                                                                                                                                                                                                                                                                                                                                                               evidence: `Estimativa pela área do escopo (${area} m²)`,
-                                                                                                                                                                                                                                                                                                                                                                                                                                       rationale: `${node.rationale} (Quantidade estimada pela área do escopo; confirmar no levantamento.)`,
-                                                                                                                                                                                                                                                                                                                                                                                                                                             };
-                                                                                                                                                                                                                                                                                                                                                                                                                                                 }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                     return {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                           ...node,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                 rationale: `${node.rationale} (Quantidade ainda não levantada: sem base no escopo.)`,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                     };
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                       });
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                         return { ...proposal, nodes };
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                         }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                         
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                         type AtividadeSpec = {
+  proposal: ArquimedesEapProposal,
+  project: InitialEapProjectScope,
+): ArquimedesEapProposal {
+  const escopo = [project.name, project.descricao, project.tipoDeObra].filter(Boolean).join(" ");
+  const lidos = lerQuantitativosDoEscopo(escopo);
+  const codigosComFilhos = new Set(
+    proposal.nodes.map(node => node.parentCode).filter((code): code is string => code != null),
+  );
+  const nodes = proposal.nodes.map(node => {
+    if (!node.parentCode || !node.code || codigosComFilhos.has(node.code)) return node;
+    if (node.unit && node.plannedQuantity != null) return node;
+
+    const declarado = quantitativoDaFase(node.name, lidos);
+    if (declarado) {
+      const fora = declarado.foraDaSoma.length
+        ? " " + declarado.foraDaSoma.length + " serviço(s) desta fase estão em outra unidade e ficaram fora da soma."
+        : "";
+      return {
+        ...node,
+        unit: declarado.unidade,
+        plannedQuantity: declarado.quantidade,
+        confidence: 0.9,
+        evidence: "Escopo: " + JSON.stringify(declarado.trechos[0] ?? ""),
+        rationale: node.rationale + " (Quantidade lida do escopo: " + declarado.quantidade + " " + declarado.unidade + "." + fora + " Confirmar na revisão.)",
+      };
+    }
+
+    if (/comissionamento|documenta[cç][aã]o|entrega|desmobiliza/i.test(node.name)) {
+      return {
+        ...node,
+        unit: "vb",
+        plannedQuantity: node.plannedQuantity ?? 1,
+        evidence: "Etapa de encerramento medida por verba (1 vb).",
+      };
+    }
+
+    // Sem grandeza declarada para a fase: fica em branco, com o motivo dito.
+    // Antes daqui saía a ÁREA DA OBRA como "estimativa" para qualquer serviço em
+    // m² — e a fundação (m³) aparecia com a metragem do galpão.
+    return {
+      ...node,
+      rationale: node.rationale + " (Quantidade não declarada no escopo para esta fase; preencher na revisão.)",
+    };
+  });
+  return { ...proposal, nodes };
+}
+
+type AtividadeSpec = {
   nome: string;
   rationale: string;
   /**
