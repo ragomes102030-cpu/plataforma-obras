@@ -94,4 +94,50 @@ describe("previsão restante do cronograma", () => {
     expect(resultado.projectFinishOffset).toBe(9);
     expect(resultado.warnings.map(warning => warning.code)).toContain("PRAZO_INVIAVEL");
   });
+
+  it("distingue previsão vencida de previsão ausente e nomeia a data", () => {
+    const resultado = calcularPrevisaoDePrazo({
+      cutoffOffset: 30,
+      activities: [
+        { id: "revestimento", name: "Revestimento cerâmico — Pavimento 1", duration: 10, startOffsetDay: 0 },
+        { id: "pintura", name: "Pintura — Anexo", duration: 8, startOffsetDay: 10 },
+      ],
+      dependencies: [{ predecessorId: "revestimento", successorId: "pintura", type: "FS" }],
+      updates: [
+        {
+          activityId: "revestimento",
+          status: "em_andamento",
+          actualStartOffset: 0,
+          forecastRemainingDays: -8,
+          forecastFinishDate: "2026-11-18",
+        },
+        {
+          activityId: "pintura",
+          status: "em_andamento",
+          actualStartOffset: 10,
+          forecastRemainingDays: -3,
+          forecastFinishDate: "2026-12-01",
+        },
+      ],
+    });
+
+    expect(resultado.projectFinishOffset).toBeNull();
+    expect(resultado.unavailableReason).toContain("venceu");
+    expect(resultado.unavailableReason).toContain("18/11/2026");
+    expect(resultado.unavailableReason).toContain("01/12/2026");
+    // Não pode pedir o dado que o engenheiro já informou.
+    expect(resultado.unavailableReason).not.toMatch(/^Informe a duração restante/);
+  });
+
+  it("continua pedindo a previsão quando ela realmente não existe", () => {
+    const resultado = calcularPrevisaoDePrazo({
+      cutoffOffset: 6,
+      activities: [{ id: "alvenaria", name: "Alvenaria — Térreo", duration: 5, startOffsetDay: 0 }],
+      dependencies: [],
+      updates: [{ activityId: "alvenaria", status: "em_andamento", actualStartOffset: 0 }],
+    });
+
+    expect(resultado.projectFinishOffset).toBeNull();
+    expect(resultado.unavailableReason).toBe("Informe a duração restante ou o término estimado de Alvenaria — Térreo.");
+  });
 });

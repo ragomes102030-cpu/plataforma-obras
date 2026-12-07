@@ -14,6 +14,15 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // A suíte cria um PGlite por arquivo de integração e roda as 31 migrations
+    // dentro do `beforeEach`. Localmente esse preparo leva ~5-8 s; com 259
+    // arquivos em paralelo numa máquina de CI mais lenta ele passa dos 10 s
+    // padrão do Vitest e o hook estoura por TEMPO, não por defeito — foi o que
+    // derrubou `server/readiness-versao-aprovada.test.ts` numa execução
+    // completa que passava isolada. O limite maior não afrouxa asserção
+    // nenhuma: um travamento real continua falhando, só que em 30 s.
+    hookTimeout: 30000,
+    testTimeout: 30000,
     // `drizzle/**` entra pelo contrato do schema: o teste mora ao lado do
     // arquivo que ele trava, e sem esta linha ele simplesmente nao roda — o que
     // e pior do que nao existir, porque parece coberto.
