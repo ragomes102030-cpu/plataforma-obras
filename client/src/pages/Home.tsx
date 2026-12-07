@@ -660,7 +660,9 @@ function Obra({
         <nav className="xl-sidebar-nav">
           {GRUPOS_DA_SIDEBAR.map(grupo => (
             <div className="xl-sidebar-group" key={grupo.titulo}>
-              {!sidebarRecolhida && <div className="xl-sidebar-label">{grupo.titulo}</div>}
+              {/* Grupo de UM item não repete o nome: "HOJE / HOJE" na tela
+                  ocupava duas linhas para dizer a mesma coisa. */}
+              {!sidebarRecolhida && grupo.ids.length > 1 && <div className="xl-sidebar-label">{grupo.titulo}</div>}
               {grupo.ids.map(id => {
                 const a = ABAS.find(item => item.id === id);
                 if (!a) return null;

@@ -138,7 +138,10 @@ export function orientarFluxoPlanejamento(input: EntradaDaOrientacao) {
         "Revise duração total, atividades críticas e folgas antes de continuar.",
       ],
       abaDestino: "cpm",
-      rotuloAcao: "Calcular CPM",
+      // "Calcular CPM" era o rótulo do banner E do botão da tela: o do banner
+      // só navega, o da tela calcula. Mesmo nome, efeitos diferentes — o
+      // engenheiro clicava no banner e concluía que o cálculo não funcionava.
+      rotuloAcao: "Ir para o CPM",
       evidenciaDeResolucao: "Todas as atividades exibem cálculo CPM posterior à última alteração.",
     }));
   }
