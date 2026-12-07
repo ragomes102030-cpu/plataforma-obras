@@ -110,6 +110,7 @@ import { buildInitialEapProposal, preencherQuantidadesDaProposta } from "./const
 import { semearEapDoCatalogo } from "./construction/eap-seeder";
 import { applyEapProposalToDraft, eapProposalInput } from "./construction/eap-proposal-apply";
 import { planejarRegistroDoDia, registrarDiaInput } from "./construction/registro-do-dia";
+import { validarQuantidadeDoDia } from "../shared/registro-quantidade";
 import { ehRecusa, extrairDeDocumento } from "./construction/extrator-documento";
 import { propostaDaExtracao } from "../shared/extracao-planta";
 import { duracaoProvisoria, produtividadeProvisoriaDoServico } from "../shared/produtividade-provisoria";
@@ -2973,6 +2974,39 @@ export const appRouter = router({
           const data = valor instanceof Date ? valor.toISOString().slice(0, 10) : String(valor ?? "").slice(0, 10);
           return /^\d{4}-\d{2}-\d{2}$/.test(data) ? data : null;
         };
+
+        /**
+         * O QUE JÁ FOI EXECUTADO — de TODAS as versões do código, não só da linha.
+         *
+         * A produção é alocada pelo código da EAP (a identidade que sobrevive ao
+         * fork). Somar só o `activityId` atual deixaria lançamento de geração
+         * anterior fora da conta e o restante apareceria maior do que é.
+         */
+        const [planejado, jaExecutado] = await Promise.all([
+          db.select({ id: scheduleActivities.id, plannedQuantity: scheduleActivities.plannedQuantity })
+            .from(scheduleActivities)
+            .where(and(eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.wbsCode, atividade.wbsCode))),
+          db.select({ total: sql<string>`coalesce(sum(${productionEntries.quantity}), 0)` })
+            .from(productionEntries)
+            .innerJoin(scheduleActivities, eq(productionEntries.activityId, scheduleActivities.id))
+            .where(and(
+              eq(productionEntries.projectId, input.projectId),
+              eq(scheduleActivities.projectId, input.projectId),
+              eq(scheduleActivities.wbsCode, atividade.wbsCode),
+              eq(productionEntries.status, "confirmada"),
+              eq(productionEntries.exemplo, 0),
+            )),
+        ]);
+        const quantidadePlanejada = planejado.reduce((maior, item) => {
+          const valor = Number(item.plannedQuantity ?? 0);
+          return valor > maior ? valor : maior;
+        }, 0);
+        const erroDeQuantidade = validarQuantidadeDoDia({
+          quantidade: input.quantidade,
+          planejada: quantidadePlanejada,
+          executada: Number(jaExecutado[0]?.total ?? 0),
+        });
+        if (erroDeQuantidade) throw badRequest(erroDeQuantidade);
 
         const plano = planejarRegistroDoDia({
           input,
