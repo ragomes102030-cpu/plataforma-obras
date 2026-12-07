@@ -3001,12 +3001,6 @@ export const appRouter = router({
           const valor = Number(item.plannedQuantity ?? 0);
           return valor > maior ? valor : maior;
         }, 0);
-        const erroDeQuantidade = validarQuantidadeDoDia({
-          quantidade: input.quantidade,
-          planejada: quantidadePlanejada,
-          executada: Number(jaExecutado[0]?.total ?? 0),
-        });
-        if (erroDeQuantidade) throw badRequest(erroDeQuantidade);
 
         const plano = planejarRegistroDoDia({
           input,
@@ -3022,6 +3016,16 @@ export const appRouter = router({
           ultimaProducao: iso(ultima?.productionDate),
         });
         if (!plano.ok) throw badRequest(plano.erro);
+
+        // A quantidade é checada DEPOIS das regras do dia (data, unidade, prazo):
+        // a mensagem mais específica tem de vir primeiro. Antes desta ordem, um
+        // lançamento com unidade errada era recusado por "passa do restante".
+        const erroDeQuantidade = validarQuantidadeDoDia({
+          quantidade: input.quantidade,
+          planejada: quantidadePlanejada,
+          executada: Number(jaExecutado[0]?.total ?? 0),
+        });
+        if (erroDeQuantidade) throw badRequest(erroDeQuantidade);
 
         const gravado = await db.transaction(async tx => {
           let lancamentoId: number | null = null;
