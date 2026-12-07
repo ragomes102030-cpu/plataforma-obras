@@ -24,6 +24,7 @@ vi.mock("./db", async importOriginal => {
 });
 
 const { appRouter } = await import("./routers");
+const { abrirVersaoNovaExplicita } = await import("./construction/plan-versions");
 const { hojeNoBrasil } = await import("./construction/calendario-obra");
 const { segundaFeira } = await import("./construction/lookahead");
 let pg: PGlite;
@@ -35,6 +36,7 @@ const HOJE = hojeNoBrasil();
 describe("histórico de campo depois do fork do plano", () => {
   let caller: ReturnType<typeof appRouter.createCaller>;
   let projectId: number;
+  let donoId: number;
   let primeiraAtividade: number;
 
   beforeEach(async () => {
@@ -48,6 +50,7 @@ describe("histórico de campo depois do fork do plano", () => {
       descricao: "Reforma", tipoDeObra: "reforma", plannedStart: new Date("2026-10-05T00:00:00Z"),
     }).returning({ id: projects.id });
     projectId = obra!.id;
+  donoId = dono!.id;
     const [versao] = await db.insert(projectPlanVersions)
       .values({ projectId, versionNumber: 1, status: "approved", approvedAt: new Date() })
       .returning({ id: projectPlanVersions.id });
@@ -112,7 +115,7 @@ describe("histórico de campo depois do fork do plano", () => {
     const antes = await caller.planning.activityScheduleStatusSummary({ projectId, asOf: HOJE });
     expect(antes.activitiesWithUpdate).toBe(1);
 
-    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     expect(nova.versionNumber).toBe(2);
     const db = drizzlePglite(pg);
     const daNova = await db.select().from(scheduleActivities).where(and(
@@ -129,7 +132,7 @@ describe("histórico de campo depois do fork do plano", () => {
 
   it("o compromisso e o PPC continuam contando depois de reabrir o plano", async () => {
     await relatarEComprometer();
-    await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
 
     const lookahead = await caller.planning.lookahead({ projectId, hoje: HOJE });
     type SemanaPpc = { semana: string; ppc: number | null };

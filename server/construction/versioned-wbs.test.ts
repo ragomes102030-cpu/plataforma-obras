@@ -12,7 +12,7 @@ vi.mock("../db", async importOriginal => {
   return { ...real, getDb: async () => alvo.db };
 });
 
-const { ensureWritablePlanVersion } = await import("./plan-versions");
+const { abrirVersaoNovaExplicita, ensureWritablePlanVersion } = await import("./plan-versions");
 const { resolveWbsNodeInVersion } = await import("./versioned-wbs");
 
 type Db = NonNullable<typeof alvo.db>;
@@ -76,7 +76,10 @@ describe("resolveWbsNodeInVersion", () => {
     expect(resolved).toMatchObject({ id: nodeId, code: "1.1", versionId: writable.id });
   });
 
-  it("mapeia o ID aprovado para o clone da nova versao de trabalho", async () => {
+  it("mapeia o ID aprovado para o clone da nova versao, aberta explicitamente", async () => {
+    // Sob a regra da versão única, edição nenhuma abre versão: a nova geração só
+    // existe por ato explícito. O mapeamento por código continua valendo para
+    // esse caso (e para obra antiga com versão histórica).
     const { userId, projectId } = await criarObra();
     const v1 = await ensureWritablePlanVersion(projectId, userId);
 
@@ -98,7 +101,7 @@ describe("resolveWbsNodeInVersion", () => {
       .set({ status: "approved" })
       .where(eq(projectPlanVersions.id, v1.id));
 
-    const v2 = await ensureWritablePlanVersion(projectId, userId);
+    const v2 = await abrirVersaoNovaExplicita(projectId, userId, "teste: fork explícito para mapear por código");
     expect(v2.id).not.toBe(v1.id);
 
     const resolved = await resolveWbsNodeInVersion(db, projectId, approvedNodeId, v2.id);

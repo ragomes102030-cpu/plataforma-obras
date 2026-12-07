@@ -1,4 +1,4 @@
-ï»¿import { PGlite } from "@electric-sql/pglite";
+import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,11 +7,11 @@ import type { TrpcContext } from "./_core/context";
 import { pgliteComSchema } from "./test-helpers/pglite";
 
 /**
- * MEMÃ“RIA DE CÃLCULO DO PESO ATRAVESSA O FORK.
+ * MEMÓRIA DE CÁLCULO DO PESO ATRAVESSA O FORK.
  *
- * Na obra 28, abrir a v5 zerou o consolidado porque peso aprovado nÃ£o atravessa
- * o fork (correto: aprovaÃ§Ã£o Ã© decisÃ£o da nova versÃ£o). O problema era que a
- * MEMÃ“RIA tambÃ©m nÃ£o vinha â€” e sem memÃ³ria o peso nem pode ser aprovado, entÃ£o
+ * Na obra 28, abrir a v5 zerou o consolidado porque peso aprovado não atravessa
+ * o fork (correto: aprovação é decisão da nova versão). O problema era que a
+ * MEMÓRIA também não vinha — e sem memória o peso nem pode ser aprovado, então
  * o engenheiro tinha que redigitar 32 justificativas antes de reaprovar.
  */
 
@@ -23,11 +23,13 @@ vi.mock("./db", async importOriginal => {
 });
 
 const { appRouter } = await import("./routers");
+const { abrirVersaoNovaExplicita } = await import("./construction/plan-versions");
 let pg: PGlite;
 
-describe("fork do plano e memÃ³ria de cÃ¡lculo do peso fÃ­sico", () => {
+describe("fork do plano e memória de cálculo do peso físico", () => {
   let caller: ReturnType<typeof appRouter.createCaller>;
   let projectId: number;
+  let donoId: number;
   let atividadeId: number;
 
   beforeEach(async () => {
@@ -41,6 +43,7 @@ describe("fork do plano e memÃ³ria de cÃ¡lculo do peso fÃ­sico", () => {
       descricao: "Escopo", tipoDeObra: "reforma", plannedStart: new Date("2027-01-11T00:00:00Z"),
     }).returning({ id: projects.id });
     projectId = obra.id;
+  donoId = dono!.id;
 
     const [versao] = await db.insert(projectPlanVersions)
       .values({ projectId, versionNumber: 1, status: "approved", approvedAt: new Date() })
@@ -50,11 +53,11 @@ describe("fork do plano e memÃ³ria de cÃ¡lculo do peso fÃ­sico", () => {
       .returning({ id: wbsNodes.id });
     const [atividade] = await db.insert(scheduleActivities).values({
       projectId, versionId: versao!.id, wbsNodeId: no!.id, wbsCode: "1.1", name: "Alvenaria",
-      phase: "ExecuÃ§Ã£o", startOffset: 0, durationDays: 3, plannedQuantity: "10.000", unit: "m2",
+      phase: "Execução", startOffset: 0, durationDays: 3, plannedQuantity: "10.000", unit: "m2",
       earlyStart: 0, earlyFinish: 3, cpmCalculatedAt: new Date(),
       physicalWeight: "100.000000",
       physicalWeightApprovedAt: new Date(),
-      physicalWeightEvidence: "MemÃ³ria FIS-1: 10 mÂ² Ã— 0,55 hh/mÂ² = 5,5 hh de 5,5 hh totais = 100%.",
+      physicalWeightEvidence: "Memória FIS-1: 10 m² × 0,55 hh/m² = 5,5 hh de 5,5 hh totais = 100%.",
     }).returning({ id: scheduleActivities.id });
     atividadeId = atividade!.id;
 
@@ -69,8 +72,8 @@ describe("fork do plano e memÃ³ria de cÃ¡lculo do peso fÃ­sico", () => {
     estado.db = null;
   });
 
-  it("a nova versÃ£o herda o peso como proposta E a memÃ³ria de cÃ¡lculo", async () => {
-    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+  it("a nova versão herda o peso como proposta E a memória de cálculo", async () => {
+    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     expect(nova.versionNumber).toBe(2);
 
     const db = drizzlePglite(pg);
@@ -78,13 +81,13 @@ describe("fork do plano e memÃ³ria de cÃ¡lculo do peso fÃ­sico", () => {
     const daNova = atividades.find(item => item.versionId === nova.id)!;
 
     expect(daNova.physicalWeight).toBe("100.000000");
-    expect(String(daNova.physicalWeightEvidence)).toContain("MemÃ³ria FIS-1");
-    // AprovaÃ§Ã£o NÃƒO atravessa: Ã© decisÃ£o da nova versÃ£o.
+    expect(String(daNova.physicalWeightEvidence)).toContain("Memória FIS-1");
+    // Aprovação NÃO atravessa: é decisão da nova versão.
     expect(daNova.physicalWeightApprovedAt).toBeNull();
   });
 
-  it("com a memÃ³ria herdada, reaprovar o peso na nova versÃ£o funciona sem redigitar", async () => {
-    await caller.planning.abrirVersaoDeTrabalho({ projectId });
+  it("com a memória herdada, reaprovar o peso na nova versão funciona sem redigitar", async () => {
+    await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     const resultado = await caller.planning.aprovarPesosFisicos({ projectId });
     expect(resultado.approved).toBe(true);
   });

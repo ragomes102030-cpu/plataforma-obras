@@ -149,7 +149,8 @@ export function AbaBaseline({ projetoId }: Props) {
           <h2>Congelar a linha de base do planejamento</h2>
           <p>
             A baseline registra uma fotografia das datas e durações calculadas para
-            comparar o planejado com o realizado. Ela não substitui a EAP aprovada e não altera a versão de trabalho.
+            comparar o planejado com o realizado. Ela não substitui a EAP aprovada e não abre versão nova:
+            o plano continua sendo corrigido na versão em vigor, e a baseline fica congelada como referência.
           </p>
         </div>
       </header>
@@ -174,9 +175,9 @@ export function AbaBaseline({ projetoId }: Props) {
         <div className="pl-planejamento-box">
           <div className="pl-planejamento-box-head">
             <div>
-              <strong>Aprovação da versão de trabalho pendente</strong>
+              <strong>Aprovação da versão em vigor pendente</strong>
               <span>
-                {numeroVersao ? `A versão de trabalho v${numeroVersao} está em rascunho. ` : ""}
+                {numeroVersao ? `A versão v${numeroVersao} ainda não foi aprovada. ` : ""}
                 {plano.data?.canCreateActivities
                   ? "O escopo herdado da EAP aprovada está preservado. Revise e aprove esta versão do planejamento antes de capturar a baseline."
                   : "Revise e aprove a EAP desta versão antes de capturar a baseline."}

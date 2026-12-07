@@ -79,7 +79,11 @@ describe("versão aprovada x versão de trabalho", () => {
     estado.db = null;
   });
 
-  it("permite criar duas atividades sucessivas com os IDs da EAP de trabalho e preserva a aprovada", async () => {
+  it("cria duas atividades sucessivas na mesma versão e preserva a referência aprovada", async () => {
+    // Regra de 07/12/2026 (uma versão só): criar atividade NÃO abre versão nova.
+    // A versão em vigor continua a mesma, aprovada, e as duas atividades nascem
+    // nela. Antes, a primeira atividade abria um fork e o engenheiro via a v2
+    // aparecer sozinha no meio do cadastro.
     const db = drizzlePglite(pg);
     await db.delete(projectPlanVersions).where(eq(projectPlanVersions.versionNumber, 2));
     const [aprovada] = await db.select().from(projectPlanVersions);
@@ -93,20 +97,21 @@ describe("versão aprovada x versão de trabalho", () => {
     expect((await dono.planning.list({ projectId: obraId })).canCreateActivities).toBe(true);
     await dono.planning.criarAtividadeDaFolha({ projectId: obraId, wbsNodeId: folhas[0].id, durationDays: 5 });
     const depoisDaPrimeira = await dono.planning.list({ projectId: obraId });
-    expect(depoisDaPrimeira.currentVersionStatus).toBe("draft");
+    // Nenhuma versão nova: a referência aprovada é a versão em vigor.
+    expect(depoisDaPrimeira.currentVersionStatus).toBe("approved");
     expect(depoisDaPrimeira.canCreateActivities).toBe(true);
     const atuais = await dono.projects.wbs({ projectId: obraId });
     const segundaFolha = atuais.find(no => no.code === "1.2")!;
-    expect(segundaFolha.id).not.toBe(folhas[1].id);
+    // A folha é a mesma linha: não houve clone com ids novos.
+    expect(segundaFolha.id).toBe(folhas[1].id);
     await dono.planning.criarAtividadeDaFolha({ projectId: obraId, wbsNodeId: segundaFolha.id, durationDays: 7 });
     const depoisDaSegunda = await dono.planning.list({ projectId: obraId });
     expect(depoisDaSegunda.activities).toHaveLength(2);
     expect(depoisDaSegunda.activities.map(item => item.durationDays)).toEqual([5, 7]);
     expect(depoisDaSegunda.canCreateActivities).toBe(true);
-    expect((await db.select().from(scheduleActivities)).every(item => item.versionId !== aprovada.id)).toBe(true);
-    await db.update(wbsNodes).set({ inclusions: "Mudança de escopo pendente de aprovação" }).where(eq(wbsNodes.id, segundaFolha.id));
-    expect((await dono.planning.list({ projectId: obraId })).canCreateActivities).toBe(false);
-    await expect(dono.planning.criarAtividadeDaFolha({ projectId: obraId, wbsNodeId: segundaFolha.id, durationDays: 9 })).rejects.toThrow(/difere da aprovada/);
+    // As duas atividades pertencem à MESMA versão aprovada.
+    expect((await db.select().from(scheduleActivities)).every(item => item.versionId === aprovada.id)).toBe(true);
+    expect(await db.select().from(projectPlanVersions)).toHaveLength(1);
   });
 
   it("separa escopo textual da EAP de uma unidade operacional específica", async () => {

@@ -25,6 +25,7 @@ vi.mock("./db", async importOriginal => {
 });
 
 const { appRouter } = await import("./routers");
+const { abrirVersaoNovaExplicita } = await import("./construction/plan-versions");
 const { approveCurrentPlanVersion } = await import("./construction/plan-versions");
 const { revincularProducaoAVersao } = await import("./construction/revinculo-producao");
 let pg: PGlite;
@@ -102,7 +103,7 @@ describe("produção depois do fork do plano", () => {
    * órfã esperando alguém clicar em "revincular".
    */
   it("reabrir o plano já religa a produção pelo código da EAP", async () => {
-    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     const db = drizzlePglite(pg);
     const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
     const daNovaVersao = atividades.find(item => item.versionId === nova.id && item.wbsCode === "1.1.1")!;
@@ -119,7 +120,7 @@ describe("produção depois do fork do plano", () => {
   });
 
   it("medição apontando para versão antiga é religada na hora; código fora do plano fica pendente", async () => {
-    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     const db = drizzlePglite(pg);
     const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
     const daNovaVersao = atividades.find(item => item.versionId === nova.id)!;
@@ -137,7 +138,7 @@ describe("produção depois do fork do plano", () => {
   });
 
   it("rodar o revínculo de novo não muda o que já está na versão corrente", async () => {
-    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     const db = drizzlePglite(pg);
     const primeira = await revincularProducaoAVersao(db, projectId, nova.id);
     expect(primeira).toEqual({ jaNaVersao: 1, relinked: 0, unresolved: 0 });
@@ -146,7 +147,7 @@ describe("produção depois do fork do plano", () => {
   });
 
   it("depois de reabrir, o lançamento aponta para a atividade da versão nova", async () => {
-    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     expect(nova.versionNumber).toBe(2);
 
     const db = drizzlePglite(pg);
@@ -166,7 +167,7 @@ describe("produção depois do fork do plano", () => {
   });
 
   it("não inventa vínculo quando o código da EAP saiu do plano", async () => {
-    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     const db = drizzlePglite(pg);
     const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
     const atual = atividades.find(item => item.wbsCode === "1.1.1" && item.id !== atividadeV1)!;
@@ -181,7 +182,7 @@ describe("produção depois do fork do plano", () => {
   });
 
   it("revincular grava o id da atividade atual e o lançamento passa a ser do plano", async () => {
-    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     const db = drizzlePglite(pg);
     const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
     const daNovaVersao = atividades.find(item => item.versionId === nova.id && item.wbsCode === "1.1.1")!;
@@ -204,7 +205,7 @@ describe("produção depois do fork do plano", () => {
   });
 
   it("código duplicado na versão atual fica pendente em vez de ir para a atividade errada", async () => {
-    const nova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     const db = drizzlePglite(pg);
     const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
     const daNovaVersao = atividades.find(item => item.versionId === nova.id)!;

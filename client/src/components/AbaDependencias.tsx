@@ -46,7 +46,7 @@ export function AbaDependencias({ projetoId }: Props) {
   } | null>(null);
   const abrirVersao = trpc.planning.abrirVersaoDeTrabalho.useMutation({
     onSuccess: async result => {
-      setMensagem(`Versão de trabalho v${result.versionNumber} aberta. A versão aprovada foi preservada; os vínculos agora podem ser editados.`);
+      setMensagem(`Versão em vigor: v${result.versionNumber}. A rede é editada nela mesma — nenhuma versão nova é criada por correção.`);
       setPred("");
       setSucc("");
       await revalidarPlanejamentoDaObra(utils, projetoId);
@@ -208,15 +208,12 @@ export function AbaDependencias({ projetoId }: Props) {
 
       {plano.data?.currentVersionStatus === "approved" && plano.data.hasApprovedEap && (
         <div className="pl-planejamento-box">
-          <strong>Versão aprovada — a rede muda em versão de trabalho</strong>
+          <strong>Versão em vigor — a rede muda nela mesma</strong>
           <p className="pl-planejamento-vazio">
-            Dependência é compromisso de prazo: registrar ou remover vínculo abre a versão de trabalho sozinho, pelo
-            código da EAP. A versão aprovada e a baseline continuam congeladas para comparação, e a produção já lançada
-            acompanha a atividade. O botão abaixo só abre a versão antes, quando você quiser revisar a rede inteira.
+            Dependência é compromisso de prazo: registrar ou remover vínculo grava na versão em vigor, com o registro do
+            que mudou, e a baseline já capturada continua congelada como estava — a divergência aparece na comparação com
+            a baseline. Nenhuma versão nova é criada por isso.
           </p>
-          <button type="button" className="pl-planejamento-secondary" onClick={() => abrirVersao.mutate({ projectId: projetoId })} disabled={abrirVersao.isPending}>
-            {abrirVersao.isPending ? "Abrindo versão…" : "Abrir versão de trabalho"}
-          </button>
         </div>
       )}
 

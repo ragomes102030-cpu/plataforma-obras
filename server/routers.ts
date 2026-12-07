@@ -6951,33 +6951,35 @@ export const appRouter = router({
           .limit(1);
 
         /**
-         * Onde esta edição cai — decidido pela regra do domínio
-         * (`construction/edicao-em-vigor`):
-         *   • dado de medição sem produção → na versão aprovada, com auditoria;
-         *   • prazo/marco, ou medição com produção → versão de trabalho, aberta
-         *     aqui mesmo (o engenheiro não precisa saber que ela existe).
+         * Onde esta edição cai (`construction/edicao-em-vigor`) — regra de
+         * 07/12/2026: UMA VERSÃO SÓ. Toda correção é gravada na versão em vigor.
+         * A única "rota" é a linha que veio de uma versão histórica: ela é
+         * reencontrada na versão corrente pelo código da EAP. Nenhum ramo aqui
+         * cria versão.
          */
         const decisaoDeEdicao = decidirEdicaoDaAtividade({
           campo: input.campo,
           statusDaVersao: versaoCorrente.status,
           temProducaoConfirmada: Boolean(producaoDoServico),
+          versaoEmVigor: versaoCorrente.versionNumber,
         });
         let versaoDeTrabalho: number | null = null;
-        if (
-          decisaoDeEdicao.destino === "versao_de_trabalho" &&
-          versaoCorrente.status !== "draft" &&
-          versaoCorrente.status !== "proposed"
-        ) {
-          const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
-          const [naVersaoDeTrabalho] = await db.select().from(scheduleActivities).where(and(
+        if (decisaoDeEdicao.destino === "versao_vigente") {
+          // A linha é de uma geração anterior: acha a gêmea na versão em vigor
+          // pelo códigO da EAP. `ensureWritablePlanVersion` aqui REUSA a versão
+          // existente (nunca cria) e ainda adota eventuais nós órfãos.
+          const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id, {
+            acao: `correção de ${input.campo} em ${activity.wbsCode}`,
+          });
+          const [naVersaoEmVigor] = await db.select().from(scheduleActivities).where(and(
             eq(scheduleActivities.projectId, input.projectId),
             eq(scheduleActivities.versionId, writable.id),
             eq(scheduleActivities.wbsCode, activity.wbsCode),
           )).limit(1);
-          if (!naVersaoDeTrabalho) {
-            throw conflict(`Não foi possível localizar ${activity.wbsCode} na versão de trabalho v${writable.versionNumber}.`);
+          if (!naVersaoEmVigor) {
+            throw conflict(`Não foi possível localizar ${activity.wbsCode} na versão em vigor v${writable.versionNumber}.`);
           }
-          activity = naVersaoDeTrabalho;
+          activity = naVersaoEmVigor;
           versaoDeTrabalho = writable.versionNumber;
         }
         const editadoNaVersaoAprovada =
@@ -7152,12 +7154,13 @@ export const appRouter = router({
               before,
               after: { ...before, ...patch, cpmInvalidated: invalidatesCpm },
               cpmInvalidated: invalidatesCpm,
-              // Por que gravou aqui: edição em vigor (versão aprovada) ou versão
-              // de trabalho aberta na hora. A trilha tem de responder isso sem
-              // depender de quem estava olhando a tela.
+              // Por que gravou aqui e em qual versão: a trilha tem de responder
+              // "o que mudou e em que versão" sem depender de quem olhava a tela.
               alterouVersaoAprovada: editadoNaVersaoAprovada,
               versaoDeTrabalhoAberta: versaoDeTrabalho,
+              versaoEmVigor: versaoCorrente.versionNumber,
               motivoDaDecisao: decisaoDeEdicao.motivo,
+              resumoDaMudanca: decisaoDeEdicao.resumo,
               updatedAt: new Date().toISOString(),
             },
           });
@@ -7167,8 +7170,13 @@ export const appRouter = router({
         return {
           updated: true as const,
           cpmInvalidated: invalidatesCpm,
-          // A tela repete isto: onde a edição caiu e por quê.
+          // A tela repete isto: o que mudou, em qual versão, e o que isso faz
+          // com a produção já confirmada e com a baseline.
           motivo: decisaoDeEdicao.motivo,
+          resumo: decisaoDeEdicao.resumo,
+          avisoDeProducaoConfirmada: decisaoDeEdicao.avisoDeProducaoConfirmada,
+          alteraReferenciaDaBaseline: decisaoDeEdicao.alteraReferenciaDaBaseline,
+          versaoEmVigor: versaoCorrente.versionNumber,
           editadoNaVersaoAprovada,
           versaoDeTrabalhoAberta: versaoDeTrabalho,
           versaoDaEdicao: activity.versionId,

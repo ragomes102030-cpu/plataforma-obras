@@ -141,16 +141,22 @@ export function PainelPlanejamento({ projetoId }: Props) {
           return next;
         });
       }
-      // Onde a edição caiu e por quê. Antes a tela só dizia "salvo" e o
-      // engenheiro descobria depois que a versão aprovada estava congelada.
-      const ondeEditou = resultado.versaoDeTrabalhoAberta != null || resultado.editadoNaVersaoAprovada
-        ? ` ${resultado.motivo}`
-        : "";
-      setMensagem(
-        (resultado.cpmInvalidated
-          ? "Atividade atualizada. O CPM ficou desatualizado e precisa ser recalculado antes da baseline."
-          : "Atividade atualizada.") + ondeEditou
-      );
+      // O que mudou e em qual versão. Antes a tela dizia só "salvo", e o
+      // engenheiro descobria depois que a versão aprovada estava congelada —
+      // ou que uma versão nova tinha nascido sem ele pedir.
+      const partes = [
+        resultado.cpmInvalidated
+          ? "Atividade atualizada. O CPM ficou desatualizado e precisa ser recalculado."
+          : `Alterado na versão v${resultado.versaoEmVigor ?? "—"} (em vigor).`,
+      ];
+      if (resultado.resumo) partes.push(resultado.resumo);
+      if (resultado.avisoDeProducaoConfirmada) {
+        partes.push("Esta atividade já tem produção confirmada: o avanço medido passa a ser lido sobre a nova base — confira o Controle.");
+      }
+      if (resultado.alteraReferenciaDaBaseline) {
+        partes.push("A baseline vigente não muda; a divergência aparece na comparação com a baseline.");
+      }
+      setMensagem(partes.join(" "));
       await Promise.all([
         utils.planning.list.invalidate({ projectId: projetoId }),
         utils.planning.grade.invalidate({ projectId: projetoId }),
@@ -569,10 +575,11 @@ export function PainelPlanejamento({ projetoId }: Props) {
       {mensagem && <div className="pl-atividades-alerta" role="alert" data-testid="mensagem-atividades">{mensagem}</div>}
       {plano.data?.currentVersionStatus === "approved" && activities.length > 0 && (
         <div className="pl-atividades-alerta" role="status">
-          <strong>Versão aprovada, editável no que importa.</strong> Unidade, quantidade, duração, produtividade e peso
-          corrigem aqui mesmo, sem abrir versão e sem nova baseline — fica registrado na auditoria. Só prazo declarado e
-          dependência abrem versão de trabalho; com produção já confirmada na atividade, o sistema abre a versão de
-          trabalho sozinho para não reescrever o realizado.
+          <strong>Uma versão só, editável no que precisar.</strong> Unidade, quantidade, duração, produtividade, peso,
+          início declarado e dependência corrigem aqui mesmo, na versão em vigor, sem abrir versão e sem nova baseline —
+          fica registrado na auditoria com a versão em que a mudança caiu. Com produção já confirmada, a medição continua
+          ligada pelo código da EAP: o avanço passa a ser lido sobre a nova base, mas o realizado não é reescrito nem
+          duplicado.
         </div>
       )}
       {activities.length > 0 && <details className="pl-atividades-fisico-opcional">

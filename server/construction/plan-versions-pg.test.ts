@@ -297,38 +297,39 @@ describe("versão do plano: o que o painel conta", () => {
     ).toBe(0);
   });
 
-  it("mantém a versão anterior aprovada se a nova aprovação falhar", async () => {
+  it("aprovar de novo não cria versão: a versão em vigor é a mesma e a aprovação é idempotente", async () => {
+    // UMA VERSÃO SÓ (07/12/2026): aprovar não é um ciclo que gera v+1. A versão
+    // em vigor já existe e continua sendo ela; aprovar de novo devolve a mesma,
+    // dizendo que já estava em vigor. Antes, a segunda aprovação estourava
+    // "Versão de trabalho indisponível" — e era esse erro que empurrava o
+    // sistema a abrir uma versão nova a cada correção.
     const { projectId, userId } = await criarObra();
     await semearPlano(projectId);
     const primeira = await ensureWritablePlanVersion(projectId, userId);
     const decisao = await criarDecisao(projectId, userId);
     await approveCurrentPlanVersion(projectId, decisao, userId);
 
-    const nova = await ensureWritablePlanVersion(projectId, userId);
-    expect(nova.id).not.toBe(primeira.id);
+    const depois = await ensureWritablePlanVersion(projectId, userId);
+    expect(depois.id).toBe(primeira.id);
+    expect(depois.versionNumber).toBe(1);
 
-    // ID inválido: a chave estrangeira deve falhar na SEGUNDA atualização.
-    // A transação precisa reverter também o superseded da versão anterior.
-    await expect(
-      approveCurrentPlanVersion(projectId, 999999999, userId)
-    ).rejects.toThrow();
+    const deNovo = await approveCurrentPlanVersion(projectId, decisao, userId);
+    expect(deNovo.id).toBe(primeira.id);
+    expect(deNovo.jaEstavaEmVigor).toBe(true);
 
-    const statuses = await db
+    const todas = await db
       .select({ id: projectPlanVersions.id, status: projectPlanVersions.status })
       .from(projectPlanVersions)
       .where(eq(projectPlanVersions.projectId, projectId));
-    expect(statuses.find(v => v.id === primeira.id)?.status).toBe("approved");
-    expect(statuses.find(v => v.id === nova.id)?.status).toBe("draft");
+    expect(todas).toHaveLength(1);
   });
 
-  it("a versão aprovada é reaberta como draft e a anterior vira superseded", async () => {
-    // A regra de reabertura: aprovado não é gravável. A próxima escrita cria
-    // v+1. Este teste existe porque a adoção de órfãos agora acontece nos DOIS
-    // caminhos — se alguém voltar a pular a adoção no `create`, este é o teste
-    // que accuse, porque a criação de v+1 é o caminho que roda a segunda vez.
+  it("a versão aprovada recebe a correção no lugar: nenhuma versão nova nasce", async () => {
+    // A regra: correção pequena não cria v2, v3, v4. A versão em vigor é a única
+    // e é nela que a escrita cai — com auditoria, não com fork.
     const { projectId, userId } = await criarObra();
     await semearPlano(projectId);
-    await ensureWritablePlanVersion(projectId, userId);
+    const primeira = await ensureWritablePlanVersion(projectId, userId);
     await db
       .update(projectPlanVersions)
       .set({ status: "approved" })
@@ -338,9 +339,18 @@ describe("versão do plano: o que o painel conta", () => {
       .set({ versionId: null })
       .where(eq(wbsNodes.projectId, projectId));
 
-    const reaberta = await ensureWritablePlanVersion(projectId, userId);
-    expect(reaberta.versionNumber).toBe(2);
-    expect(reaberta.status).toBe("draft");
+    const depois = await ensureWritablePlanVersion(projectId, userId);
+    expect(depois.id).toBe(primeira.id);
+    expect(depois.versionNumber).toBe(1);
+    expect(depois.criadaAgora).toBe(false);
+    // A adoção de órfãos continua acontecendo no caminho de reuso.
     expect((await orfaosCountados(projectId)).wbs).toBe(0);
+
+    const todas = await db
+      .select({ id: projectPlanVersions.id, status: projectPlanVersions.status })
+      .from(projectPlanVersions)
+      .where(eq(projectPlanVersions.projectId, projectId));
+    expect(todas).toHaveLength(1);
+    expect(todas[0]!.status).toBe("approved");
   });
 });
