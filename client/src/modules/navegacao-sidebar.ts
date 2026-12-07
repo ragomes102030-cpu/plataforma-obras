@@ -13,7 +13,7 @@ import type { IdDaAba } from "./abas";
  * ORDEM DE PLANEJAMENTO (revisão de 07/12/2026, olhando a obra de ponta a ponta):
  *
  *   escopo → documentos → EAP → atividades → dependências → CPM → baseline
- *   → cronograma / Gantt / Linha de Balanço (as três VISTAS do mesmo cronograma)
+ *   → [VISTAS DO CRONOGRAMA: cronograma · Gantt · Linha de Balanço]
  *
  * O que mudou e por quê:
  *   • DASHBOARD saiu de Planejar e foi para Acompanhar. Painel de indicadores
@@ -21,7 +21,9 @@ import type { IdDaAba } from "./abas";
  *     acompanhamento, não etapa de planejamento.
  *   • DOCUMENTOS entrou em Planejar, logo depois do escopo: é de onde sai a
  *     planta que vira EAP. Estava em "Suprimentos e governança", longe do uso.
- *   • RISCOS ficou junto de Suprimentos: os dois são governança do contrato.
+ *   • CRONOGRAMA, GANTT e LINHA DE BALANÇO saíram da lista de etapas e viraram
+ *     um bloco próprio: são TRÊS VISTAS do mesmo cronograma, não três passos.
+ *     Como itens irmãos de CPM e Baseline, pareciam etapas a executar.
  *   • "SUPRIMENTOS E GOVERNANÇA" deixou de listar Documentos (que mudou de
  *     grupo) para não prometer o que não tem.
  */
@@ -32,8 +34,9 @@ export const GRUPOS_DA_SIDEBAR: ReadonlyArray<{
   { titulo: "HOJE", ids: ["hoje"] },
   {
     titulo: "PLANEJAR",
-    ids: ["escopo", "documentos", "eap", "atividades", "dependencias", "cpm", "baseline", "cronograma", "gantt", "linha-balanco"],
+    ids: ["escopo", "documentos", "eap", "atividades", "dependencias", "cpm", "baseline"],
   },
+  { titulo: "VISTAS DO CRONOGRAMA", ids: ["cronograma", "gantt", "linha-balanco"] },
   { titulo: "ACOMPANHAR", ids: ["acompanhar", "dashboard", "producao", "curva-s"] },
   { titulo: "CUSTOS E FINANÇAS", ids: ["financeiro"] },
   { titulo: "SUPRIMENTOS E GOVERNANÇA", ids: ["suprimentos", "riscos"] },

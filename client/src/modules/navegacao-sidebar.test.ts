@@ -23,7 +23,7 @@ describe("hierarquia da navegação da obra", () => {
     expect(grupoDe("escopo")).toBe("PLANEJAR");
     expect(grupoDe("documentos")).toBe("PLANEJAR");
     expect(grupoDe("cpm")).toBe("PLANEJAR");
-    expect(grupoDe("gantt")).toBe("PLANEJAR");
+    expect(grupoDe("gantt")).toBe("VISTAS DO CRONOGRAMA");
     expect(grupoDe("acompanhar")).toBe("ACOMPANHAR");
     expect(grupoDe("producao")).toBe("ACOMPANHAR");
     expect(grupoDe("curva-s")).toBe("ACOMPANHAR");
@@ -32,20 +32,28 @@ describe("hierarquia da navegação da obra", () => {
   });
 
   /**
-   * Revisão de 07/12/2026: painel de indicadores não é etapa de planejamento, e
-   * a planta é a ENTRADA do planejamento — o engenheiro abre Documentos antes da
-   * EAP, não depois do orçamento.
+   * Revisão de 07/12/2026: painel de indicadores não é etapa de planejamento;
+   * a planta é a ENTRADA do planejamento; e Cronograma/Gantt/LOB são três VISTAS
+   * do mesmo cronograma, não três etapas a executar depois da baseline.
    */
   it("planejar segue a ordem em que se planeja uma obra", () => {
     const planejar = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "PLANEJAR")!.ids;
     expect([...planejar]).toEqual([
-      "escopo", "documentos", "eap", "atividades", "dependencias",
-      "cpm", "baseline", "cronograma", "gantt", "linha-balanco",
+      "escopo", "documentos", "eap", "atividades", "dependencias", "cpm", "baseline",
     ]);
     // O painel é leitura de acompanhamento.
     const acompanhar = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "ACOMPANHAR")!.ids;
     expect(acompanhar).toContain("dashboard");
     expect(planejar).not.toContain("dashboard");
+  });
+
+  it("as três vistas do cronograma ficam num bloco próprio, fora da lista de etapas", () => {
+    const vistas = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "VISTAS DO CRONOGRAMA")!.ids;
+    expect([...vistas]).toEqual(["cronograma", "gantt", "linha-balanco"]);
+    const planejar = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "PLANEJAR")!.ids;
+    for (const vista of ["cronograma", "gantt", "linha-balanco"]) {
+      expect(planejar).not.toContain(vista);
+    }
   });
 
   it("a primeira aba do registro é Hoje — a tela de entrada", () => {
