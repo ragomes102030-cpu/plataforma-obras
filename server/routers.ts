@@ -9256,6 +9256,14 @@ export const appRouter = router({
         const nodes = allNodes.filter(node=>!parentIds.has(node.id) && isTerminalEapNode(node.nodeType));
         const existing = await db.select({wbsCode:scheduleActivities.wbsCode}).from(scheduleActivities).where(and(eq(scheduleActivities.projectId,input.projectId),activityVersionScope));
         const existingCodes = new Set(existing.map(row=>row.wbsCode));
+        // Nome do nó pai por código: é o que a proposta mostra como frente.
+        const nomePorCodigo = new Map(allNodes.map(item => [item.code, item.name]));
+        const nomeDaEtapaPorCodigo = (node: { code: string; parentId: number | null }) => {
+          const doPai = allNodes.find(item => item.id === node.parentId)?.name?.trim();
+          if (doPai) return doPai;
+          const codigoDaEtapa = node.code.split(".").slice(0, 2).join(".");
+          return nomePorCodigo.get(codigoDaEtapa)?.trim() || null;
+        };
         const pending = nodes.filter(node=>!existingCodes.has(node.code)).map(node=>{
           const quantidade = node.plannedQuantity == null ? null : Number(node.plannedQuantity);
           // Planta e planilha entregam QUANTIDADE; o cronograma precisa de
@@ -9279,7 +9287,10 @@ export const appRouter = router({
             eapNodeId:canCreateFromApprovedEap ? approvedNodeByCode.get(node.code)?.id ?? node.id : node.id,
             wbsCode:node.code,
             name:node.name,
-            phase:node.level>2?node.code.split(".").slice(0,2).join("."):node.code,
+            // Frente/disciplina é o NOME da etapa que contém o serviço. Antes
+            // vinha o código da EAP ("1.1"), que o engenheiro lê como número de
+            // item, não como frente de trabalho.
+            phase:nomeDaEtapaPorCodigo(node),
             requiresDecompositionReview:true,
             duration:duracao,
             // Sem quantidade não há conta: mostrar "6 pt/dia" numa linha que não

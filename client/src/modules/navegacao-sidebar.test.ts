@@ -11,16 +11,17 @@ describe("hierarquia da navegação da obra", () => {
   });
 
   /**
-   * TRÊS TELAS, COMO O RAMON PEDIU: Hoje, Planejar e Acompanhar.
+   * TRÊS TELAS: Hoje, Planejar e Acompanhar.
    *
-   * As abas técnicas continuam existindo dentro de Planejar/Acompanhar — o
-   * agrupamento não tira funcionalidade de ninguém, só organiza por momento de
-   * uso: o dia, o planejamento e o acompanhamento.
+   * Planejar segue a ORDEM DE PLANEJAMENTO — escopo, documentos (a planta vira
+   * EAP), EAP, atividades, dependências, CPM, baseline e as três vistas do
+   * cronograma. Acompanhar lê o que aconteceu: painel, produção e curva.
    */
   it("abre em HOJE e separa Planejar de Acompanhar", () => {
     const grupoDe = (id: string) => GRUPOS_DA_SIDEBAR.find(grupo => grupo.ids.includes(id))?.titulo;
     expect(grupoDe("hoje")).toBe("HOJE");
     expect(grupoDe("escopo")).toBe("PLANEJAR");
+    expect(grupoDe("documentos")).toBe("PLANEJAR");
     expect(grupoDe("cpm")).toBe("PLANEJAR");
     expect(grupoDe("gantt")).toBe("PLANEJAR");
     expect(grupoDe("acompanhar")).toBe("ACOMPANHAR");
@@ -28,7 +29,23 @@ describe("hierarquia da navegação da obra", () => {
     expect(grupoDe("curva-s")).toBe("ACOMPANHAR");
     expect(grupoDe("financeiro")).toBe("CUSTOS E FINANÇAS");
     expect(grupoDe("riscos")).toBe("SUPRIMENTOS E GOVERNANÇA");
-    expect(grupoDe("documentos")).toBe("SUPRIMENTOS E GOVERNANÇA");
+  });
+
+  /**
+   * Revisão de 07/12/2026: painel de indicadores não é etapa de planejamento, e
+   * a planta é a ENTRADA do planejamento — o engenheiro abre Documentos antes da
+   * EAP, não depois do orçamento.
+   */
+  it("planejar segue a ordem em que se planeja uma obra", () => {
+    const planejar = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "PLANEJAR")!.ids;
+    expect([...planejar]).toEqual([
+      "escopo", "documentos", "eap", "atividades", "dependencias",
+      "cpm", "baseline", "cronograma", "gantt", "linha-balanco",
+    ]);
+    // O painel é leitura de acompanhamento.
+    const acompanhar = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "ACOMPANHAR")!.ids;
+    expect(acompanhar).toContain("dashboard");
+    expect(planejar).not.toContain("dashboard");
   });
 
   it("a primeira aba do registro é Hoje — a tela de entrada", () => {

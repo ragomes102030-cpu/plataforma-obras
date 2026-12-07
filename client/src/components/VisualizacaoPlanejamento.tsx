@@ -563,7 +563,12 @@ function Gantt({
     let atividades = 0;
     let peso = 0;
     let ponderado = 0;
-    let pesosEAfericoesCompletos = true;
+    // Serviço sem produção confirmada entra como ZERO executado, não derruba o
+    // agregado. Antes, uma única atividade sem medição devolvia null e o cabeçalho
+    // dizia "Sem agregado físico" para uma obra com 7 pesos aprovados e produção
+    // lançada (teste ao vivo de 07/12/2026, obra 49). O número passa a vir com o
+    // aviso de que só a produção confirmada conta.
+    let algumSemProducao = false;
     let primeiro = "";
     let ultimo = "";
     const andar = (nos: typeof arvore) => {
@@ -577,19 +582,19 @@ function Gantt({
         }
         atividades += 1;
         const pesoAprovado = Number(no.linha?.pesoFisico);
-        if (!no.progressoDisponivel || no.linha?.pesoFisicoAprovado !== true || !(pesoAprovado > 0)) {
-          pesosEAfericoesCompletos = false;
-          continue;
-        }
+        const quantidade = Number(no.linha?.quantidade ?? 0);
+        if (no.linha?.pesoFisicoAprovado !== true || !(pesoAprovado > 0) || !(quantidade > 0)) continue;
+        if (!no.progressoDisponivel) algumSemProducao = true;
         peso += pesoAprovado;
-        ponderado += no.progresso * pesoAprovado;
+        ponderado += (no.progressoDisponivel ? no.progresso : 0) * pesoAprovado;
       }
     };
     andar(arvore);
     return {
       atividades,
       etapas: total - atividades,
-      executado: peso === 0 || !pesosEAfericoesCompletos ? null : ponderado / peso,
+      executado: peso === 0 ? null : ponderado / peso,
+      parcial: algumSemProducao,
       inicio: primeiro || dados.start,
       fim: ultimo || dados.end,
     };
@@ -795,7 +800,7 @@ function Gantt({
             <span>{resumoDoPlano.atividades} atividades</span>
             <span>{resumoDoPlano.etapas} etapas</span>
             <span>término {fmtComAno(resumoDoPlano.fim, true)}</span>
-            <span className="pg-visao-destaque">{resumoDoPlano.executado == null ? "Sem agregado físico" : `${Math.round(resumoDoPlano.executado)}% executado`}</span>
+            <span className="pg-visao-destaque">{resumoDoPlano.executado == null ? "Sem agregado físico" : `${Math.round(resumoDoPlano.executado)}% executado${resumoDoPlano.parcial ? " (parcial)" : ""}`}</span>
           </span>
         </button>
         {visaoAberta && (
@@ -814,7 +819,7 @@ function Gantt({
             </div>
             <div>
               <dt>Executado</dt>
-              <dd>{resumoDoPlano.executado == null ? "Sem agregado físico" : `${Math.round(resumoDoPlano.executado)}%`}</dd>
+              <dd>{resumoDoPlano.executado == null ? "Sem agregado físico" : `${Math.round(resumoDoPlano.executado)}%${resumoDoPlano.parcial ? " (parcial — só produção confirmada)" : ""}`}</dd>
             </div>
             <div>
               <dt>Escala atual</dt>

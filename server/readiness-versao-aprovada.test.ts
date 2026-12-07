@@ -36,9 +36,13 @@ describe("readiness da EAP lê a versão aprovada", () => {
     await migrate(estado.db, { migrationsFolder: pasta });
 
     const { appRouter } = await import("./routers");
+    // openId único por teste: com o mesmo identificador em dois bancos que
+    // compartilham o mesmo diretório temporário, o insert colide em
+    // `users_openId_unique` e a suíte inteira cai por um detalhe do fixture.
+    const openId = `dono-readiness-eap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const [dono] = await estado.db
       .insert(users)
-      .values({ openId: "dono-readiness-eap", name: "Dono", email: "dono-readiness-eap@exemplo.com" })
+      .values({ openId, name: "Dono", email: `${openId}@exemplo.com` })
       .returning({ id: users.id });
     donoId = dono.id;
 
@@ -51,7 +55,10 @@ describe("readiness da EAP lê a versão aprovada", () => {
     const [project] = await estado.db
       .insert(projects)
       .values({
-        code: "READINESS-EAP",
+        // Código único por teste: o mesmo código em dois bancos que compartilham
+        // diretório temporário colide em `projects_code_unique` e derruba a suíte
+        // por um detalhe do fixture, não por defeito do produto.
+        code: `READINESS-EAP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: "Obra da prontidão da EAP",
         ownerUserId: dono.id,
         location: "Fortaleza",
