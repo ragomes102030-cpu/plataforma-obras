@@ -12,9 +12,17 @@ export type ActivityScheduleForecastInput = {
     actualFinishOffset?: number | null;
     remainingDurationDays?: number | null;
     forecastRemainingDays?: number | null;
+    /** Previsão de término declarada no relato, em ISO (`AAAA-MM-DD`). */
+    forecastFinishDate?: string | null;
     blockerReason?: string | null;
   }[];
 };
+
+/** `18/11/2026` a partir de `2026-11-18`; devolve o ISO cru se não casar. */
+function dataBr(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
 
 export type ActivityScheduleForecast = {
   projectFinishOffset: number | null;
@@ -105,6 +113,39 @@ export function calcularPrevisaoDePrazo(
       warnings,
       outOfSequenceActivityIds: [...outOfSequenceActivityIds],
       unavailableReason: `Término indisponível: ${unresolvedBlocked.join(", ")} está(ão) bloqueado(s) sem estimativa de duração restante ou término.`,
+    };
+  }
+
+  // Previsão VENCIDA não é previsão ausente. O serviço foi relatado com data
+  // de término que já passou e continua em andamento: isso é atraso, e a tela
+  // precisa dizer isso com a data. Antes as duas situações caíam na mesma
+  // mensagem ("Informe a duração restante ou o término estimado de …"), que
+  // manda o engenheiro informar um dado que ele já informou — na obra da
+  // simulação, o revestimento do Pavimento 1 tinha previsão para 18/11 e
+  // seguia em 92% em 07/12, e a tela HOJE pedia "informe a previsão".
+  const previsoesVencidas = input.activities.filter(activity => {
+    const update = updates.get(activity.id);
+    if (!update) return false;
+    const emExecucao = update.status === "em_andamento" ||
+      (update.status === "bloqueada" && update.actualStartOffset != null);
+    if (!emExecucao) return false;
+    if (update.remainingDurationDays != null) return false;
+    if (update.forecastRemainingDays == null || !Number.isFinite(Number(update.forecastRemainingDays))) return false;
+    return Number(update.forecastRemainingDays) <= 0;
+  });
+  if (previsoesVencidas.length) {
+    const lista = previsoesVencidas
+      .map(activity => {
+        const previsao = updates.get(activity.id)?.forecastFinishDate ?? null;
+        const nome = activity.name || activity.id;
+        return previsao ? `${nome} (previsão ${dataBr(previsao)})` : nome;
+      })
+      .join("; ");
+    return {
+      ...base,
+      warnings,
+      outOfSequenceActivityIds: [...outOfSequenceActivityIds],
+      unavailableReason: `A previsão de término venceu e o serviço continua em andamento: ${lista}. Atualize a previsão de término (ou informe a duração restante) para o prazo voltar a ser projetado.`,
     };
   }
 

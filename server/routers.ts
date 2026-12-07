@@ -8921,6 +8921,7 @@ export const appRouter = router({
             actualFinishOffset,
             remainingDurationDays: update.remainingDurationDays,
             forecastRemainingDays,
+            forecastFinishDate: update.forecastFinishDate,
             blockerReason: update.blockerReason,
           };
         });
