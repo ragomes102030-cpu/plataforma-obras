@@ -216,6 +216,13 @@
       "when": 1796320943108,
       "tag": "0030_wbs_planned_duration_days",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796661477627,
+      "tag": "0031_activity_physical_weight_basis",
+      "breakpoints": true
     }
   ],
   "version": "7",

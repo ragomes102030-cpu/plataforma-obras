@@ -6282,6 +6282,8 @@ input::placeholder, textarea::placeholder { color: var(--muted-foreground); }
 }
 .pl-atividades-title p { margin:0; color:#607284; font-size:11px; }
 .pl-atividades-header-actions { display:flex; gap:7px; flex:0 0 auto; }
+.pl-base-do-peso { display:flex; align-items:center; gap:6px; color:#6d858d; font:700 10px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; letter-spacing:.04em; text-transform:uppercase; }
+.pl-base-do-peso select { padding:4px 6px; border:1px solid #d5e0e3; border-radius:4px; background:#fff; color:#3f5f69; font:600 11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; text-transform:none; }
 .pl-atividades-btn {
   display:inline-flex; align-items:center; gap:6px; height:31px; padding:0 10px;
   border-radius:5px; font-family:inherit; font-weight:700; font-size:11px; line-height:1; cursor:pointer;

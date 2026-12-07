@@ -363,6 +363,20 @@ export function CurvaFisicaDashboard({
                 : " A curva mostra apenas o registrado."}
               {" "}O percentual é o mesmo avanço ponderado do Controle — se divergir, é defeito.
             </span>
+            {/* AGREGADO GROSSEIRO: atividade com código de dois níveis é FASE, não
+                serviço. O avanço dela só anda quando a fase inteira anda, e isso
+                não é defeito da curva — é do nível de decomposição. Dizer isso
+                na tela evita ler "0,0%" como plano errado. */}
+            {(() => {
+              const macro = atividades.filter(a => (a.wbsCode ?? "").split(".").filter(Boolean).length <= 2);
+              if (!atividades.length || macro.length * 2 < atividades.length) return null;
+              return (
+                <span className="ct-chart-nota" role="note" data-testid="curva-agregado-grosseiro">
+                  agregado grosseiro: {macro.length} de {atividades.length} atividades são fase macro, não serviço —
+                  o avanço só anda quando a fase inteira anda. Decomponha a fase para medir por serviço.
+                </span>
+              );
+            })()}
             <button type="button" onClick={() => abrirAba("producao")}>
               Conferir produção
             </button>

@@ -28,7 +28,7 @@ describe("pesos físicos do cronograma", () => {
     projectId = project.id;
     const [version] = await db.insert(projectPlanVersions).values({ projectId, versionNumber: 1, status: "draft" }).returning({ id: projectPlanVersions.id });
     const nodes = await db.insert(wbsNodes).values([1, 2].map(i => ({ projectId, versionId: version.id, code: `1.${i}`, name: `Pacote ${i}`, level: 2, nodeType: "pacote" as const }))).returning({ id: wbsNodes.id });
-    const activities = await db.insert(scheduleActivities).values(nodes.map((node, i) => ({ projectId, versionId: version.id, wbsNodeId: node.id, wbsCode: `1.${i + 1}`, name: `Atividade ${i + 1}`, phase: "Execução", startOffset: i * 5, durationDays: 5, plannedQuantity: "10.000", unit: i ? "m2" : "m3" }))).returning({ id: scheduleActivities.id });
+    const activities = await db.insert(scheduleActivities).values(nodes.map((node, i) => ({ projectId, versionId: version.id, wbsNodeId: node.id, wbsCode: `1.${i + 1}`, name: `Atividade ${i + 1}`, phase: "Execução", startOffset: i * 5, durationDays: 5, plannedQuantity: "10.000", unit: i ? "m2" : "m3", physicalWeightBasis: "hh" }))).returning({ id: scheduleActivities.id });
     activityId = activities[0]!.id;
     caller = appRouter.createCaller({ user: { id: user.id, openId: "peso-user", name: "Planejador" }, req: { headers: {} }, res: {} } as TrpcContext);
   });
@@ -156,7 +156,7 @@ describe("pesos físicos do cronograma", () => {
 
   it("não permite que evidência Premissa QA passe pela aprovação de peso real", async () => {
     const db = drizzlePglite(pg);
-    await db.update(scheduleActivities).set({ physicalWeight: "50", physicalWeightEvidence: "Premissa QA: rateio sintético igualmente distribuído para demonstração.", }).where(eq(scheduleActivities.projectId, projectId));
+    await db.update(scheduleActivities).set({ physicalWeight: "50", physicalWeightBasis: "hh", physicalWeightEvidence: "Premissa QA: rateio sintético igualmente distribuído para demonstração.", }).where(eq(scheduleActivities.projectId, projectId));
     await expect(caller.planning.aprovarPesosFisicos({ projectId }))
       .rejects.toThrow(/premissa QA/i);
   });

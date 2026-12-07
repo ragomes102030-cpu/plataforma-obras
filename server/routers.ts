@@ -114,6 +114,7 @@ import { ehRecusa, extrairDeDocumento } from "./construction/extrator-documento"
 import { propostaDaExtracao } from "../shared/extracao-planta";
 import { duracaoProvisoria, produtividadeProvisoriaDoServico } from "../shared/produtividade-provisoria";
 import { esforcoProvisorioDoServico, esforcoPorDuracao, memoriaDoPeso, memoriaDoPesoPorDuracao, pesosProporcionaisAoEsforco, HH_POR_DIA_PESO_POR_DURACAO } from "../shared/peso-fisico-provisorio";
+import { validarBaseDoPeso } from "../shared/base-do-peso";
 import { buildEapResolutionPlan } from "./construction/eap-resolution-engine";
 import { resolveWbsNodeInVersion } from "./construction/versioned-wbs";
 
@@ -7203,7 +7204,19 @@ export const appRouter = router({
      * exigir aprovação.
      */
     proporPesosFisicos: protectedProcedure
-      .input(z.object({ projectId: z.number().int().positive(), pesoPorDuracao: z.boolean().optional() }))
+      .input(z.object({
+        projectId: z.number().int().positive(),
+        /**
+         * BASE DO PESO — uma por obra, nunca misturada.
+         *
+         * `hh`: quantidade × homem-hora por unidade (precisa de índice do serviço).
+         * `duracao`: dias da atividade ÷ dias da obra (serve para fase macro).
+         *
+         * Antes existia `pesoPorDuracao` como remendo: calculava esforço onde dava
+         * e duração no resto, no MESMO 100%. A soma fechava e a medida não existia.
+         */
+        basis: z.enum(["hh", "duracao"]).default("hh"),
+      }))
       .mutation(async ({ ctx, input }) => {
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
@@ -7223,14 +7236,28 @@ export const appRouter = router({
         )).orderBy(asc(scheduleActivities.sortOrder), asc(scheduleActivities.id));
 
         const semQuantidade: string[] = [];
-        const semIndice: string[] = []; const porDuracao: string[] = [];
-        const calculaveis: Array<{ id: number; codigo: string; nome: string; unidade: string; quantidade: number; hhPorUnidade: number; esforco: number; porDuracao: boolean }> = [];
+        const semIndice: string[] = [];
+        const calculaveis: Array<{ id: number; codigo: string; nome: string; unidade: string; quantidade: number; hhPorUnidade: number; esforco: number }> = [];
 
         for (const atividade of atividades) {
           const quantidade = Number(atividade.quantidade ?? 0);
           if (!(quantidade > 0)) { semQuantidade.push(atividade.wbsCode ?? String(atividade.id)); continue; }
+          if (input.basis === "duracao") {
+            const dias = Number(atividade.durationDays ?? 0);
+            if (!(dias > 0)) { semIndice.push(atividade.wbsCode ?? String(atividade.id)); continue; }
+            calculaveis.push({
+              id: atividade.id,
+              codigo: atividade.wbsCode ?? String(atividade.id),
+              nome: atividade.name,
+              unidade: "dia",
+              quantidade: dias,
+              hhPorUnidade: HH_POR_DIA_PESO_POR_DURACAO,
+              esforco: esforcoPorDuracao(dias),
+            });
+            continue;
+          }
           const indice = esforcoProvisorioDoServico(atividade.name, atividade.unidade);
-          if (!indice) { if (input.pesoPorDuracao && Number(atividade.durationDays ?? 0) > 0) { porDuracao.push(atividade.wbsCode ?? String(atividade.id)); calculaveis.push({ id: atividade.id, codigo: atividade.wbsCode ?? String(atividade.id), nome: atividade.name, unidade: "dia", quantidade: Number(atividade.durationDays), hhPorUnidade: HH_POR_DIA_PESO_POR_DURACAO, esforco: esforcoPorDuracao(Number(atividade.durationDays)), porDuracao: true }); continue; } semIndice.push(atividade.wbsCode ?? String(atividade.id)); continue; }
+          if (!indice) { semIndice.push(atividade.wbsCode ?? String(atividade.id)); continue; }
           calculaveis.push({
             id: atividade.id,
             codigo: atividade.wbsCode ?? String(atividade.id),
@@ -7238,33 +7265,44 @@ export const appRouter = router({
             unidade: indice.unidade,
             quantidade,
             hhPorUnidade: indice.hhPorUnidade,
-            esforco: quantidade * indice.hhPorUnidade, porDuracao: false,
+            esforco: quantidade * indice.hhPorUnidade,
           });
         }
 
         if (!calculaveis.length) {
           throw badRequest(
-            "Nenhuma atividade tem quantidade e índice de esforço ao mesmo tempo. "
-            + `Sem quantidade: ${semQuantidade.length}; sem índice: ${semIndice.length}.`,
+            input.basis === "duracao"
+              ? `Nenhuma atividade tem duração válida para o peso por duração. Sem quantidade: ${semQuantidade.length}; sem duração: ${semIndice.length}.`
+              : "Nenhuma atividade tem quantidade e índice de esforço ao mesmo tempo. "
+                + `Sem quantidade: ${semQuantidade.length}; sem índice: ${semIndice.length}. `
+                + "Serviços sem índice de esforço entram pelo peso por duração — escolha essa base, mas ela vale para a obra inteira.",
           );
         }
 
         const pesos = pesosProporcionaisAoEsforco(calculaveis.map(item => ({ id: item.id, esforco: item.esforco })));
         const esforcoTotal = calculaveis.reduce((soma, item) => soma + item.esforco, 0);
+        const porDuracao = calculaveis.filter(item => item.unidade === "dia").map(item => item.codigo);
 
         await db.transaction(async tx => {
           for (const item of calculaveis) {
             const peso = pesos.get(item.id) ?? 0;
-            const evidencia = item.porDuracao ? memoriaDoPesoPorDuracao({ duracaoDias: item.quantidade, esforco: item.esforco, esforcoTotal, peso }) : memoriaDoPeso({
-              quantidade: item.quantidade,
-              unidade: item.unidade,
-              hhPorUnidade: item.hhPorUnidade,
-              esforco: item.esforco,
-              esforcoTotal,
-              peso,
-            });
+            const evidencia = item.unidade === "dia"
+              ? memoriaDoPesoPorDuracao({ duracaoDias: item.quantidade, esforco: item.esforco, esforcoTotal, peso })
+              : memoriaDoPeso({
+                quantidade: item.quantidade,
+                unidade: item.unidade,
+                hhPorUnidade: item.hhPorUnidade,
+                esforco: item.esforco,
+                esforcoTotal,
+                peso,
+              });
             await tx.update(scheduleActivities)
-              .set({ physicalWeight: peso.toFixed(6), physicalWeightEvidence: evidencia, physicalWeightApprovedAt: null })
+              .set({
+                physicalWeight: peso.toFixed(6),
+                physicalWeightEvidence: evidencia,
+                physicalWeightBasis: input.basis,
+                physicalWeightApprovedAt: null,
+              })
               .where(and(eq(scheduleActivities.id, item.id), eq(scheduleActivities.projectId, input.projectId)));
           }
           await tx.insert(projectAuditEvents).values({
@@ -7274,6 +7312,7 @@ export const appRouter = router({
             payload: {
               versionId: versao.id,
               esforcoTotal,
+              basis: input.basis,
               propostos: calculaveis.length,
               semQuantidade, porDuracao,
               semIndice,
@@ -7284,6 +7323,7 @@ export const appRouter = router({
         });
 
         return {
+          basis: input.basis,
           propostos: calculaveis.length,
           totalAtividades: atividades.length,
           esforcoTotal: Number(esforcoTotal.toFixed(2)),
@@ -7387,12 +7427,19 @@ export const appRouter = router({
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
         const versao = await getCurrentPlanVersion(input.projectId);
         if (!versao) throw conflict("A obra não tem versão de planejamento para aprovar os pesos físicos.");
-        const atividades = await db.select({ id: scheduleActivities.id, peso: scheduleActivities.physicalWeight, quantidade: scheduleActivities.plannedQuantity, durationDays: scheduleActivities.durationDays, evidencia: scheduleActivities.physicalWeightEvidence }).from(scheduleActivities).where(and(
+        const atividades = await db.select({ id: scheduleActivities.id, wbsCode: scheduleActivities.wbsCode, peso: scheduleActivities.physicalWeight, quantidade: scheduleActivities.plannedQuantity, durationDays: scheduleActivities.durationDays, evidencia: scheduleActivities.physicalWeightEvidence, base: scheduleActivities.physicalWeightBasis }).from(scheduleActivities).where(and(
           eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.versionId, versao.id), eq(scheduleActivities.exemplo, 0),
         ));
         if (atividades.some(atividade => isPhysicalWeightQaEvidence(atividade.evidencia))) {
           throw badRequest("Premissa QA não pode ser aprovada como evidência de medição real. Use a liberação de cenário QA ou registre a memória rastreável de cada peso.");
         }
+        // UMA BASE POR OBRA: somar esforço com duração fecha 100% e não mede nada.
+        const baseDoPeso = validarBaseDoPeso(atividades.map(item => ({
+          codigo: item.wbsCode,
+          base: item.base,
+          peso: Number(item.peso ?? 0),
+        })));
+        if (!baseDoPeso.ok) throw badRequest(baseDoPeso.problema ?? "Base do peso indefinida.");
         const soma = atividades.reduce((total, atividade) => total + Number(atividade.peso ?? 0), 0);
         if (!atividades.length || atividades.some(atividade => Number(atividade.quantidade ?? 0) <= 0) || atividades.some(atividade => Number(atividade.peso ?? 0) <= 0) || atividades.some(atividade => (atividade.evidencia?.trim().length ?? 0) < 12) || Math.abs(soma - 100) > 0.01) {
           throw badRequest(`Revise pesos, evidências e quantitativos: cada atividade precisa de quantidade mensurável, peso positivo, evidência rastreável com no mínimo 12 caracteres e a soma deve ser 100% (atual: ${soma.toFixed(2)}%).`);
@@ -7402,7 +7449,7 @@ export const appRouter = router({
           await tx.update(scheduleActivities).set({ physicalWeightApprovedAt: aprovadoEm }).where(and(
             eq(scheduleActivities.projectId, input.projectId), eq(scheduleActivities.versionId, versao.id), eq(scheduleActivities.exemplo, 0),
           ));
-          await tx.insert(projectAuditEvents).values({ projectId: input.projectId, userId: ctx.user.id, action: "physical_weights_approved", payload: { versionId: versao.id, activityCount: atividades.length, total: soma, pesos: atividades.map(atividade => ({ activityId: atividade.id, peso: Number(atividade.peso), evidencia: atividade.evidencia })), approvedAt: aprovadoEm.toISOString() } });
+          await tx.insert(projectAuditEvents).values({ projectId: input.projectId, userId: ctx.user.id, action: "physical_weights_approved", payload: { versionId: versao.id, basis: baseDoPeso.base, activityCount: atividades.length, total: soma, pesos: atividades.map(atividade => ({ activityId: atividade.id, peso: Number(atividade.peso), evidencia: atividade.evidencia })), approvedAt: aprovadoEm.toISOString() } });
         });
         return { approved: true as const, total: soma, activityCount: atividades.length };
       }),

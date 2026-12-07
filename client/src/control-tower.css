@@ -81,6 +81,7 @@
 .ct-chart-explorador output{width:100%;font-size:11px;color:#4e7588;font-variant-numeric:tabular-nums}
 .ct-chart-footer{border-top:1px solid #e9eff2;padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .ct-chart-footer span{color:#768c9a;font-size:11px;line-height:1.5}
+.ct-chart-nota{flex:1 1 100%;color:#8a6d3b;background:#fdf8ec;border:1px solid #f0e3c8;border-radius:4px;padding:5px 8px;font-size:10px;line-height:1.45}
 .ct-chart-footer button,.ct-lower-title button{border:0;background:transparent;color:#176f8b;display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:780;padding:4px}
 .ct-chart-footer button:hover,.ct-lower-title button:hover{text-decoration:underline}
 .ct-chart-empty{min-height:265px;display:flex;flex-direction:column;gap:11px;align-items:center;justify-content:center;text-align:center;padding:25px 22px;color:#627e8e;line-height:1.55}
