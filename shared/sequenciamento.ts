@@ -53,7 +53,7 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
       "mobilizacao", "canteiro", "tapume", "placa de obra", "ligacao provisoria",
       "demolicao", "retirada de entulho", "remocao de", "remocao", "limpeza do terreno",
       "protecao", "sinalizacao",
-      "administracao", "engenheiro responsavel", "mestre de obras", "epi", "alvara", "art",
+      "administracao", "engenheiro responsavel", "mestre de obras", "epi", "alvara", "art", "implantacao", "suporte de obra",
     ],
     grupos: ["Serviços preliminares", "Administração da obra"],
   },
@@ -80,7 +80,7 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
     // e hidráulica correm juntas — são frentes independentes na mesma fase.
     chave: "instalacoes",
     rotulo: "Instalações embutidas (elétrica, hidráulica, gás)",
-    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "eletroduto", "conduite", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "agua fria", "agua quente", "esgoto", "ralo", "sifao", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "gas", "estanqueidade"],
+    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "eletroduto", "conduite", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "agua fria", "agua quente", "esgoto", "ralo", "sifao", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "gas", "estanqueidade", "instalacao predial", "instalacoes prediais"],
     grupos: ["Instalações elétricas", "Instalações hidrossanitárias", "Instalações"],
   },
   {
