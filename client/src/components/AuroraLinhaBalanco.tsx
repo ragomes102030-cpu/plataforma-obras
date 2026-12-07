@@ -490,7 +490,11 @@ export function LinhaBalancoEscadinha({
             const pendentes = Math.max(0, qtdReais - vinculadas - globais);
             return (
               <p role="status" className="lob-flow-technical-note" data-testid="lob-real-status">
-                <b>{qtdReais}</b> atividades do plano real · <b>{vinculadas}</b> com ao menos um vínculo cadastrado{globais > 0 && <> · <b>{globais}</b> fora da LOB (serviço global)</>}{pendentes > 0 && <> · <b>{pendentes}</b> sem vínculo cadastrado</>}
+                {/* "Vínculo" aqui é o vínculo da LOB com a UNIDADE FÍSICA, não a
+                    precedência do CPM. Chamar as duas de "vínculo" fazia a tela
+                    dizer "0 com vínculo · 7 sem vínculo" numa obra com seis
+                    dependências e CPM calculado (teste ao vivo de 07/12/2026). */}
+                <b>{qtdReais}</b> atividades do plano real · <b>{vinculadas}</b> com vínculo de unidade física (LOB){globais > 0 && <> · <b>{globais}</b> fora da LOB (serviço global)</>}{pendentes > 0 && <> · <b>{pendentes}</b> sem vínculo de unidade física</>}
               </p>
             );
           })()}

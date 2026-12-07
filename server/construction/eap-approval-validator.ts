@@ -40,6 +40,20 @@ export function normalizeEapDictionaryFields(fields: unknown): EapDictionaryFiel
 }
 
 /**
+ * O QUE BLOQUEIA A APROVAÇÃO DA EAP — UMA REGRA, UM LUGAR.
+ *
+ * Havia três critérios para a mesma decisão: a validação de aprovação usava
+ * `severity === "error" || code === "eap_leaf_not_ready"`, a baseline usava
+ * `getEapBaselineBlockers` (que inclui mais três códigos) e a tela contava só
+ * `severity === "error"`. No teste ao vivo de 07/12/2026 (obra 49) isso virou
+ * um beco sem saída: sete folhas sem responsável bloqueavam a aprovação e o
+ * botão dizia "A estrutura da EAP tem 0 erro(s) a corrigir".
+ */
+export function getEapApprovalBlockers(issues: EapValidationResult["issues"]) {
+  return getEapBaselineBlockers(issues);
+}
+
+/**
  * Aprovação da EAP valida a estrutura e os campos que o padrão aprovado da
  * própria obra tornou obrigatórios. Critérios de baseline, como cobertura de
  * custo e CPM, pertencem a etapas posteriores.
@@ -70,9 +84,7 @@ export function validateEapForApproval(
     requiredDictionaryFields,
   });
   const issues = [...structural.issues, ...scope.issues];
-  const blocking = issues.filter(
-    issue => issue.severity === "error" || issue.code === "eap_leaf_not_ready"
-  );
+  const blocking = getEapApprovalBlockers(issues);
 
   return { valid: blocking.length === 0, issues };
 }

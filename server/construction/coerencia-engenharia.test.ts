@@ -164,13 +164,34 @@ describe("revisao 2 - valorEmRisco separado por dominio", () => {
       itens: [item({ code: "1.9.1", description: "Portas e esquadrias", unit: "m2", quantity: 1000, unitPrice: 1000 })],
       composicoes: [],
       atividades: [
-        { id: 1, wbsCode: "1.9.1", name: "Portas e esquadrias", durationDays: 80, unit: "m2", earlyStart: 0, earlyFinish: 80, semPredecessor: true },
+        // A primeira frente começa no dia zero: raiz legítima, não é o defeito.
+        { id: 9, wbsCode: "1.1", name: "Implantacao", durationDays: 5, unit: "vb", earlyStart: 0, earlyFinish: 5, semPredecessor: false },
+        // Esta começa depois do início da rede e não tem predecessor: é o achado.
+        { id: 1, wbsCode: "1.9.1", name: "Portas e esquadrias", durationDays: 80, unit: "m2", earlyStart: 20, earlyFinish: 100, semPredecessor: true },
       ],
     });
 
     expect(resultado.issues.map(i => i.code)).toContain("eng_atividade_sem_predecessor");
     expect(resultado.resumo.valorEmRisco).toBe(0);
     expect(resultado.resumo.porDominio.cronograma).toBeGreaterThan(0);
+  });
+
+  /**
+   * Teste ao vivo de 07/12/2026 (obra 49): rede com 7 atividades em cadeia, CPM
+   * calculado, e a coerência acusava erro em "1.1" — a primeira atividade da
+   * obra. Quem começa no dia zero é raiz legítima, não defeito de rede.
+   */
+  it("raiz da rede que começa no dia zero não é erro de coerência", () => {
+    const resultado = validarCoerenciaEngenharia({
+      obra: obraBase,
+      itens: [],
+      composicoes: [],
+      atividades: [
+        { id: 1, wbsCode: "1.1", name: "Implantacao e suporte de obra", durationDays: 5, unit: "m2", earlyStart: 0, earlyFinish: 5, semPredecessor: true },
+        { id: 2, wbsCode: "1.2", name: "Infraestrutura e fundacoes", durationDays: 8, unit: "m3", earlyStart: 5, earlyFinish: 13, semPredecessor: false },
+      ],
+    });
+    expect(resultado.issues.map(i => i.code)).not.toContain("eng_atividade_sem_predecessor");
   });
 
   it("achado de ORCAMENTO soma o valor do item", () => {
@@ -484,18 +505,19 @@ describe("revisao 2 - dedup de causa raiz e ruido", () => {
   it("agrupa varias atividades sem predecessor em UM achado com os codigos", () => {
     // Cena R10-01: 12 atividades sem vinculo geravam 12 achados com a mesma
     // redacao. Agora e um achado com a lista — mas SO quando ha rede parcial.
-    // Aqui: 12 sem predecessor e 1 com (a rede existe, esta incompleta).
+    // Aqui: 12 sem predecessor começando DEPOIS do início da rede e 1 com (a
+    // rede existe, está incompleta). Começar no dia zero seria raiz legítima.
     const atividades: AtividadeParaCoerencia[] = Array.from({ length: 12 }, (_, i) => ({
       id: 400 + i,
       wbsCode: `1.9.${i + 1}`,
       name: `Servico ${i + 1}`,
       durationDays: 10,
       unit: "m2",
-      earlyStart: 0,
-      earlyFinish: 10,
+      earlyStart: 10,
+      earlyFinish: 20,
       semPredecessor: true,
     }));
-    atividades.push({ id: 500, wbsCode: "1.9.99", name: "Servico com rede", durationDays: 10, unit: "m2", semPredecessor: false });
+    atividades.push({ id: 500, wbsCode: "1.9.99", name: "Servico com rede", durationDays: 10, unit: "m2", earlyStart: 0, earlyFinish: 10, semPredecessor: false });
     const resultado = validarCoerenciaEngenharia({ obra: obraBase, itens: [], composicoes: [], atividades });
 
     const achados = resultado.issues.filter(i => i.code === "eng_atividade_sem_predecessor");

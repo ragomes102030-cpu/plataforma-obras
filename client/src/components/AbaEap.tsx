@@ -3,6 +3,7 @@ import { AlertTriangle, BookOpen, Bot, Check, CheckCircle2, ClipboardCheck, Doll
 import { trpc } from "@/lib/trpc";
 import { revalidarPlanejamentoDaObra } from "@/lib/revalidar-planejamento";
 import { prepararEntradaDuracaoAtividade } from "@/lib/activity-duration-form";
+import { motivoDoBloqueioDaAprovacao, type IssueDaEap as ParametroDaIssue } from "@shared/bloqueios-da-aprovacao-eap";
 
 /**
  * A aba EAP: a estrutura analítica da obra.
@@ -213,11 +214,20 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
 
   // Motivo explícito do bloqueio. Botão desabilitado sem dizer o que falta
   // obriga o engenheiro a caçar o problema nos contadores da governança.
+  //
+  // A lista vem pronta do servidor (`blockingIssues`), na mesma regra que o gate
+  // usa. Antes a tela recontava por `severity === "error"` e imprimia
+  // "A estrutura da EAP tem 0 erro(s) a corrigir" com sete folhas bloqueando.
   const motivoBloqueioAprovacao = (() => {
     if (dicionarioPendenteDecisao) return "Aprove o padrão do dicionário antes de aprovar a versão.";
     if (!validacao.data?.valid) {
-      const erros = (validacao.data?.issues ?? []).filter(i => i.severity === "error").length;
-      return `A estrutura da EAP tem ${erros} erro(s) a corrigir.`;
+      const bloqueios = (validacao.data as { blockingIssues?: ParametroDaIssue[] }).blockingIssues ?? [];
+      const doServidor = motivoDoBloqueioDaAprovacao(bloqueios);
+      if (doServidor) return doServidor;
+      const primeiro = (validacao.data?.issues ?? [])[0];
+      return primeiro
+        ? `A EAP não pode ser aprovada: ${primeiro.message}`
+        : "A validação da EAP ainda não terminou. Aguarde e tente novamente.";
     }
     if (folhasSemDicionario.length) {
       return `${folhasSemDicionario.length} folha(s) com dicionário incompleto: ${requiredDictionaryFields.filter(f => !dictionaryValue(folhasSemDicionario[0]!, f)).join(", ")} (ex.: ${folhasSemDicionario[0]!.code}).`;

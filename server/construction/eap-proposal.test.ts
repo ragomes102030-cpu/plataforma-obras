@@ -22,6 +22,15 @@ const ESCOPO_LOJA_60M2 =
   "Reforma de loja de 60 m²: troca do piso cerâmico (45 m²), pintura das paredes, adequação de 12 pontos de elétrica e troca de esquadrias.";
 // Escopo da obra 48 do teste ao vivo 4 (06/12/2026): loja térrea de 96 m².
 const ESCOPO_LOJA_96M2 = "Loja térrea de 12 x 8 m (96 m²), com alvenaria 120 m²; cobertura 96 m²; piso cerâmico 96 m²; revestimento 60 m²; pintura 180 m²; esquadrias 12 m²; fachada em ACM 20 m².";
+// Escopo da obra 49 do teste ao vivo 5 (07/12/2026): galpão de 480 m², com as
+// quantidades declaradas serviço por serviço — m³ na sapata, pt nas instalações.
+const ESCOPO_GALPAO_VALIDACAO =
+  "Construção de um galpão comercial térreo de 480 m² em Fortaleza/CE, sem orçamento. "
+  + "Serviços: serviços preliminares e canteiro (480 m²); escavação e fundação em sapatas de concreto armado (36 m³); "
+  + "estrutura metálica e laje de piso (480 m²); alvenaria de vedação em bloco cerâmico (260 m²); "
+  + "instalações elétricas (48 pontos); instalações hidrossanitárias (12 pontos); "
+  + "revestimento cerâmico de piso (480 m²); pintura interna e externa (720 m²); "
+  + "esquadrias de alumínio (14 unidades); limpeza final e entrega (480 m²).";
 
 describe("extrairQuantidadesDoEscopo", () => {
   it("encontra o par número+unidade mais perto do nome da atividade", () => {
@@ -135,7 +144,7 @@ describe("buildInitialEapProposal (regressão #2)", () => {
     expect(circuitos?.rationale).toContain("ainda não levantada");
   });
 
-  it("preenche unidade nos pacotes do caminho não-reforma e deixa a quantidade nula com motivo quando não há base no escopo", () => {
+  it("fase sem grandeza declarada nasce em branco, com o motivo dito", () => {
     const proposta = buildInitialEapProposal(
       {
         name: "Edifício residencial",
@@ -146,17 +155,19 @@ describe("buildInitialEapProposal (regressão #2)", () => {
     );
     const pacotes = proposta.nodes.filter(no => no.nodeType === "pacote");
     expect(pacotes.length).toBeGreaterThan(0);
-    // Sem par explícito nem área no escopo, a unidade nasce como m² e a quantidade fica nula com o motivo no rationale.
-    expect(pacotes.every(no => no.unit != null)).toBe(true);
     const encerramento = pacotes.find(no => no.name.includes("Comissionamento"));
     expect(encerramento?.unit).toBe("vb");
     expect(encerramento?.plannedQuantity).toBe(1);
-    const semQuantidade = pacotes.filter(no => no.unit === "m²");
+    // Antes, serviço em m² sem par explícito recebia a ÁREA DA OBRA como
+    // "estimativa" — e a fundação (m³) aparecia com a metragem do edifício.
+    // Agora fica em branco, dizendo por quê, e o engenheiro preenche na revisão.
+    const semQuantidade = pacotes.filter(no => no.plannedQuantity === null);
     expect(semQuantidade.length).toBeGreaterThan(0);
-    expect(semQuantidade.every(no => no.plannedQuantity === null && no.rationale.includes("ainda não levantada"))).toBe(true);
+    expect(semQuantidade.every(no => no.rationale.includes("não declarada no escopo"))).toBe(true);
+    expect(pacotes.every(no => no.evidence?.includes("Estimativa pela área") !== true)).toBe(true);
   });
 
-  it("preenche unidade e quantidade nas fases da loja térrea (ramo genérico, obra 48)", () => {
+  it("lê a quantidade de cada fase do serviço declarado (obra 48)", () => {
     const proposta = buildInitialEapProposal(
       {
         name: "Loja térrea",
@@ -167,30 +178,28 @@ describe("buildInitialEapProposal (regressão #2)", () => {
       );
     const pacotes = proposta.nodes.filter(no => no.nodeType === "pacote");
     expect(pacotes).toHaveLength(7);
-    // O defeito do teste ao vivo: todos os nós nasceram sem Un. e Qtde.
-    expect(pacotes.every(no => no.unit != null && no.plannedQuantity != null)).toBe(true);
     const vedacoes = pacotes.find(no => no.code === "1.4");
     expect(vedacoes?.unit).toBe("m²");
     expect(vedacoes?.plannedQuantity).toBe(120);
     expect(vedacoes?.confidence).toBe(0.9);
     expect(vedacoes?.evidence).toContain("120 m²");
-    // A proximidade casa "revestimento" com o par mais perto: o 96 m² do piso (7 caracteres) e não o 60 m² do próprio revestimento (13 caracteres).
+    // A fase nomeia revestimento: soma piso 96 + revestimento 60 (pintura e
+    // esquadrias têm fase própria neste ramo).
     const revestimentos = pacotes.find(no => no.code === "1.5");
     expect(revestimentos?.unit).toBe("m²");
-    expect(revestimentos?.plannedQuantity).toBe(96);
+    expect(revestimentos?.plannedQuantity).toBe(156);
     expect(revestimentos?.confidence).toBe(0.9);
-    expect(revestimentos?.evidence).toContain("96 m²");
-    const estimadas = pacotes.filter(no => ["1.1", "1.2", "1.3", "1.6"].includes(no.code ?? ""));
-    expect(estimadas).toHaveLength(4);
-    expect(estimadas.every(no => no.unit === "m²" && no.plannedQuantity === 96)).toBe(true);
-    expect(estimadas.every(no => no.evidence?.includes("Estimativa pela área do escopo (96 m²)"))).toBe(true);
+    // Fundação não recebe a área da loja: o escopo não declara sapata nenhuma.
+    const fundacao = pacotes.find(no => no.code === "1.2");
+    expect(fundacao?.plannedQuantity).toBeNull();
+    expect(fundacao?.rationale).toContain("não declarada no escopo");
     const encerramento = pacotes.find(no => no.code === "1.7");
     expect(encerramento?.unit).toBe("vb");
     expect(encerramento?.plannedQuantity).toBe(1);
     expect(encerramento?.evidence).toBe("Etapa de encerramento medida por verba (1 vb).");
   });
 
-  it("preenche unidade e quantidade nas fases da loja térrea (ramo edifício, obra 48)", () => {
+  it("lê a quantidade de cada fase do serviço declarado (ramo edifício, obra 48)", () => {
     const proposta = buildInitialEapProposal(
       {
         name: "Loja térrea",
@@ -201,19 +210,42 @@ describe("buildInitialEapProposal (regressão #2)", () => {
       );
     const pacotes = proposta.nodes.filter(no => no.nodeType === "pacote");
     expect(pacotes).toHaveLength(7);
-    expect(pacotes.every(no => no.unit != null && no.plannedQuantity != null)).toBe(true);
     const vedacoes = pacotes.find(no => no.code === "1.4");
     expect(vedacoes?.name).toBe("Vedações em alvenaria");
     expect(vedacoes?.unit).toBe("m²");
     expect(vedacoes?.plannedQuantity).toBe(120);
     expect(vedacoes?.confidence).toBe(0.9);
-    const estimadas = pacotes.filter(no => ["1.1", "1.2", "1.3", "1.5", "1.6"].includes(no.code ?? ""));
-    expect(estimadas).toHaveLength(5);
-    expect(estimadas.every(no => no.unit === "m²" && no.plannedQuantity === 96)).toBe(true);
-    expect(estimadas.every(no => no.evidence?.includes("Estimativa pela área do escopo (96 m²)"))).toBe(true);
+    const acabamentos = pacotes.find(no => no.code === "1.6");
+    expect(acabamentos?.unit).toBe("m²");
+    expect(acabamentos?.plannedQuantity).toBe(348);
+    // Instalações: o escopo da obra 48 não declara ponto elétrico nenhum.
+    expect(pacotes.find(no => no.code === "1.5")?.plannedQuantity).toBeNull();
+    expect(pacotes.find(no => no.code === "1.2")?.plannedQuantity).toBeNull();
     const encerramento = pacotes.find(no => no.code === "1.7");
     expect(encerramento?.unit).toBe("vb");
     expect(encerramento?.plannedQuantity).toBe(1);
+  });
+
+  /**
+   * Regressão do teste ao vivo de 07/12/2026 (obra 49): a proposta gravou a ÁREA
+   * DO GALPÃO em fases que o escopo media em outra unidade — 480 m² na fundação
+   * (que era 36 m³) e 260 m² nas instalações (que eram 60 pontos).
+   */
+  it("quantidade da fase respeita a unidade do serviço declarado (obra 49)", () => {
+    const proposta = buildInitialEapProposal(
+      {
+        name: "Galpão comercial",
+        descricao: ESCOPO_GALPAO_VALIDACAO,
+        tipoDeObra: "edificio",
+      },
+      false,
+    );
+    const porCodigo = new Map(proposta.nodes.map(no => [no.code, no]));
+    expect(porCodigo.get("1.2")).toMatchObject({ unit: "m³", plannedQuantity: 36 });
+    expect(porCodigo.get("1.4")).toMatchObject({ unit: "m²", plannedQuantity: 260 });
+    expect(porCodigo.get("1.5")).toMatchObject({ unit: "pt", plannedQuantity: 60 });
+    expect(porCodigo.get("1.6")).toMatchObject({ unit: "m²", plannedQuantity: 1200 });
+    expect(porCodigo.get("1.7")).toMatchObject({ unit: "vb", plannedQuantity: 1 });
   });
 });
 
@@ -270,23 +302,26 @@ describe("preencherQuantidadesDaProposta (regressão #2, caminho do agente)", ()
            expect(raiz?.plannedQuantity).toBeNull();
            const pacotes = proposta.nodes.filter(no => no.nodeType === "pacote");
            expect(pacotes).toHaveLength(7);
-           expect(pacotes.every(no => no.unit != null && no.plannedQuantity != null)).toBe(true);
+           // "Estrutura e vedação" mede-se pela alvenaria declarada (120 m²).
            const estrutura = pacotes.find(no => no.code === "1.3");
            expect(estrutura?.unit).toBe("m²");
            expect(estrutura?.plannedQuantity).toBe(120);
            expect(estrutura?.confidence).toBe(0.9);
            expect(estrutura?.evidence).toContain("120 m²");
+           // "Acabamentos e revestimentos" nomeia revestimento: piso 96 + revestimento 60.
            const acabamentos = pacotes.find(no => no.code === "1.5");
            expect(acabamentos?.unit).toBe("m²");
-           expect(acabamentos?.plannedQuantity).toBe(96);
+           expect(acabamentos?.plannedQuantity).toBe(156);
            expect(acabamentos?.confidence).toBe(0.9);
+           // "Esquadrias e pintura": 12 + 180 = 192 m² (as duas em m², mesma fase).
            const esquadrias = pacotes.find(no => no.code === "1.6");
            expect(esquadrias?.unit).toBe("m²");
-           expect(esquadrias?.plannedQuantity).toBe(60);
+           expect(esquadrias?.plannedQuantity).toBe(192);
            expect(esquadrias?.confidence).toBe(0.9);
-           const estimadas = pacotes.filter(no => ["1.1", "1.2", "1.4"].includes(no.code ?? ""));
-           expect(estimadas).toHaveLength(3);
-           expect(estimadas.every(no => no.unit === "m²" && no.plannedQuantity === 96)).toBe(true);
+           // Sem grandeza declarada, fica em branco com o motivo — nunca a área da loja.
+           const semBase = pacotes.filter(no => ["1.1", "1.2", "1.4"].includes(no.code ?? ""));
+           expect(semBase).toHaveLength(3);
+           expect(semBase.every(no => no.plannedQuantity === null && no.rationale.includes("não declarada no escopo"))).toBe(true);
            const entrega = pacotes.find(no => no.code === "1.7");
            expect(entrega?.unit).toBe("vb");
            expect(entrega?.plannedQuantity).toBe(1);

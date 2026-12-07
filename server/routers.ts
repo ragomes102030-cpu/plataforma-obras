@@ -92,6 +92,7 @@ import { EvidenceSourceRouter } from "./construction/evidence-router";
 import { ConstructionMcpEvidenceSource } from "./construction/mcp-evidence-source";
 import { validateEap, validateWbsCostCoverage, validateAndNormalizeEapProposal, eapNodeCanHaveChildren } from "./construction/eap-validator";
 import {
+  getEapApprovalBlockers,
   getEapBaselineBlockers,
   normalizeEapDictionaryFields,
   validateEapForApproval,
@@ -2403,9 +2404,13 @@ export const appRouter = router({
       // A mesma validação de aprovação usada pelo gate deve ser visível ao
       // engenheiro; a checagem estrutural sozinha escondia alertas de escopo.
       const result=validateEapForApproval(nodes,dictionary?.requiredFields);
-      const errors=result.issues.filter(i=>i.severity==="error"||i.code==="eap_leaf_not_ready").length;
-      const warnings=result.issues.filter(i=>i.severity==="warning"&&i.code!=="eap_leaf_not_ready").length;
-      return {...result,summary:{nodes:nodes.length,leaves:nodes.filter(n=>!nodes.some(child=>child.parentId===n.id)).length,errors,warnings,costErrors:0}};
+      // UM critério só: a mesma lista que o gate de aprovação usa, devolvida
+      // para a tela. Antes a tela contava `severity === "error"` por conta
+      // própria e mostrava "0 erro(s)" com sete folhas bloqueando.
+      const bloqueios = getEapApprovalBlockers(result.issues);
+      const errors=bloqueios.length;
+      const warnings=result.issues.length-bloqueios.length;
+      return {...result,blockingIssues:bloqueios,summary:{nodes:nodes.length,leaves:nodes.filter(n=>!nodes.some(child=>child.parentId===n.id)).length,errors,warnings,costErrors:0}};
     }),
     eapArquimedesReview: protectedProcedure.input(z.object({projectId:z.number().int().positive()})).query(async({ctx,input})=>{
       const db=await getDb(); if(!db) return {proposal:null,createdAt:null,mode:"analisar",resolutionCycle:null};
