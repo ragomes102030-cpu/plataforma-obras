@@ -403,8 +403,10 @@
 - **Aviso:** toda criação de versão devolve motivo e resumo, e a tela avisa "Nova versão vN criada por <ação>", com o diff quando há produção confirmada.
 - **Motivo:** sem uma única leitura vigente, aprovar a EAP e continuar editando reabria o bloqueio de aprovação no Dashboard e deixava o cartão "EAP aguardando aprovação" preso na tela.
 - **Status:** regra registrada para aprovação do Ramon; só vale após a aprovação dele. A centralização dos routers em `decidirEdicaoDaAtividade` é o seguimento desta decisão.
+- **Esclarecimento (06/12/2026, teste ao vivo 4, obra 48):** editar o escopo depois de aprovar a EAP abre uma nova versão em rascunho (no teste, a v2) e exige nova aprovação antes de capturar a baseline. É o comportamento esperado: a versão aprovada continua congelada como referência e a edição nunca a reescreve.
+- **Aviso prévio:** `avisarAntesDeAbrirVersao` (`decidirEdicaoDaAtividade`, `server/construction/edicao-em-vigor.ts`) só é verdadeiro quando a edição abre versão de trabalho **com** produção confirmada. Sem produção confirmada, a versão de trabalho abre em rascunho sem aviso prévio; o aviso de criação ("Nova versão vN criada por <ação>") continua valendo.
 
-> **Documento normativo.** Última atualização: 05/12/2026.
+> **Documento normativo.** Última atualização: 06/12/2026.
 
 
 

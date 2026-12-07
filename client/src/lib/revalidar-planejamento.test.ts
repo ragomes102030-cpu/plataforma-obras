@@ -16,7 +16,7 @@ describe("revalidação entre abas do planejamento", () => {
       },
       production: { entries: consulta() },
       projects: { wbs: consulta() },
-      eap: { validateWbsStructure: consulta(), eapArquimedesReview: consulta() },
+      eap: { validateWbsStructure: consulta(), eapArquimedesReview: consulta(), eapDictionaryStandard: consulta() },
       agent: { snapshot: consulta(), agentPlanVersions: consulta() },
     };
     await revalidarPlanejamentoDaObra(utils, 25);

@@ -60,6 +60,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
   const [duracoes, setDuracoes] = useState<Record<number, string>>({});
   const [unidadesProposta, setUnidadesProposta] = useState<Record<number, string>>({});
   const [quantidadesProposta, setQuantidadesProposta] = useState<Record<number, string>>({});
+  const [confirmacaoLote, setConfirmacaoLote] = useState<{ semDuracao: number; semUnidade: number } | null>(null);
   const [edicoes, setEdicoes] = useState<Record<string, string>>({});
   const [liberandoPesosQa, setLiberandoPesosQa] = useState(false);   const [pesoPorDuracao, setPesoPorDuracao] = useState(false);
   const [busca, setBusca] = useState("");
@@ -77,15 +78,14 @@ export function PainelPlanejamento({ projetoId }: Props) {
       setVersaoDaProposta(result.sourceVersionNumber);
       // A duração calculada pelo índice provisório já vem preenchida: o
       // engenheiro confirma ou corrige, em vez de digitar 12 linhas em branco.
-      setDuracoes(Object.fromEntries(
-        itens
-          .filter(item => item.duration != null)
-          .map(item => [item.eapNodeId, String(item.duration)]),
-      ));
-      // Unidade e quantidade vêm do pacote da EAP; o que o engenheiro digitar
-      // nelas sobrepõe — os mapas começam vazios para não mascarar a proposta.
-      setUnidadesProposta({});
-      setQuantidadesProposta({});
+        // A atualização mescla com o que já foi digitado: "Atualizar proposta"
+      // não apaga as durações em edição. O valor digitado vale mais que o
+        // calculado, e só as linhas novas ganham a duração do servidor.
+      setDuracoes(anterior => ({ ...Object.fromEntries(itens.filter(item => item.duration != null).map(item => [item.eapNodeId, String(item.duration)])), ...anterior }));
+      // Unidade e quantidade digitadas também sobrevivem à atualização: os mapas
+            // só guardam o que o engenheiro digitou (a exibição usa o valor do pacote
+            // quando o mapa não tem a linha), então não há o que zerar aqui.
+            setConfirmacaoLote(null);
       setMensagem(result.message);
     },
     onError: error => setMensagem(error.message),
@@ -329,9 +329,25 @@ export function PainelPlanejamento({ projetoId }: Props) {
     });
   }, [activities, busca]);
 
+    // Monta os itens do lote a partir da proposta e do que o engenheiro digitou:
+    // a duração digitada vale; sem ela, vale a duração calculada da proposta.
+    const montarItensDoLote = () => proposta.map(item => {
+          const duracao = Number(duracoes[item.eapNodeId] ?? item.duration ?? 0);
+          const unidade =(unidadesProposta[item.eapNodeId] ?? item.unit ?? "").trim();
+          const quantidadeTexto = quantidadesProposta[item.eapNodeId] ?? (item.plannedQuantity == null ? "" : String(item.plannedQuantity));
+          const quantidade = quantityDoCampo(quantidadeTexto);
+          return {
+                  codigo: item.wbsCode,
+                  durationDays: Number.isInteger(duracao) && duracao > 0 ? duracao : undefined,
+                  plannedQuantity: quantidade ?? undefined,
+                  productivity: item.productivity ?? undefined,
+                  unit: unidade || undefined,
+          };
+    });
+  
   const adicionarAtividade = (item: ProposalItem) => {
     if (!propostaAprovada) return;
-    const raw = duracoes[item.eapNodeId]?.trim() ?? "";
+    const raw = (duracoes[item.eapNodeId] ?? (item.duration != null ? String(item.duration) : "")).trim();
     const durationDays = raw ? Number(raw) : undefined;
     if (!durationDays || !Number.isInteger(durationDays) || durationDays < 1) {
       setMensagem(`Informe a duração em dias para ${item.wbsCode}.`);
@@ -388,27 +404,22 @@ export function PainelPlanejamento({ projetoId }: Props) {
               disabled={criarEmLote.isPending}
               title="Cria todas as linhas da proposta com a duração mostrada na tabela. A criação é feita pelo código do pacote, então nada se perde se a versão mudar no meio."
               onClick={() => {
-                const itens = proposta.map(item => {
-                  const duracao = Number(duracoes[item.eapNodeId] ?? item.duration ?? 0);
-                  const unidade = (unidadesProposta[item.eapNodeId] ?? item.unit ?? "").trim();
-                  const quantidadeTexto = quantidadesProposta[item.eapNodeId] ?? (item.plannedQuantity == null ? "" : String(item.plannedQuantity));
-                  const quantidade = quantityDoCampo(quantidadeTexto);
-                  return {
-                    codigo: item.wbsCode,
-                    durationDays: Number.isInteger(duracao) && duracao > 0 ? duracao : undefined,
-                    plannedQuantity: quantidade ?? undefined,
-                    productivity: item.productivity ?? undefined,
-                    unit: unidade || undefined,
-                  };
-                });
+                const itens = montarItensDoLote();
                 const semDuracao = itens.filter(item => item.durationDays == null).length;
                 const semUnidade = itens.filter(item => !item.unit).length;
-                const avisos = [
-                  semDuracao > 0 ? `${semDuracao} linha(s) sem duração serão ignoradas` : null,
-                  semUnidade > 0 ? `${semUnidade} linha(s) sem unidade: o Controle vai recusar lançamento até você definir` : null,
-                ].filter(Boolean).join("; ");
-                if (avisos && !window.confirm(`${avisos}. Criar as demais?`)) return;
                 setMensagem(null);
+                setConfirmacaoLote(null);
+                if (semDuracao === itens.length) {
+                  // Todas sem duração: erro em página, sem chamar a mutação.
+                  setMensagem("Nenhuma linha tem duração: informe a duração em dias de ao menos uma linha antes de criar as atividades.");
+                  return;
+                }
+                if (semDuracao > 0 || semUnidade > 0) {
+                  // Só algumas linhas têm problema: confirmação em página, dizendo
+                  // quantas serão ignoradas, em vez do window.confirm.
+                  setConfirmacaoLote({ semDuracao, semUnidade });
+                  return;
+                }
                 criarEmLote.mutate({ projectId: projetoId, itens });
               }}
             >
@@ -416,6 +427,27 @@ export function PainelPlanejamento({ projetoId }: Props) {
               {criarEmLote.isPending ? "Criando atividades…" : `Criar ${proposta.length} atividades da proposta`}
             </button>
           )}
+          {confirmacaoLote && (
+      <div className="pl-atividades-alerta" role="alert" data-testid="confirmacao-lote">
+        {confirmacaoLote.semDuracao > 0 && `${confirmacaoLote.semDuracao} linha(s) sem duração serão ignoradas. `}
+        {confirmacaoLote.semUnidade > 0 && `${confirmacaoLote.semUnidade} linha(s) sem unidade: o Controle vai recusar lançamento até você definir. `}
+        Criar as demais?
+        <br />
+        <button
+          type="button"
+          className="pl-atividades-btn"
+          disabled={criarEmLote.isPending}
+          onClick={() => {
+            const itens = montarItensDoLote();
+            setConfirmacaoLote(null);
+            setMensagem(null);
+            criarEmLote.mutate({ projectId: projetoId, itens });
+          }}
+          >
+        Criar as demais</button>{" "}
+        <button type="button" className="pl-atividades-btn secondary" onClick={() => setConfirmacaoLote(null)}>Cancelar</button>
+          </div>
+      )}
           <button
             type="button"
             className="pl-atividades-btn secondary"
@@ -767,7 +799,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
                     type="number"
                     min={1}
                     step={1}
-                    value={duracoes[item.eapNodeId] ?? ""}
+                    value={duracoes[item.eapNodeId] ?? (item.duration != null ? String(item.duration) : "")}
                     onChange={event => setDuracoes(atual => ({ ...atual, [item.eapNodeId]: event.target.value }))}
                     disabled={!propostaAprovada}
                     placeholder="dias"
@@ -814,7 +846,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
                     type="button"
                     className="pl-row-action"
                     onClick={() => adicionarAtividade(item)}
-                    disabled={criarAtividade.isPending || !propostaAprovada}
+                    disabled={(criarAtividade.isPending && criarAtividade.variables?.wbsNodeId === item.eapNodeId) || !propostaAprovada}
                     title={propostaAprovada ? "Criar atividade com a duração informada" : "Aprove esta versão da EAP antes de criar a atividade"}
                   >
                     <Plus size={13} /> Adicionar

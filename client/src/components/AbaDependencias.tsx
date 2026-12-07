@@ -73,11 +73,13 @@ export function AbaDependencias({ projetoId }: Props) {
       setMensagem(
         resultado.vinculos > 0
           ? `${resultado.vinculos} precedência(s) criada(s) na versão v${resultado.versionNumber} por fase de execução: ${fases}.`
-            + (resultado.semFase.length > 0
-              ? ` ${resultado.semFase.length} atividade(s) sem fase reconhecida ficaram sem vínculo — informe à mão.`
-              : "")
+            + (resultado.coberturaCompleta
+              ? ""
+              : ` ${resultado.alertaCobertura ?? "Cobertura incompleta: revise as fases."}`)
             + " Revise a rede e recalcule o CPM."
-          : "Nenhuma precedência nova: a rede já cobre todos os pares por fase."
+          : resultado.coberturaCompleta
+        ? "Nenhuma precedência nova: a rede já cobre todos os pares por fase."
+        : `Nenhuma precedência nova. ${resultado.alertaCobertura ?? "Cobertura incompleta: revise as fases."}`
       );
       await revalidarPlanejamentoDaObra(utils, projetoId);
     },

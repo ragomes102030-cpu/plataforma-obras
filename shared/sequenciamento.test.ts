@@ -231,3 +231,54 @@ describe("termos que faltavam em FASES_DE_EXECUCAO", () => {
     expect(faseDeExecucao("Instalação de sifão")).toBe("instalacoes");
   });
 });
+
+// Obra 48: "Implantação e suporte de obra" (1.1) e "Instalações prediais"
+// (1.4 do agente, 1.5 do template) não tinham termo em FASES_DE_EXECUCAO e
+// caíam em nao_classificado: a rede saía com 2 atividades fora. Com os termos
+// novos, as 7 folhas têm fase e a rede é um componente conexo com 6 vínculos.
+describe("sequenciamento da EAP da obra 48", () => {
+  const NOMES_DO_AGENTE: Array<[string, string]> = [
+    ["1.1", "Implantação e suporte de obra"],
+    ["1.2", "Infraestrutura e fundações"],
+    ["1.3", "Estrutura e vedação"],
+    ["1.4", "Instalações prediais"],
+    ["1.5", "Acabamentos e revestimentos"],
+    ["1.6", "Esquadrias e pintura"],
+    ["1.7", "Entrega e desmobilização"],
+    ];
+  const NOMES_DO_TEMPLATE: Array<[string, string]> = [
+    ["1.1", "Implantação e suporte de obra"],
+    ["1.2", "Infraestrutura e fundações"],
+    ["1.3", "Estrutura de concreto"],
+    ["1.4", "Vedações em alvenaria"],
+    ["1.5", "Instalações prediais (sistemas a confirmar)"],
+    ["1.6", "Acabamentos e componentes internos (escopo a confirmar)"],
+    ["1.7", "Comissionamento, documentação e entrega"],
+    ];
+
+
+  it("implantação é preliminar e instalações prediais são instalações", () => {
+    expect(faseDeExecucao("Implantação e suporte de obra")).toBe("preliminares");
+    expect(faseDeExecucao("Infraestrutura e fundações")).toBe("terra_fundacao");
+    expect(faseDeExecucao("Instalações prediais")).toBe("instalacoes");
+    expect(faseDeExecucao("Instalações prediais (sistemas a confirmar)")).toBe("instalacoes");
+  });
+
+
+  it("a rede das 7 folhas é conexa, com 6 vínculos e cobertura completa", () => {
+    for (const nomes of [NOMES_DO_AGENTE, NOMES_DO_TEMPLATE]) {
+      const rede = redeDePrecedencia(nomes.map(([wbsCode, name], indice) => ({ id: indice + 1, wbsCode, name})));
+      expect(rede.semFase).toEqual([]);
+      expect(rede.vinculos).toHaveLength(6);
+      expect(rede.conexa).toBe(true);
+      expect(rede.componentes).toBe(1);
+      const cobertura = validarCoberturaDaRede(rede);
+      expect(cobertura.completa).toBe(true);
+      expect(cobertura.alerta).toBeNull();
+      // A cadeia segue a ordem das fases, não a dos códigos: 1.1 abre a obra e 1.7 fecha.
+      expect(rede.vinculos.map(vinculo => [vinculo.predecessorId, vinculo.successorId])).toEqual([
+        [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], 
+        ]);
+    }
+  });
+});

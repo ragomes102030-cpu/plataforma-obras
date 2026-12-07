@@ -3,6 +3,7 @@ import {
   buildInitialEapProposal,
   extrairAreaDoEscopo, extrairExclusoes,
   extrairQuantidadesDoEscopo,
+  preencherQuantidadesDaProposta,
   quantidadeDaAtividade,
 } from "./eap-proposal";
 
@@ -19,6 +20,8 @@ import {
  */
 const ESCOPO_LOJA_60M2 =
   "Reforma de loja de 60 m²: troca do piso cerâmico (45 m²), pintura das paredes, adequação de 12 pontos de elétrica e troca de esquadrias.";
+// Escopo da obra 48 do teste ao vivo 4 (06/12/2026): loja térrea de 96 m².
+const ESCOPO_LOJA_96M2 = "Loja térrea de 12 x 8 m (96 m²), com alvenaria 120 m²; cobertura 96 m²; piso cerâmico 96 m²; revestimento 60 m²; pintura 180 m²; esquadrias 12 m²; fachada em ACM 20 m².";
 
 describe("extrairQuantidadesDoEscopo", () => {
   it("encontra o par número+unidade mais perto do nome da atividade", () => {
@@ -41,7 +44,19 @@ describe("extrairQuantidadesDoEscopo", () => {
     expect(extrairQuantidadesDoEscopo("Reforma de loja sem metragem.", ["revestimento"])).toEqual([]);
     expect(extrairQuantidadesDoEscopo("", ["revestimento"])).toEqual([]);
   });
-});
+
+  it("casa o plural do nome da fase com o singular do escopo", () => {
+    const pares = extrairQuantidadesDoEscopo(ESCOPO_LOJA_96M2, ["revestimentos"]);
+    // Sem a expansão para o singular, "revestimentos" não ocorreria no escopo e a lista viria vazia.
+    expect(pares).toContainEqual(expect.objectContaining({ valor: 60, unidade: "m²" }));
+  });
+
+  it("casa o sinônimo vedação com alvenaria do escopo", () => {
+    const pares = extrairQuantidadesDoEscopo(ESCOPO_LOJA_96M2, ["vedação"]);
+    // Sem o sinônimo, "vedação" não ocorreria no escopo e a lista viria vazia.
+    expect(pares).toContainEqual(expect.objectContaining({ valor: 120, unidade: "m²" }));
+  });
+  });
 
 describe("extrairExclusoes", () => { it("extrai a exclusão da cláusula 'não inclui' com ponto final", () => { expect(extrairExclusoes("Reforma de loja. Não inclui pintura nem esquadrias.")).toEqual(["esquadrias", "pintura"]); }); it("extrai a exclusão mesmo sem ponto final no fim do texto", () => { expect(extrairExclusoes("Reforma sem troca de esquadrias")).toEqual(["esquadrias"]); }); it("não inventa exclusão fora da cláusula", () => { expect(extrairExclusoes("Reforma de loja com pintura nova.")).toEqual([]); expect(extrairExclusoes("")).toEqual([]); expect(extrairExclusoes(null)).toEqual([]); }); }); describe("extrairAreaDoEscopo", () => {
   it("lê a área total do escopo", () => {
@@ -120,7 +135,7 @@ describe("buildInitialEapProposal (regressão #2)", () => {
     expect(circuitos?.rationale).toContain("ainda não levantada");
   });
 
-  it("mantém unit e plannedQuantity null com motivo nos pacotes do caminho não-reforma", () => {
+  it("preenche unidade nos pacotes do caminho não-reforma e deixa a quantidade nula com motivo quando não há base no escopo", () => {
     const proposta = buildInitialEapProposal(
       {
         name: "Edifício residencial",
@@ -131,6 +146,164 @@ describe("buildInitialEapProposal (regressão #2)", () => {
     );
     const pacotes = proposta.nodes.filter(no => no.nodeType === "pacote");
     expect(pacotes.length).toBeGreaterThan(0);
-    expect(pacotes.every(no => no.unit === null && no.plannedQuantity === null)).toBe(true);
+    // Sem par explícito nem área no escopo, a unidade nasce como m² e a quantidade fica nula com o motivo no rationale.
+    expect(pacotes.every(no => no.unit != null)).toBe(true);
+    const encerramento = pacotes.find(no => no.name.includes("Comissionamento"));
+    expect(encerramento?.unit).toBe("vb");
+    expect(encerramento?.plannedQuantity).toBe(1);
+    const semQuantidade = pacotes.filter(no => no.unit === "m²");
+    expect(semQuantidade.length).toBeGreaterThan(0);
+    expect(semQuantidade.every(no => no.plannedQuantity === null && no.rationale.includes("ainda não levantada"))).toBe(true);
   });
+
+  it("preenche unidade e quantidade nas fases da loja térrea (ramo genérico, obra 48)", () => {
+    const proposta = buildInitialEapProposal(
+      {
+        name: "Loja térrea",
+        descricao: ESCOPO_LOJA_96M2,
+        tipoDeObra: "construção de loja",
+      },
+      false,
+      );
+    const pacotes = proposta.nodes.filter(no => no.nodeType === "pacote");
+    expect(pacotes).toHaveLength(7);
+    // O defeito do teste ao vivo: todos os nós nasceram sem Un. e Qtde.
+    expect(pacotes.every(no => no.unit != null && no.plannedQuantity != null)).toBe(true);
+    const vedacoes = pacotes.find(no => no.code === "1.4");
+    expect(vedacoes?.unit).toBe("m²");
+    expect(vedacoes?.plannedQuantity).toBe(120);
+    expect(vedacoes?.confidence).toBe(0.9);
+    expect(vedacoes?.evidence).toContain("120 m²");
+    // A proximidade casa "revestimento" com o par mais perto: o 96 m² do piso (7 caracteres) e não o 60 m² do próprio revestimento (13 caracteres).
+    const revestimentos = pacotes.find(no => no.code === "1.5");
+    expect(revestimentos?.unit).toBe("m²");
+    expect(revestimentos?.plannedQuantity).toBe(96);
+    expect(revestimentos?.confidence).toBe(0.9);
+    expect(revestimentos?.evidence).toContain("96 m²");
+    const estimadas = pacotes.filter(no => ["1.1", "1.2", "1.3", "1.6"].includes(no.code ?? ""));
+    expect(estimadas).toHaveLength(4);
+    expect(estimadas.every(no => no.unit === "m²" && no.plannedQuantity === 96)).toBe(true);
+    expect(estimadas.every(no => no.evidence?.includes("Estimativa pela área do escopo (96 m²)"))).toBe(true);
+    const encerramento = pacotes.find(no => no.code === "1.7");
+    expect(encerramento?.unit).toBe("vb");
+    expect(encerramento?.plannedQuantity).toBe(1);
+    expect(encerramento?.evidence).toBe("Etapa de encerramento medida por verba (1 vb).");
+  });
+
+  it("preenche unidade e quantidade nas fases da loja térrea (ramo edifício, obra 48)", () => {
+    const proposta = buildInitialEapProposal(
+      {
+        name: "Loja térrea",
+        descricao: ESCOPO_LOJA_96M2,
+        tipoDeObra: "loja comercial",
+      },
+      false,
+      );
+    const pacotes = proposta.nodes.filter(no => no.nodeType === "pacote");
+    expect(pacotes).toHaveLength(7);
+    expect(pacotes.every(no => no.unit != null && no.plannedQuantity != null)).toBe(true);
+    const vedacoes = pacotes.find(no => no.code === "1.4");
+    expect(vedacoes?.name).toBe("Vedações em alvenaria");
+    expect(vedacoes?.unit).toBe("m²");
+    expect(vedacoes?.plannedQuantity).toBe(120);
+    expect(vedacoes?.confidence).toBe(0.9);
+    const estimadas = pacotes.filter(no => ["1.1", "1.2", "1.3", "1.5", "1.6"].includes(no.code ?? ""));
+    expect(estimadas).toHaveLength(5);
+    expect(estimadas.every(no => no.unit === "m²" && no.plannedQuantity === 96)).toBe(true);
+    expect(estimadas.every(no => no.evidence?.includes("Estimativa pela área do escopo (96 m²)"))).toBe(true);
+    const encerramento = pacotes.find(no => no.code === "1.7");
+    expect(encerramento?.unit).toBe("vb");
+    expect(encerramento?.plannedQuantity).toBe(1);
+  });
+});
+
+type PropostaDoAgente = Parameters<typeof preencherQuantidadesDaProposta>[0];
+
+describe("preencherQuantidadesDaProposta (regressão #2, caminho do agente)", () => {
+  // Nomes ao vivo da proposta gerada pelo agente na obra 48 (06/12/2026).
+         function propostaDoAgente(): PropostaDoAgente {
+           const raiz: PropostaDoAgente["nodes"][number] = {
+             operation: "propose_eap",
+             parentCode: null,
+             code: "1",
+             name: "Escopo da obra",
+             nodeType: "grupo",
+             rationale: "Raiz da EAP.",
+             unit: null,
+             plannedQuantity: null,
+           };
+           const pacotes: PropostaDoAgente["nodes"] = [
+             ["1.1", "Implantação e suporte de obra"],
+             ["1.2", "Infraestrutura e fundações"],
+             ["1.3", "Estrutura e vedação"],
+             ["1.4", "Instalações prediais"],
+             ["1.5", "Acabamentos e revestimentos"],
+             ["1.6", "Esquadrias e pintura"],
+             ["1.7", "Entrega e desmobilização"],
+             ].map(([code, name]) => ({
+               operation: "propose_eap",
+               parentCode: "1",
+               code,
+               name,
+               nodeType: "pacote",
+               rationale: `Pacote ${code}.`,
+               unit: null,
+               plannedQuantity: null,
+             }));
+           return {
+             action: "propose_eap",
+             nodes: [raiz, ...pacotes],
+             basis: "Escopo da obra 48.",
+             assumptions: [],
+             missingInformation: [],
+           };
+         }
+
+         it("preenche unidade e quantidade nos pacotes que o agente deixou em branco (obra 48)", () => {
+           const proposta = preencherQuantidadesDaProposta(propostaDoAgente(), {
+             name: "Loja térrea",
+             descricao: ESCOPO_LOJA_96M2,
+             tipoDeObra: "construção de loja",
+           });
+           const raiz = proposta.nodes.find(no => no.code === "1");
+           expect(raiz?.unit).toBeNull();
+           expect(raiz?.plannedQuantity).toBeNull();
+           const pacotes = proposta.nodes.filter(no => no.nodeType === "pacote");
+           expect(pacotes).toHaveLength(7);
+           expect(pacotes.every(no => no.unit != null && no.plannedQuantity != null)).toBe(true);
+           const estrutura = pacotes.find(no => no.code === "1.3");
+           expect(estrutura?.unit).toBe("m²");
+           expect(estrutura?.plannedQuantity).toBe(120);
+           expect(estrutura?.confidence).toBe(0.9);
+           expect(estrutura?.evidence).toContain("120 m²");
+           const acabamentos = pacotes.find(no => no.code === "1.5");
+           expect(acabamentos?.unit).toBe("m²");
+           expect(acabamentos?.plannedQuantity).toBe(96);
+           expect(acabamentos?.confidence).toBe(0.9);
+           const esquadrias = pacotes.find(no => no.code === "1.6");
+           expect(esquadrias?.unit).toBe("m²");
+           expect(esquadrias?.plannedQuantity).toBe(60);
+           expect(esquadrias?.confidence).toBe(0.9);
+           const estimadas = pacotes.filter(no => ["1.1", "1.2", "1.4"].includes(no.code ?? ""));
+           expect(estimadas).toHaveLength(3);
+           expect(estimadas.every(no => no.unit === "m²" && no.plannedQuantity === 96)).toBe(true);
+           const entrega = pacotes.find(no => no.code === "1.7");
+           expect(entrega?.unit).toBe("vb");
+           expect(entrega?.plannedQuantity).toBe(1);
+         });
+
+         it("não mexe em nó que já tem unidade e quantidade", () => {
+           const proposta = propostaDoAgente();
+           const estrutura = proposta.nodes.find(no => no.code === "1.3");
+           estrutura!.unit = "m²";
+           estrutura!.plannedQuantity = 50;
+           const preenchida = preencherQuantidadesDaProposta(proposta, {
+             name: "Loja térrea",
+             descricao: ESCOPO_LOJA_96M2,
+             tipoDeObra: "construção de loja",
+           });
+           const mantida = preenchida.nodes.find(no => no.code === "1.3");
+           expect(mantida?.unit).toBe("m²");
+           expect(mantida?.plannedQuantity).toBe(50);
+         });
 });
