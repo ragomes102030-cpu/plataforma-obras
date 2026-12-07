@@ -327,7 +327,7 @@ export function AbaBaseline({ projetoId }: Props) {
             <div className="pl-baseline-lista">
               {baselines.map(baseline => (
                 <div key={baseline.id} className="pl-baseline-item">
-                  <div><strong>{baseline.name}</strong><small>{baseline.status}</small>{baseline.motivo ? <small>Motivo: {baseline.motivo}</small> : null}</div>
+                  <div><strong>{baseline.name}</strong><small>{baseline.status}</small>{" "}{baseline.motivo ? <small>Motivo: {baseline.motivo}</small> : null}</div>
                   <span>{new Date(baseline.createdAt).toLocaleDateString("pt-BR")}</span>
                 </div>
               ))}
