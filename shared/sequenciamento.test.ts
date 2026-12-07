@@ -258,10 +258,10 @@ describe("sequenciamento da EAP da obra 48", () => {
 
 
   it("implantação é preliminar e instalações prediais são instalações", () => {
-    expect(faseDeExecucao("Implantação e suporte de obra")).toBe("preliminares";
-    expect(faseDeExecucao("Infraestrutura e fundações")).toBe("terra_fundacao";
-    expect(faseDeExecucao("Instalações prediais")).toBe("instalacoes";
-    expect(faseDeExecucao("Instalações prediais (sistemas a confirmar)")).toBe("instalacoes";
+    expect(faseDeExecucao("Implantação e suporte de obra")).toBe("preliminares");
+    expect(faseDeExecucao("Infraestrutura e fundações")).toBe("terra_fundacao");
+    expect(faseDeExecucao("Instalações prediais")).toBe("instalacoes");
+    expect(faseDeExecucao("Instalações prediais (sistemas a confirmar)")).toBe("instalacoes");
   });
 
 
