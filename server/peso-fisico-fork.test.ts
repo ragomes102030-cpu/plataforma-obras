@@ -7,11 +7,11 @@ import type { TrpcContext } from "./_core/context";
 import { pgliteComSchema } from "./test-helpers/pglite";
 
 /**
- * MEMÓRIA DE CÁLCULO DO PESO ATRAVESSA O FORK.
+ * MEMï¿½RIA DE Cï¿½LCULO DO PESO ATRAVESSA O FORK.
  *
- * Na obra 28, abrir a v5 zerou o consolidado porque peso aprovado não atravessa
- * o fork (correto: aprovação é decisão da nova versão). O problema era que a
- * MEMÓRIA também não vinha — e sem memória o peso nem pode ser aprovado, então
+ * Na obra 28, abrir a v5 zerou o consolidado porque peso aprovado nï¿½o atravessa
+ * o fork (correto: aprovaï¿½ï¿½o ï¿½ decisï¿½o da nova versï¿½o). O problema era que a
+ * MEMï¿½RIA tambï¿½m nï¿½o vinha ï¿½ e sem memï¿½ria o peso nem pode ser aprovado, entï¿½o
  * o engenheiro tinha que redigitar 32 justificativas antes de reaprovar.
  */
 
@@ -26,7 +26,7 @@ const { appRouter } = await import("./routers");
 const { abrirVersaoNovaExplicita } = await import("./construction/plan-versions");
 let pg: PGlite;
 
-describe("fork do plano e memória de cálculo do peso físico", () => {
+describe("fork do plano e memï¿½ria de cï¿½lculo do peso fï¿½sico", () => {
   let caller: ReturnType<typeof appRouter.createCaller>;
   let projectId: number;
   let donoId: number;
@@ -53,11 +53,11 @@ describe("fork do plano e memória de cálculo do peso físico", () => {
       .returning({ id: wbsNodes.id });
     const [atividade] = await db.insert(scheduleActivities).values({
       projectId, versionId: versao!.id, wbsNodeId: no!.id, wbsCode: "1.1", name: "Alvenaria",
-      phase: "Execução", startOffset: 0, durationDays: 3, plannedQuantity: "10.000", unit: "m2",
+      phase: "Execuï¿½ï¿½o", startOffset: 0, durationDays: 3, plannedQuantity: "10.000", unit: "m2",
       earlyStart: 0, earlyFinish: 3, cpmCalculatedAt: new Date(),
       physicalWeight: "100.000000",
       physicalWeightApprovedAt: new Date(),
-      physicalWeightEvidence: "Memória FIS-1: 10 m² × 0,55 hh/m² = 5,5 hh de 5,5 hh totais = 100%.",
+      physicalWeightBasis: "hh", physicalWeightEvidence: "Memï¿½ria FIS-1: 10 mï¿½ ï¿½ 0,55 hh/mï¿½ = 5,5 hh de 5,5 hh totais = 100%.",
     }).returning({ id: scheduleActivities.id });
     atividadeId = atividade!.id;
 
@@ -72,8 +72,8 @@ describe("fork do plano e memória de cálculo do peso físico", () => {
     estado.db = null;
   });
 
-  it("a nova versão herda o peso como proposta E a memória de cálculo", async () => {
-    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
+  it("a nova versï¿½o herda o peso como proposta E a memï¿½ria de cï¿½lculo", async () => {
+    const nova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explï¿½cita de versï¿½o para exercitar o fork");
     expect(nova.versionNumber).toBe(2);
 
     const db = drizzlePglite(pg);
@@ -81,13 +81,13 @@ describe("fork do plano e memória de cálculo do peso físico", () => {
     const daNova = atividades.find(item => item.versionId === nova.id)!;
 
     expect(daNova.physicalWeight).toBe("100.000000");
-    expect(String(daNova.physicalWeightEvidence)).toContain("Memória FIS-1");
-    // Aprovação NÃO atravessa: é decisão da nova versão.
+    expect(String(daNova.physicalWeightEvidence)).toContain("Memï¿½ria FIS-1");
+    // Aprovaï¿½ï¿½o Nï¿½O atravessa: ï¿½ decisï¿½o da nova versï¿½o.
     expect(daNova.physicalWeightApprovedAt).toBeNull();
   });
 
-  it("com a memória herdada, reaprovar o peso na nova versão funciona sem redigitar", async () => {
-    await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
+  it("com a memï¿½ria herdada, reaprovar o peso na nova versï¿½o funciona sem redigitar", async () => {
+    await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explï¿½cita de versï¿½o para exercitar o fork");
     const resultado = await caller.planning.aprovarPesosFisicos({ projectId });
     expect(resultado.approved).toBe(true);
   });

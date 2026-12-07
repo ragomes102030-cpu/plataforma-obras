@@ -62,7 +62,10 @@ export function PainelPlanejamento({ projetoId }: Props) {
   const [quantidadesProposta, setQuantidadesProposta] = useState<Record<number, string>>({});
   const [confirmacaoLote, setConfirmacaoLote] = useState<{ semDuracao: number; semUnidade: number } | null>(null);
   const [edicoes, setEdicoes] = useState<Record<string, string>>({});
-  const [liberandoPesosQa, setLiberandoPesosQa] = useState(false);   const [pesoPorDuracao, setPesoPorDuracao] = useState(false);
+  const [liberandoPesosQa, setLiberandoPesosQa] = useState(false);
+  // Base do peso para a obra inteira. Antes era um checkbox que MISTURAVA
+  // esforço e duração no mesmo 100% — a soma fechava e a medida não existia.
+  const [baseDoPeso, setBaseDoPeso] = useState<"hh" | "duracao">("hh");
   const [busca, setBusca] = useState("");
   const [localDosServicos, setLocalDosServicos] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
@@ -189,9 +192,18 @@ export function PainelPlanejamento({ projetoId }: Props) {
   });
   const proporPesos = trpc.planning.proporPesosFisicos.useMutation({
     onSuccess: async resultado => {
-      const partes = [`${resultado.propostos} peso(s) calculado(s) a partir de quantidade × esforço (${resultado.esforcoTotal} hh, soma ${resultado.somaPesos}%).`];
+      const base = resultado.basis === "duracao" ? "duração (dias da atividade)" : "esforço (quantidade × hh por unidade)";
+      const partes = [`${resultado.propostos} peso(s) calculado(s) pela base ${base} — soma ${resultado.somaPesos}%.`];
       if (resultado.semQuantidade.length) partes.push(`Sem quantidade: ${resultado.semQuantidade.join(", ")}.`);
-      if (resultado.semIndice.length) partes.push(`Sem índice de esforço: ${resultado.semIndice.join(", ")}.`); if (resultado.porDuracao.length) partes.push(`Peso por duração: ${resultado.porDuracao.join(", ")}.`);
+      if (resultado.semIndice.length) {
+        partes.push(
+          `Fora do cálculo: ${resultado.semIndice.join(", ")} — `
+          + (resultado.basis === "hh"
+            ? "sem índice de esforço para a unidade; preencha o índice ou troque a base para duração (vale para a obra inteira)."
+            : "sem duração válida."),
+        );
+      }
+      partes.push("Uma base por obra: aprovar com bases diferentes não mede avanço e é recusado.");
       setMensagem(partes.join(" "));
       await Promise.all([
         utils.planning.list.invalidate({ projectId: projetoId }),
@@ -219,7 +231,10 @@ export function PainelPlanejamento({ projetoId }: Props) {
   });
   const aprovarPesos = trpc.planning.aprovarPesosFisicos.useMutation({
     onSuccess: async () => {
-      setMensagem("Pesos físicos aprovados. A dashboard pode consolidar o avanço confirmado sem misturar unidades.");
+      setMensagem(
+        "Pesos físicos aprovados na base única da obra. A curva e o Controle passam a somar a mesma medida — "
+        + "correção de quantidade ou duração depois disso não reescreve o peso aprovado.",
+      );
       await Promise.all([utils.planning.list.invalidate({ projectId: projetoId }), utils.planning.grade.invalidate({ projectId: projetoId })]);
     },
     onError: error => setMensagem(error.message),
@@ -588,22 +603,39 @@ export function PainelPlanejamento({ projetoId }: Props) {
         </div>
       )}
       {activities.length > 0 && <details className="pl-atividades-fisico-opcional">
-        <summary>Avanço físico (opcional) · {resumoPesos.completos}/{resumoPesos.total} pesos informados</summary><label title="Serviços sem índice entram pelo peso por duração: 1 pessoa × 8 hh/dia. A memória de cálculo marca a origem."><input type="checkbox" checked={pesoPorDuracao} onChange={evento => setPesoPorDuracao(evento.target.checked)} /> Incluir serviços sem índice pelo peso por duração</label>
+        <summary>Avanço físico (opcional) · {resumoPesos.completos}/{resumoPesos.total} pesos informados</summary><p className="pl-tabela-legenda">Uma base por obra: <b>esforço</b> (quantidade × hh/unidade, precisa de índice por serviço) ou <b>duração</b> (dias da atividade ÷ dias da obra, serve para fase macro). Misturar as duas fecha 100% e não mede avanço — o sistema recusa a aprovação.</p>
         <div className="pl-atividades-alerta" role="status">
         <strong>{resumoPesos.cenarioQa ? "CENÁRIO QA — " : ""}Pesos físicos: {resumoPesos.completos}/{resumoPesos.total} informados · {resumoPesos.comQuantidade}/{resumoPesos.total} quantidades · {resumoPesos.comEvidencia}/{resumoPesos.total} evidências · soma {resumoPesos.soma.toFixed(2)}% · {resumoPesos.aprovados ? (resumoPesos.cenarioQa ? "premissas QA liberadas" : "aprovados") : "aguardando validação"}.</strong>{" "}
         {resumoPesos.cenarioQa
           ? `Pesos sintéticos para teste, não medição real. ${plano.data?.lobQaUnresolvedCount ?? 0} atividade(s) têm histórico QA de local não confirmado. A classificação operacional depende de revisão.`
           : "Pesos reais exigem memória rastreável com fonte, revisão/localização e critério de medição. Rateio uniforme só pode ser liberado no fluxo específico de cenário QA."}
         <div className="pl-atividades-header-actions">
+          {/* BASE DO PESO: uma por obra. Misturar esforço e duração fecha 100% e
+              não mede avanço — era o defeito da obra 49 (3 por esforço, 4 por
+              duração). O engenheiro escolhe aqui, e o servidor recusa mistura. */}
+          {!resumoPesos.aprovados && (
+            <label className="pl-base-do-peso" title="Base do peso para a obra inteira. Esforço exige índice por serviço; duração serve para fase macro, mas é mais grosseira.">
+              Base do peso
+              <select
+                value={baseDoPeso}
+                onChange={event => setBaseDoPeso(event.target.value as "hh" | "duracao")}
+                disabled={proporPesos.isPending}
+                aria-label="Base do peso físico"
+              >
+                <option value="hh">Esforço (quantidade × hh/unidade)</option>
+                <option value="duracao">Duração (dias da atividade)</option>
+              </select>
+            </label>
+          )}
           {plano.data?.currentVersionStatus === "approved" && !resumoPesos.aprovados && (
             <button
               type="button"
               className="pl-atividades-btn secondary"
               disabled={proporPesos.isPending}
-              title="Peso é dado de medição: calcula por quantidade × homem-hora na própria versão aprovada, com a memória de cálculo. Depois você aprova."
-              onClick={() => { setMensagem(null); proporPesos.mutate({ projectId: projetoId, pesoPorDuracao }); }}
+              title="Calcula o peso pela base escolhida, na própria versão aprovada, com a memória de cálculo. Depois você aprova."
+              onClick={() => { setMensagem(null); proporPesos.mutate({ projectId: projetoId, basis: baseDoPeso }); }}
             >
-              {proporPesos.isPending ? "Calculando pesos…" : "Calcular pesos pela quantidade"}
+              {proporPesos.isPending ? "Calculando pesos…" : "Calcular pesos"}
             </button>
           )}
           {plano.data?.currentVersionStatus !== "approved" && !resumoPesos.aprovados && (
@@ -611,10 +643,10 @@ export function PainelPlanejamento({ projetoId }: Props) {
               type="button"
               className="pl-atividades-btn secondary"
               disabled={proporPesos.isPending}
-              title="Calcula o peso de cada atividade por quantidade × homem-hora por unidade (índice provisório do sistema) e grava a memória de cálculo. Depois você aprova."
-              onClick={() => { setMensagem(null); proporPesos.mutate({ projectId: projetoId, pesoPorDuracao }); }}
+              title="Calcula o peso pela base escolhida e grava a memória de cálculo. Depois você aprova."
+              onClick={() => { setMensagem(null); proporPesos.mutate({ projectId: projetoId, basis: baseDoPeso }); }}
             >
-              {proporPesos.isPending ? "Calculando pesos…" : "Calcular pesos pela quantidade"}
+              {proporPesos.isPending ? "Calculando pesos…" : "Calcular pesos"}
             </button>
           )}
           {!resumoPesos.aprovados && <button type="button" className="pl-atividades-btn" disabled={resumoPesos.aprovados || resumoPesos.completos !== resumoPesos.total || resumoPesos.comQuantidade !== resumoPesos.total || resumoPesos.comEvidencia !== resumoPesos.total || Math.abs(resumoPesos.soma - 100) > 0.01 || aprovarPesos.isPending} onClick={() => aprovarPesos.mutate({ projectId: projetoId })}>Aprovar pesos físicos</button>}

@@ -97,24 +97,28 @@ describe("proposta de pesos físicos por esforço", () => {
     expect(soma).toBeCloseTo(100, 4);
   });
 
-  it("peso por duração cobre a verba sem índice", async () => {
-    const proposta = await caller.planning.proporPesosFisicos({ projectId, pesoPorDuracao: true });
+  /**
+   * Uma base por obra: com a base "duração" TODA a obra é medida por dias — a
+   * verba sem índice deixa de ser exceção. Antes, o cálculo misturava esforço
+   * (3 atividades) com duração (só a verba) no mesmo 100%, e a soma fechava sem
+   * medir a mesma coisa.
+   */
+  it("a base duração mede a obra inteira por dias, inclusive a verba sem índice", async () => {
+    const proposta = await caller.planning.proporPesosFisicos({ projectId, basis: "duracao" });
+    expect(proposta.basis).toBe("duracao");
     expect(proposta.propostos).toBe(4);
     expect(proposta.semIndice).toEqual([]);
-    expect(proposta.porDuracao).toEqual(["1.4"]);
-    // 125,1 hh de esforço por índice + 5 dias × 8 hh/dia = 40 hh
-    expect(proposta.esforcoTotal).toBeCloseTo(165.1, 2);
+    expect(proposta.porDuracao).toEqual(["1.1", "1.2", "1.3", "1.4"]);
     expect(proposta.somaPesos).toBeCloseTo(100, 6);
 
     const db = drizzlePglite(pg);
     const atividades = await db.select().from(scheduleActivities).where(eq(scheduleActivities.projectId, projectId));
     const administracao = atividades.find(item => item.wbsCode === "1.4")!;
-
-    expect(Number(administracao.physicalWeight)).toBeCloseTo((40 / 165.1) * 100, 4);
     expect(administracao.physicalWeightEvidence).toContain("Peso por duração");
     expect(administracao.physicalWeightApprovedAt).toBeNull();
+    // Toda a obra na mesma base — é isso que permite aprovar.
+    expect(atividades.every(item => item.physicalWeightBasis === "duracao")).toBe(true);
 
-    // Com a verba coberta pela duração, o conjunto fica completo e aprova.
     const aprovacao = await caller.planning.aprovarPesosFisicos({ projectId });
     expect(aprovacao.approved).toBe(true);
     expect(aprovacao.total).toBeCloseTo(100, 4);

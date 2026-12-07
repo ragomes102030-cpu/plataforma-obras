@@ -433,6 +433,9 @@ async function criarVersaoComFork(params: {
           // obrigava a redigitar 32 justificativas (obra 28) antes de poder
           // aprovar de novo — e sem memória o peso nem pode ser aprovado.
           physicalWeightEvidence: activity.physicalWeightEvidence,
+          // A base do peso viaja com a memória: sem ela a nova versão não pode
+          // ser aprovada (a aprovação exige base única e declarada).
+          physicalWeightBasis: activity.physicalWeightBasis,
           unit: activity.unit,
           productivity: activity.productivity,
           budgetItemId: activity.budgetItemId,

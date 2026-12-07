@@ -506,6 +506,14 @@ export const scheduleActivities = pgTable(
     physicalWeight: numeric("physicalWeight", { precision: 9, scale: 6 }),
     /** Memória rastreável que justifica o peso físico, a quantidade e o critério de medição. */
     physicalWeightEvidence: text("physicalWeightEvidence"),
+    /**
+     * Base do peso: `hh` (quantidade × hh por unidade) ou `duracao`.
+     *
+     * Uma por obra. Somar as duas no mesmo 100% fecha a conta e não mede nada —
+     * foi o que aconteceu na obra 49 (3 pesos por esforço, 4 por duração). A
+     * aprovação recusa a mistura.
+     */
+    physicalWeightBasis: varchar("physicalWeightBasis", { length: 16 }),
     physicalWeightApprovedAt: timestamp("physicalWeightApprovedAt", { withTimezone: true }),
     /**
      * Unidade de medida do quantitativo, herdada da folha da EAP. Fica na
