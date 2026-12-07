@@ -118,7 +118,9 @@ export const ABAS: readonly AbaDoSistema[] = [
   },
   {
     id: "curva-s",
-    rotulo: "CURVA S",
+    // A curva FÍSICA já vive dentro de Acompanhar. Esta aba é a curva ponderada
+    // por custo — e sem orçamento aprovado ela avisa que está indisponível.
+    rotulo: "CURVA S FINANCEIRA",
     status: "pronta",
   },
   {

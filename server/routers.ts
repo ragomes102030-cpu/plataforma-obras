@@ -7182,6 +7182,12 @@ export const appRouter = router({
           avisoDeProducaoConfirmada: decisaoDeEdicao.avisoDeProducaoConfirmada,
           alteraReferenciaDaBaseline: decisaoDeEdicao.alteraReferenciaDaBaseline,
           versaoEmVigor: versaoCorrente.versionNumber,
+          // Quantidade tem produtividade informada? Então a duração foi
+          // recalculada junto. A tela precisa dizer isso: mudar a quantidade e
+          // ver o prazo mudar sozinho, sem aviso, parece defeito.
+          duracaoRecalculada: quantityChangedDuration
+            ? { antes: activity.durationDays, depois: patch.durationDays as number }
+            : null,
           editadoNaVersaoAprovada,
           versaoDeTrabalhoAberta: versaoDeTrabalho,
           versaoDaEdicao: activity.versionId,

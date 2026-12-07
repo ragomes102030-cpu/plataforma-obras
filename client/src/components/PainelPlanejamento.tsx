@@ -150,6 +150,11 @@ export function PainelPlanejamento({ projetoId }: Props) {
           : `Alterado na versão v${resultado.versaoEmVigor ?? "—"} (em vigor).`,
       ];
       if (resultado.resumo) partes.push(resultado.resumo);
+      // A cascata quantidade → duração → CPM precisa ser dita. Sem isso o
+      // engenheiro muda a quantidade, vê o prazo mudar e procura o defeito.
+      if (resultado.duracaoRecalculada) {
+        partes.push(`A duração foi recalculada de ${resultado.duracaoRecalculada.antes} para ${resultado.duracaoRecalculada.depois} dias (quantidade ÷ produtividade).`);
+      }
       if (resultado.avisoDeProducaoConfirmada) {
         partes.push("Esta atividade já tem produção confirmada: o avanço medido passa a ser lido sobre a nova base — confira o Controle.");
       }

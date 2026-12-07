@@ -1133,9 +1133,22 @@ export function validarCoerenciaEngenharia(input: CoerenciaInput): CoerenciaResu
   //   (b) COM decomposicao -> os niveis existem, entao da para checar se a
   //       duracao POR NIVEL e plausivel. E onde o dado fica util.
   {
-    const estrutura = atividades.filter(a => /^1\.4(\.|$)/.test(a.wbsCode));
+    /**
+     * O CÓDIGO 1.4 NÃO É "ESTRUTURA" EM TODA EAP.
+     *
+     * Esta checagem procurava as atividades de superestrutura pelo código
+     * `1.4`, que é estrutura só no template genérico de edificação. Na obra 49
+     * (galpão, fases macro) `1.4` é "Vedações em alvenaria" — e a coerência
+     * avisava que "a superestrutura não está decomposta por nível" para uma
+     * obra térrea, sem superestrutura a decompor. O que identifica a estrutura é
+     * o SERVIÇO (nome), não a posição na árvore.
+     */
+    const estrutura = atividades.filter(a =>
+      /estrutur|superestrutur|pilar|viga|laje|forma|armac|concret/i.test(a.name));
     const niveis = new Set(
-      estrutura.map(a => /^1\.4\.\d+\.(\d+)/.exec(a.wbsCode)?.[1]).filter((x): x is string => Boolean(x)),
+      // Nível é o QUARTO segmento do código ("1.3.1.2" → nível 2), como antes:
+      // "1.3.1" ainda é o serviço, não o pavimento.
+      estrutura.map(a => /^\d+\.\d+\.\d+\.(\d+)/.exec(a.wbsCode)?.[1]).filter((x): x is string => Boolean(x)),
     );
     const temSubnivel = niveis.size > 0;
 
