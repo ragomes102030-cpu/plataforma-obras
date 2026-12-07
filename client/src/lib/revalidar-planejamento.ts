@@ -16,7 +16,7 @@ type LeiturasDoPlanejamento = {
   };
   production: { entries: ConsultaDaObra };
   projects: { wbs: ConsultaDaObra };
-  eap: { validateWbsStructure: ConsultaDaObra; eapArquimedesReview: ConsultaDaObra };
+  eap: { validateWbsStructure: ConsultaDaObra; eapArquimedesReview: ConsultaDaObra; eapDictionaryStandard: ConsultaDaObra };
   agent: { snapshot: ConsultaDaObra; agentPlanVersions: ConsultaDaObra };
 };
 
@@ -35,6 +35,7 @@ export async function revalidarPlanejamentoDaObra(utils: LeiturasDoPlanejamento,
     utils.projects.wbs.invalidate(input),
     utils.eap.validateWbsStructure.invalidate(input),
     utils.eap.eapArquimedesReview.invalidate(input),
+    utils.eap.eapDictionaryStandard.invalidate(input),
     utils.agent.snapshot.invalidate(input),
     utils.agent.agentPlanVersions.invalidate(input),
   ]);
