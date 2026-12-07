@@ -270,7 +270,7 @@ function levantamentoDaFase(
             ? `Quantidade ainda não levantada: ${levantamento.motivoSemQuantidade ?? "sem base no escopo."}`
           : null;
     return {
-          rationale: motivoQuantidade ? `${rationale} (${motivoQuantidade}) : rationale,
+          rationale: motivoQuantidade ? `${rationale} (${motivoQuantidade})` : rationale,
               unit: "m²",
                   plannedQuantity: levantamento.quantidade,
                       confidence: levantamento.confidence ?? undefined,
