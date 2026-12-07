@@ -297,7 +297,7 @@ function levantamentoDaFase(
                                                  proposal.nodes.map(node => node.parentCode).filter((code): code is string => code != null),
                                                    );
                                                      const nodes = proposal.nodes.map(node => {
-                                                         if (!node.parentCode || codigosComFilhos.has(node.code)) return node;
+                                                         if (!node.parentCode || !node.code || codigosComFilhos.has(node.code)) return node;
                                                              if (node.unit && node.plannedQuantity != null) return node;
                                                                  if (node.unit) {
                                                                        const levantamento = quantidadeDaAtividade(
@@ -726,7 +726,6 @@ export function buildInitialEapProposal(
           nodeType: "pacote" as const,
           parentCode: "1",
           decompositionBasis: hasBuildingCue ? "deliverable" as const : "phase" as const,
-          rationale,
           // Unidade e quantidade extraídas do escopo (ver levantamentoDaFase).
           ...levantamentoDaFase(name, rationale, escopo),
           // Fase terminal também é folha: sem dicionário a EAP não aprova e a
