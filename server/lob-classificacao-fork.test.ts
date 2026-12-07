@@ -28,6 +28,7 @@ vi.mock("./db", async importOriginal => {
 });
 
 const { appRouter } = await import("./routers");
+const { abrirVersaoNovaExplicita } = await import("./construction/plan-versions");
 
 let pg: PGlite;
 
@@ -36,6 +37,7 @@ const MOTIVO = "Serviço de abrangência da obra inteira, não se repete por loc
 describe("classificação fora da LOB herdada na abertura de versão", () => {
   let caller: ReturnType<typeof appRouter.createCaller>;
   let projectId: number;
+  let donoId: number;
   let versaoBaseId: number;
   let atividadeGlobalId: number;
   let atividadeFisicaId: number;
@@ -55,6 +57,7 @@ describe("classificação fora da LOB herdada na abertura de versão", () => {
       })
       .returning({ id: projects.id });
     projectId = obra.id;
+  donoId = dono!.id;
 
     const [versao] = await db.insert(projectPlanVersions)
       .values({ projectId, versionNumber: 1, status: "approved", approvedAt: new Date() })
@@ -112,7 +115,7 @@ describe("classificação fora da LOB herdada na abertura de versão", () => {
     await classificar(atividadeFisicaId);
     expect(await bloqueiosLob()).toEqual([]);
 
-    const versaoNova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const versaoNova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     expect(versaoNova.versionNumber).toBe(2);
 
     // O fork criou atividades novas: a classificação precisa ter sido copiada,
@@ -122,7 +125,7 @@ describe("classificação fora da LOB herdada na abertura de versão", () => {
 
   it("o evento herdado aponta a versão de origem", async () => {
     await classificar(atividadeGlobalId);
-    const versaoNova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const versaoNova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
 
     const db = drizzlePglite(pg);
     const eventos = await db.select().from(projectAuditEvents)
@@ -143,7 +146,7 @@ describe("classificação fora da LOB herdada na abertura de versão", () => {
 
   it("herança não limpa pendência real de quem não foi classificado", async () => {
     await classificar(atividadeGlobalId);
-    await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
 
     // A atividade física segue sem unidade e sem classificação: é pendência
     // legítima e a herança não pode escondê-la.

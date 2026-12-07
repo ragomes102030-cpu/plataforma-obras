@@ -7,81 +7,90 @@ import {
 } from "./edicao-em-vigor";
 
 /**
- * O RAMON NÃO QUER CRIAR VERSÃO PARA CORRIGIR "m²" PARA "un".
+ * REGRA DEFINITIVA (Ramon, 07/12/2026): UMA VERSÃO SÓ.
+ *
+ * "Quero uma versão em vigor, e se estiver errado, continuar corrigindo essa
+ * mesma versão, com registro do que mudou, sem criar v2, v3, v4 por cada
+ * correção. Versão nova só quando eu aprovar uma baseline nova."
  *
  * O ciclo antigo era: reabrir (duplica a EAP com ids novos) → editar na versão de
- * trabalho → aprovar de novo → capturar nova baseline. Quatro etapas para um dado
- * básico, e a medição já lançada ficava órfã no meio do caminho.
+ * trabalho → aprovar de novo → capturar nova baseline. Quatro etapas para trocar
+ * "m²" por "un", e a versão aparecendo sozinha a cada correção.
+ *
+ * Nenhum campo, em nenhum status, abre versão. O que existe é: onde gravar
+ * (sempre a versão em vigor) e o que avisar.
  */
 describe("onde a edição da atividade cai", () => {
-  const decidir = (campo: CampoDeAtividade, statusDaVersao: "draft" | "proposed" | "approved" | "superseded", temProducaoConfirmada = false) =>
-    decidirEdicaoDaAtividade({ campo, statusDaVersao, temProducaoConfirmada });
+  const decidir = (
+    campo: CampoDeAtividade,
+    statusDaVersao: "draft" | "proposed" | "approved" | "superseded",
+    temProducaoConfirmada = false,
+  ) => decidirEdicaoDaAtividade({ campo, statusDaVersao, temProducaoConfirmada, versaoEmVigor: 1 });
 
-  it("unidade, quantidade, duração e produtividade corrigem na versão aprovada", () => {
+  it("nenhum campo cria versão: toda edição de atividade aprovada está em vigor", () => {
+    const todosCampos: CampoDeAtividade[] = [
+      ...CAMPOS_DE_MEDICAO,
+      ...CAMPOS_DE_COMPROMISSO,
+      "atividade",
+      "frente",
+      "pavimento",
+    ];
+    for (const campo of todosCampos) {
+      expect(decidir(campo, "approved").destino, campo).toBe("em_vigor");
+      expect(decidir(campo, "approved", true).destino, `${campo} com produção`).toBe("em_vigor");
+    }
+  });
+
+  it("unidade, quantidade, duração e produtividade corrigem na versão em vigor", () => {
     for (const campo of ["unidade", "quantidade", "duracao", "produtividade"] as const) {
-      expect(decidir(campo, "approved").destino).toBe("em_vigor");
-    }
-    expect(CAMPOS_DE_MEDICAO).toEqual(expect.arrayContaining(["unidade", "quantidade", "duracao", "produtividade"]));
-  });
-
-  it("nome, frente e local não criam versão em nenhuma situação", () => {
-    for (const campo of ["atividade", "frente", "pavimento"] as const) {
-      expect(decidir(campo, "approved", true).destino).toBe("em_vigor");
+      const decisao = decidir(campo, "approved");
+      expect(decisao.destino).toBe("em_vigor");
+      expect(decisao.resumo).toContain("v1");
+      expect(decisao.alteraReferenciaDaBaseline).toBe(false);
     }
   });
 
-  it("início declarado e marco abrem versão de trabalho, porque são prazo/estrutura", () => {
+  it("início declarado e marco corrigem na mesma versão e avisam que a baseline diverge", () => {
     for (const campo of CAMPOS_DE_COMPROMISSO) {
-      expect(decidir(campo, "approved").destino).toBe("versao_de_trabalho");
+      const decisao = decidir(campo, "approved");
+      expect(decisao.destino).toBe("em_vigor");
+      expect(decisao.alteraReferenciaDaBaseline).toBe(true);
+      expect(decisao.motivo).toMatch(/baseline/i);
     }
   });
 
-  it("com produção confirmada, mudar base de medição abre versão em vez de reescrever o realizado", () => {
+  it("com produção confirmada, a correção continua na mesma versão e o aviso aparece", () => {
     for (const campo of CAMPOS_DE_MEDICAO) {
-      expect(decidir(campo, "approved", true).destino).toBe("versao_de_trabalho");
-      expect(decidir(campo, "approved", true).motivo).toMatch(/produção confirmada/i);
+      const decisao = decidir(campo, "approved", true);
+      expect(decisao.destino, campo).toBe("em_vigor");
+      expect(decisao.avisoDeProducaoConfirmada, campo).toBe(true);
+      expect(decisao.motivo).toMatch(/produção confirmada/i);
+      // A produção é religada pelo CÓDIGO da EAP; nada de duplicar o plano.
+      expect(decisao.motivo).toMatch(/código da EAP/i);
     }
   });
 
-  it("versão de trabalho aberta recebe tudo direto, sem criar outra versão", () => {
+  it("versão em elaboração recebe tudo direto", () => {
     for (const campo of [...CAMPOS_DE_MEDICAO, ...CAMPOS_DE_COMPROMISSO, "atividade"] as const) {
       expect(decidir(campo, "draft").destino).toBe("em_vigor");
       expect(decidir(campo, "proposed").destino).toBe("em_vigor");
     }
   });
 
-  it("versão substituída manda a edição para a versão corrente", () => {
-    expect(decidir("quantidade", "superseded").destino).toBe("versao_de_trabalho");
-    expect(decidir("quantidade", "superseded").motivo).toMatch(/substituída/i);
+  it("linha de versão histórica é reencontrada na versão em vigor (rota, não criação)", () => {
+    const decisao = decidir("quantidade", "superseded");
+    expect(decisao.destino).toBe("versao_vigente");
+    expect(decisao.motivo).toMatch(/histórica/i);
+    expect(decisao.motivo).toMatch(/Nenhuma versão nova/i);
   });
 
-  it("toda decisão explica o motivo — a tela repete isso ao engenheiro", () => {
+  it("toda decisão diz em qual versão a mudança cai", () => {
     for (const campo of ["unidade", "inicio", "atividade", "peso_fisico"] as const) {
       for (const status of ["draft", "approved", "superseded"] as const) {
         const decisao = decidir(campo, status);
         expect(decisao.motivo.length).toBeGreaterThan(20);
+        expect(decisao.resumo).toContain("v1");
       }
     }
-  });
-
-  it("avisa antes de abrir versão quando há produção confirmada e traz resumo (Fase B #7)", () => {
-    const comProducao = decidir("quantidade", "approved", true);
-    expect(comProducao.destino).toBe("versao_de_trabalho");
-    expect(comProducao.avisarAntesDeAbrirVersao).toBe(true);
-    expect(comProducao.resumo.length).toBeGreaterThan(10);
-
-    const compromisso = decidir("inicio", "approved", true);
-    expect(compromisso.destino).toBe("versao_de_trabalho");
-    expect(compromisso.avisarAntesDeAbrirVersao).toBe(true);
-    expect(compromisso.resumo).toMatch(/aprovação/i);
-
-    const semProducao = decidir("inicio", "approved");
-    expect(semProducao.destino).toBe("versao_de_trabalho");
-    expect(semProducao.avisarAntesDeAbrirVersao).toBe(false);
-
-    const noLugar = decidir("unidade", "approved");
-    expect(noLugar.destino).toBe("em_vigor");
-    expect(noLugar.avisarAntesDeAbrirVersao).toBe(false);
-    expect(noLugar.resumo.length).toBeGreaterThan(10);
   });
 });

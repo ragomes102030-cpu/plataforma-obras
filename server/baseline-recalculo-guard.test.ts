@@ -55,7 +55,7 @@ describe("baseline: gate de CPM resolve na própria tela", () => {
     // tela tem de dizer isso ANTES do clique, com o botão travado.
     expect(FONTE).toContain("plano.data?.eapApproved");
     expect(FONTE).toContain("const podeCapturar = resumo.cpmOk && versaoAprovada");
-    expect(FONTE).toContain("Aprovação da versão de trabalho pendente");
+    expect(FONTE).toContain("Aprovação da versão em vigor pendente");
   });
 
   it("revalida as leituras dependentes para baseline e curva S verem o CPM novo", () => {

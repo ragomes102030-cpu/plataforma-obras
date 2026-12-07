@@ -402,11 +402,25 @@
 - **Aprovação:** a versão aprovada é um estado persistente. A prontidão (`planning.readiness`) lê a versão aprovada que existe — como o prazo lê a baseline ativa — e o cartão "EAP aguardando aprovação"some quando há uma versão aprovada.
 - **Aviso:** toda criação de versão devolve motivo e resumo, e a tela avisa "Nova versão vN criada por <ação>", com o diff quando há produção confirmada.
 - **Motivo:** sem uma única leitura vigente, aprovar a EAP e continuar editando reabria o bloqueio de aprovação no Dashboard e deixava o cartão "EAP aguardando aprovação" preso na tela.
-- **Status:** regra registrada para aprovação do Ramon; só vale após a aprovação dele. A centralização dos routers em `decidirEdicaoDaAtividade` é o seguimento desta decisão.
+- **Status:** substituída pela Decisão 30 (07/12/2026). A ideia de "versão aprovada + versão de trabalho" caiu: passar a edição para uma geração nova a cada correção era justamente o que o Ramon recusou. Mantém-se desta decisão só o que continua verdadeiro — a prontidão lê a versão aprovada e o cartão "EAP aguardando aprovação" não volta com versão nova aberta.
 - **Esclarecimento (06/12/2026, teste ao vivo 4, obra 48):** editar o escopo depois de aprovar a EAP abre uma nova versão em rascunho (no teste, a v2) e exige nova aprovação antes de capturar a baseline. É o comportamento esperado: a versão aprovada continua congelada como referência e a edição nunca a reescreve.
 - **Aviso prévio:** `avisarAntesDeAbrirVersao` (`decidirEdicaoDaAtividade`, `server/construction/edicao-em-vigor.ts`) só é verdadeiro quando a edição abre versão de trabalho **com** produção confirmada. Sem produção confirmada, a versão de trabalho abre em rascunho sem aviso prévio; o aviso de criação ("Nova versão vN criada por <ação>") continua valendo.
 
-> **Documento normativo.** Última atualização: 06/12/2026.
+## Decisão 30 — UMA VERSÃO SÓ (regra definitiva)
+
+- **Quando:** 07/12/2026, por decisão do Ramon.
+- **Regra:** "Quero uma versão em vigor, e se estiver errado, continuar corrigindo essa mesma versão, com registro do que mudou, sem criar v2, v3, v4 por cada correção. Versão nova só quando eu aprovar uma baseline nova, explicitamente."
+- **Implementação:**
+  - `resolveWritablePlanVersion` (`server/construction/plan-versions.ts`) só cria versão quando a obra **não tem nenhuma**. Qualquer correção, em qualquer estado, grava na versão em vigor (a aprovada, se existir; a existente, caso ainda não aprovada).
+  - `decidirEdicaoDaAtividade` (`server/construction/edicao-em-vigor.ts`) nunca devolve "abrir versão": todo campo — unidade, quantidade, duração, produtividade, peso, início declarado, marco — cai em `em_vigor`. O único desvio é `versao_vigente`, que reencontra pelo **código da EAP** a linha da versão em vigor quando a tela mostra uma linha de geração histórica. Nenhum dos dois cria versão.
+  - Produção confirmada deixou de ser motivo para duplicar o plano: a medição é ligada ao código da EAP e continua válida atravessando a correção. A resposta avisa `avisoDeProducaoConfirmada` e o avanço medido passa a ser lido sobre a nova base.
+  - `approveCurrentPlanVersion` ficou **idempotente**: aprovar de novo devolve a mesma versão com `jaEstavaEmAprovada`; antes estourava "Versão de trabalho indisponível para aprovação" — erro que empurrava o sistema a criar versão nova a cada ciclo.
+  - Abertura de versão nova existe apenas como ato explícito (`abrirVersaoNovaExplicita`), fora de qualquer fluxo de edição. É o caminho previsto para "versão nova só quando eu aprovar uma baseline nova" e é o que os testes de fork exercitam.
+- **Registro do que mudou:** cada edição de atividade grava `project_audit_events` com campo, valor anterior, valor novo, `versaoEmVigor`, motivo e resumo; a resposta da API e a tela dizem "Alterado na versão vN" com o resumo da mudança. A baseline (`schedule_baselines`) permanece a fotografia congelada — correção não a altera, só aparece na comparação.
+- **Nada surge silenciosamente:** nenhuma versão nasce de edição, de aprovação, de dependência ou de peso. Se algum dia nascer, é porque o engenheiro pediu.
+- **Testes:** `server/construction/plan-versions.test.ts` (nenhuma combinação de status cria versão), `server/construction/edicao-em-vigor.test.ts` e `server/edicao-em-vigor-router.test.ts` (unidade, quantidade, duração, início e dependência sem versão nova; produção ligada pelo código), `server/construction/plan-versions-pg.test.ts` (aprovação idempotente e correção no lugar).
+
+> **Documento normativo.** Última atualização: 07/12/2026.
 
 
 

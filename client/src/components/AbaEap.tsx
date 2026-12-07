@@ -141,11 +141,14 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
     onSuccess: async resultado => {
       setErro(null);
       // O revínculo da produção acontece na aprovação; dizer o número evita a
-      // leitura de que as medições ficaram no plano anterior.
+      // leitura de que as medições ficaram no plano anterior. Sob a regra da
+      // versão única, aprovar de novo não cria nada: a versão já estava em vigor.
       setAvisoVersao(
-        resultado.revinculo.relinked > 0
-          ? `Versão v${resultado.versionNumber} aprovada. ${resultado.revinculo.relinked} medição(ões) religada(s) ao plano aprovado pelo código da EAP.`
-          : null
+        resultado.jaEstavaAprovada
+          ? `Versão v${resultado.versionNumber} já está em vigor — nada a aprovar, nenhuma versão nova foi criada.`
+          : resultado.revinculo.relinked > 0
+            ? `Versão v${resultado.versionNumber} aprovada. ${resultado.revinculo.relinked} medição(ões) religada(s) ao plano aprovado pelo código da EAP.`
+            : `Versão v${resultado.versionNumber} aprovada e em vigor; nenhuma versão nova foi criada.`
       );
       await revalidarPlanejamentoDaObra(utils, projetoId);
     },
@@ -493,7 +496,7 @@ export function AbaEap({ projetoId, tipoDeObra }: { projetoId: number; tipoDeObr
         <div>
           <span className="ct-eap-kicker">ETAPA 02 · ESTRUTURA ANALÍTICA</span>
           <strong>{versaoEmUso ? "Versão " + versaoEmUso.versionNumber + " · " + (versaoEmUso.status === "approved" ? "Aprovada" : "Em elaboração") : "Versão ainda não disponível"}</strong>
-          <p>A proposta do agente é revisada pelo engenheiro. A edição manual ocorre em uma versão de trabalho; a versão aprovada e as medições anteriores permanecem rastreáveis.</p>
+          <p>A proposta do agente é revisada pelo engenheiro. A edição manual acontece na própria versão em vigor: a mudança fica registrada na auditoria e não cria versão nova. A aprovação e a baseline continuam sendo atos explícitos.</p>
         </div>
         <div className="ct-eap-versao">
           {versaoAprovada && <span>Referência aprovada: v{versaoAprovada.versionNumber}</span>}
@@ -1458,7 +1461,7 @@ function EapVazia({ projetoId, tipoDeObra, onAplicouProposta }: { projetoId: num
           {confirmacao === "template" && (
             <ConfirmacaoDeAplicacao
               titulo={`Aplicar o template genérico de ${tipo}?`}
-              consequencia="Ele substitui a estrutura atual da versão de trabalho e não aproveita a proposta do Arquimedes."
+              consequencia="Ele substitui a estrutura atual da versão em vigor e não aproveita a proposta do Arquimedes. Nenhuma versão nova é criada."
               rotulo="Aplicar template"
               ocupado={gerar.isPending}
               onCancelar={() => setConfirmacao(null)}

@@ -11,6 +11,11 @@ vi.mock("./db", async importOriginal => { const real = await importOriginal<type
 
 const pasta = path.resolve(__dirname, "../drizzle");
 
+// Abertura explícita de versão: os testes deste arquivo exercitam a leitura da
+// referência aprovada mesmo com uma versão nova acima dela — situação que, sob
+// a regra da versão única, só existe por ato explícito do engenheiro.
+const { abrirVersaoNovaExplicita } = await import("./construction/plan-versions");
+
 /**
  * O cartão "EAP aguardando aprovação" lia o status da versão MAIS RECENTE
  * do plano. A versão aprovada continuava sendo a referência, mas bastava
@@ -22,8 +27,7 @@ const pasta = path.resolve(__dirname, "../drizzle");
  * versão corrente.
  */
 describe("readiness da EAP lê a versão aprovada", () => {
-  let caller: ReturnType<import("./routers").appRouter.createCaller>;
-  let projectId: number;
+  let caller: ReturnType<import("./routers").appRouter.createCaller>;  let projectId: number;
   let donoId: number;
 
   beforeEach(async () => {
@@ -78,7 +82,7 @@ describe("readiness da EAP lê a versão aprovada", () => {
     expect(antes.etapas?.escopo?.bloqueios.map(item => item.codigo)).not.toContain("ESCOPO_NAO_VALIDADO");
     expect(antes.etapas?.eap?.bloqueios.map(item => item.codigo)).not.toContain("EAP_NAO_APROVADA");
 
-    const versaoNova = await caller.planning.abrirVersaoDeTrabalho({ projectId });
+    const versaoNova = await abrirVersaoNovaExplicita(projectId, donoId, "teste: abertura explícita de versão para exercitar o fork");
     expect(versaoNova.versionNumber).toBe(2);
 
     const depois = await caller.planning.readiness({ projectId });

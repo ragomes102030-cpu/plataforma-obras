@@ -1,33 +1,25 @@
 /**
- * O DADO BÁSICO DO PLANO SE CORRIGE ONDE ELE ESTÁ — NÃO ABRINDO OUTRA VERSÃO.
+ * TODA CORREÇÃO SE GRAVA NA VERSÃO EM VIGOR. NÃO EXISTE "ABRIR VERSÃO" PARA
+ * CORRIGIR NADA. (Regra definitiva do Ramon, 07/12/2026: uma versão só.)
  *
- * O modelo antigo tratava a versão aprovada como intocável: para corrigir a
- * unidade de um serviço era preciso "Reabrir planejamento" (que duplica a EAP
- * inteira com ids novos), editar na versão de trabalho, aprovar de novo e
- * capturar nova baseline. Quatro etapas para trocar "m²" por "un" — e a medição
- * já lançada ficava apontando para a geração anterior no meio do caminho.
+ * O modelo anterior tratava a versão aprovada como intocável de duas maneiras:
+ * para dado de medição exigia "Reabrir planejamento" se houvesse produção, e
+ * para prazo/marco/dependência abria uma versão de trabalho AUTOMATICAMENTE, por
+ * cópia. As duas coisas saíram: o engenheiro via a v2, v3, v4 nascerem sozinhas
+ * a cada correção, com a EAP inteira duplicada, ids novos e a medição a religar.
  *
- * A separação que vale agora:
+ * O que acontece agora:
  *
- *  • DADO DE MEDIÇÃO — unidade, quantidade, duração, produtividade, peso físico.
- *    É o que descreve o SERVIÇO, não o que a obra se comprometeu a fazer. Muda
- *    no lugar, na própria versão aprovada, com registro em auditoria.
- *  • IDENTIFICAÇÃO — nome, frente, local de execução. Não altera número nenhum;
- *    muda no lugar sempre.
- *  • COMPROMISSO — início declarado, marco e dependências. Muda o prazo
- *    aprovado, então abre versão de trabalho: a anterior continua congelada
- *    como referência e a baseline antiga segue comparável.
- *
- * Uma trava fica de pé, e é a única: se a atividade JÁ TEM PRODUÇÃO CONFIRMADA,
- * mexer na base de medição dentro da versão aprovada reescreveria o realizado
- * que o engenheiro já mediu. Nesse caso o sistema abre a versão de trabalho
- * sozinho — sem pedir que ele faça isso à mão — e a produção é religada pelo
- * código da EAP.
- *
- * Fase B #7: a decisão também diz se a tela precisa AVISAR antes de abrir a
- * versão (avisarAntesDeAbrirVersao, quando há produção confirmada) e traz um
- * resumo de uma linha (resumo) para o aviso "Nova versão vN criada por <ação>"
- * e para o diff na tela de Baseline.
+ *  • A versão em vigor é a única. Unidade, quantidade, duração, produtividade,
+ *    peso, prazo declarado, marco, dependência — tudo é corrigido NELA, com o
+ *    registro do que mudou (`project_audit_events`, campo a campo) e com a
+ *    versão dita na resposta ("alterado na versão vN").
+ *  • Produção confirmada deixa de ser motivo para abrir versão: a medição é
+ *    ligada ao CÓDIGO da EAP e continua válida atravessando a correção. O que a
+ *    correção pode fazer é mudar a base de cálculo do avanço, e isso a tela
+ *    avisa (`avisoDeProducaoConfirmada`) em vez de duplicar o plano.
+ *  • Versão nova só por ato explícito do engenheiro, ao aprovar uma baseline
+ *    nova. Nenhum ramo deste arquivo cria versão.
  */
 
 export type CampoDeAtividade =
@@ -64,22 +56,32 @@ export const CAMPOS_DE_IDENTIFICACAO: readonly CampoDeAtividade[] = [
   "pavimento",
 ];
 
-/** Muda o compromisso de prazo ou a estrutura da rede: abre versão de trabalho. */
+/**
+ * Campos de compromisso. Continuam sendo os que mexem no prazo de referência —
+ * mas agora o efeito é AVISO (a baseline vai divergir), não criação de versão.
+ */
 export const CAMPOS_DE_COMPROMISSO: readonly CampoDeAtividade[] = ["inicio", "marco"];
 
 export type DecisaoDeEdicao = {
-  /** `em_vigor` grava na versão corrente; `versao_de_trabalho` abre/usa uma de trabalho. */
-  destino: "em_vigor" | "versao_de_trabalho";
+  /**
+   * `em_vigor` grava na linha da versão corrente.
+   * `versao_vigente` reencontra a linha da versão corrente PELO CÓDIGO da EAP
+   * (a tela pode estar mostrando a linha de uma geração antiga). Nenhum dos dois
+   * cria versão.
+   */
+  destino: "em_vigor" | "versao_vigente";
   /** Por que essa escolha — a resposta da API e a tela repetem isto ao engenheiro. */
   motivo: string;
   /**
-   * Verdadeiro quando a edição vai abrir uma versão de trabalho e já existe
-   * produção confirmada: a tela avisa ANTES de abrir a versão e mostra o diff.
-   * A mudança só vale após aprovação do Ramon. (Fase B #7)
+   * Verdadeiro quando a atividade já tem produção confirmada e o campo é base de
+   * medição: a tela avisa que a correção altera a base do avanço já medido. Não
+   * abre versão nem pede confirmação de abertura — só diz o que muda.
    */
-  avisarAntesDeAbrirVersao: boolean;
-  /** Resumo de uma linha para a tela (aviso de abertura de versão / diff). (Fase B #7) */
+  avisoDeProducaoConfirmada: boolean;
+  /** Resumo de uma linha para a tela, dizendo em qual versão a mudança cai. (Fase B #7) */
   resumo: string;
+  /** Verdadeiro quando a mudança faz a baseline vigente divergir do plano. */
+  alteraReferenciaDaBaseline: boolean;
 };
 
 const ROTULO_DO_CAMPO: Record<CampoDeAtividade, string> = {
@@ -114,54 +116,53 @@ export function decidirEdicaoDaAtividade(input: {
   statusDaVersao: StatusDaVersao;
   /** Já existe lançamento CONFIRMADO para este serviço (código da EAP). */
   temProducaoConfirmada: boolean;
+  /** Número da versão em vigor, só para a frase que a tela mostra. */
+  versaoEmVigor?: number | null;
 }): DecisaoDeEdicao {
   const campo = input.campo;
+  const versao = input.versaoEmVigor ? `v${input.versaoEmVigor}` : "em vigor";
+  const ehCompromisso = ehCampoDeCompromisso(campo);
+  const avisoProducao = ehCampoDeMedicao(campo) && input.temProducaoConfirmada;
 
-  // Versão de trabalho aberta: é nela que o planejamento acontece.
-  if (input.statusDaVersao === "draft" || input.statusDaVersao === "proposed") {
-    return {
-      destino: "em_vigor",
-      motivo: "A versão de trabalho já está aberta; a edição é gravada nela.",
-      avisarAntesDeAbrirVersao: false,
-      resumo: `${ROTULO_DO_CAMPO[campo]} grava na versão de trabalho já aberta.`,
-    };
-  }
-
-  // Versão histórica: a linha existe, mas quem manda é a versão corrente.
+  // Versão histórica: a linha existe, mas a gravação vai para a versão corrente,
+  // encontrada pelo código da EAP. Isso não é abrir versão — é achar a certa.
   if (input.statusDaVersao === "superseded") {
     return {
-      destino: "versao_de_trabalho",
-      motivo: "Esta atividade pertence a uma versão substituída; a edição vai para a versão corrente, encontrada pelo código da EAP.",
-      avisarAntesDeAbrirVersao: input.temProducaoConfirmada,
-      resumo: `${ROTULO_DO_CAMPO[campo]} vai para a versão corrente, encontrada pelo código da EAP.`,
+      destino: "versao_vigente",
+      motivo: `Esta linha pertence a uma versão histórica; a correção é aplicada na versão ${versao}, encontrada pelo código da EAP. Nenhuma versão nova é criada.`,
+      avisoDeProducaoConfirmada: avisoProducao,
+      resumo: `${ROTULO_DO_CAMPO[campo]} corrige na versão ${versao} (a linha era de versão anterior).`,
+      alteraReferenciaDaBaseline: ehCompromisso,
     };
   }
 
-  // Versão aprovada — o caso que originou a mudança de modelo.
-  if (ehCampoDeCompromisso(campo)) {
+  if (avisoProducao) {
     return {
-      destino: "versao_de_trabalho",
-      motivo: `${ROTULO_DO_CAMPO[campo]} muda o compromisso de prazo aprovado; a versão de trabalho é aberta automaticamente e a aprovada continua congelada para comparação.`,
-      avisarAntesDeAbrirVersao: input.temProducaoConfirmada,
-      resumo: `${ROTULO_DO_CAMPO[campo]} abre a versão de trabalho; só vale após aprovação.`,
+      destino: "em_vigor",
+      motivo: `${ROTULO_DO_CAMPO[campo]} é base de medição e esta atividade já tem produção confirmada: a correção é gravada na versão ${versao} e a produção continua ligada pelo código da EAP. O avanço já medido passa a ser lido sobre a nova base — confira o Controle.`,
+      avisoDeProducaoConfirmada: true,
+      resumo: `${ROTULO_DO_CAMPO[campo]} corrige na versão ${versao}; a produção confirmada permanece ligada pelo código da EAP.`,
+      alteraReferenciaDaBaseline: false,
     };
   }
 
-  if (ehCampoDeMedicao(campo) && input.temProducaoConfirmada) {
+  if (ehCompromisso) {
     return {
-      destino: "versao_de_trabalho",
-      motivo: `${ROTULO_DO_CAMPO[campo]} é base de medição e esta atividade já tem produção confirmada; alterar na versão aprovada reescreveria o realizado. A versão de trabalho é aberta automaticamente e a produção é religada pelo código da EAP.`,
-      avisarAntesDeAbrirVersao: true,
-      resumo: `${ROTULO_DO_CAMPO[campo]} abre a versão de trabalho; a produção confirmada é religada pelo código da EAP e a mudança só vale após aprovação.`,
+      destino: "em_vigor",
+      motivo: `${ROTULO_DO_CAMPO[campo]} muda o prazo de referência: a correção é gravada na versão ${versao} e registrada na auditoria. A baseline vigente continua congelada como estava; a divergência aparece na comparação com a baseline.`,
+      avisoDeProducaoConfirmada: false,
+      resumo: `${ROTULO_DO_CAMPO[campo]} corrige na versão ${versao}; a baseline vigente não muda.`,
+      alteraReferenciaDaBaseline: true,
     };
   }
 
   return {
     destino: "em_vigor",
     motivo: ehCampoDeMedicao(campo)
-      ? `${ROTULO_DO_CAMPO[campo]} é dado de medição sem produção confirmada: corrige na versão aprovada, fica registrado na auditoria e não cria versão nem baseline.`
-      : `${ROTULO_DO_CAMPO[campo]} não altera medição nem prazo: corrige na própria versão, com registro em auditoria.`,
-    avisarAntesDeAbrirVersao: false,
-    resumo: `${ROTULO_DO_CAMPO[campo]} corrige na versão vigente, sem criar versão.`,
+      ? `${ROTULO_DO_CAMPO[campo]} é dado de medição do serviço: corrige na versão ${versao}, fica registrado na auditoria e não cria versão nem baseline.`
+      : `${ROTULO_DO_CAMPO[campo]} não altera medição nem prazo: corrige na versão ${versao}, com registro em auditoria.`,
+    avisoDeProducaoConfirmada: false,
+    resumo: `${ROTULO_DO_CAMPO[campo]} corrige na versão ${versao}, sem criar versão.`,
+    alteraReferenciaDaBaseline: false,
   };
 }

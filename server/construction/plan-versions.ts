@@ -53,52 +53,47 @@ export type WritableVersionDecision =
   | { kind: "reuse"; version: PlanVersionSummary; motivo: string };
 
 /**
- * Regra do "estado de trabalho" do plano:
- * - sem nenhuma versão           -> cria v1 (baseVersionId null)
- * - última draft/proposed        -> reutiliza (trabalho em curso)
- * - última approved/superseded   -> cria v+1 draft (reabertura), base = versão atual
+ * REGRA DEFINITIVA (Ramon, 07/12/2026): UMA VERSÃO SÓ.
  *
- * A versão identifica a GERAÇÃO dos nós (EAP/atividades/dependências):
- * o versionId é fixado na criação do nó; edições de atributos não trocam o nó
- * de versão. Aprovação congela a versão corrente (approvedAt + decisionId).
+ * - sem nenhuma versão -> cria a v1, que é a versão da obra;
+ * - com qualquer versão -> GRAVA NELA. Sempre.
  *
- * O QUE UMA VERSÃO NOVA **NÃO** FAZ MAIS:
+ * Correção pequena não abre v2, v3, v4. Antes, a primeira escrita depois de uma
+ * aprovação criava a v+1 como cópia (fork) da aprovada — e o engenheiro via a
+ * versão nascer sozinha depois de corrigir um peso, com a EAP inteira duplicada
+ * e a medição a religar. O registro do que mudou passou a ser a AUDITORIA
+ * (`project_audit_events`, campo a campo) e a BASELINE (`project_baselines`,
+ * fotografia congelada). A versão não é mais um contador de correções.
  *
- * Corrigir unidade, quantidade, duração, produtividade ou peso físico de uma
- * atividade. Isso é dado de medição do serviço e se corrige na própria versão
- * aprovada, com auditoria (ver `edicao-em-vigor.ts`). Versão nova existe para
- * mudança de ESCOPO (EAP), DEPENDÊNCIA ou PRAZO declarado — e para quando o
- * engenheiro aprova. É o que evita o ciclo de quatro etapas para trocar "m²"
- * por "un" e o que impede a medição de ficar órfã a cada reabertura.
+ * Versão nova só existe por ato explícito do engenheiro — e o único ato que
+ * cria versão é a captura de baseline nova, quando ele decidir que fechou um
+ * ciclo. Nada no fluxo de edição cria versão.
  *
- * Fase B #7: a decisão de criar já traz o motivo, e `ensureWritablePlanVersion`
- * devolve motivo + resumo das mudanças e registra a criação em auditoria.
+ * O `create` fica reservado à PRIMEIRA versão (baseVersionId null); o fork por
+ * cópia continua no código apenas para esse caso de obra que já tinha plano
+ * antes do versionamento, em que `adotar`/clone ainda é necessário.
  */
 export function resolveWritablePlanVersion(
   versions: PlanVersionSummary[],
 ): WritableVersionDecision {
   const sorted = [...versions].sort((a, b) => a.versionNumber - b.versionNumber);
-  const last = sorted.at(-1) ?? null;
-  if (!last)
+  if (!sorted.length)
     return {
       kind: "create",
       nextNumber: 1,
       baseVersionId: null,
       motivo:
-        "Primeira versão do plano: ainda não existe versão; a v1 é criada para receber o planejamento.",
+        "Primeira versão da obra: ainda não existe versão; a v1 é criada para receber o planejamento e passa a ser a versão em vigor.",
     };
-  if (last.status === "draft" || last.status === "proposed") {
-    return {
-      kind: "reuse",
-      version: last,
-      motivo: `A versão de trabalho v${last.versionNumber} já está aberta (${last.status}); nenhuma nova versão foi criada.`,
-    };
-  }
+  // A versão em vigor é a aprovada; se a obra ainda não aprovou nada, é a última
+  // existente (a v1 em elaboração).
+  const vigente = sorted.find(version => version.status === "approved") ?? sorted[sorted.length - 1]!;
   return {
-    kind: "create",
-    nextNumber: last.versionNumber + 1,
-    baseVersionId: last.id,
-    motivo: `A última versão (v${last.versionNumber}) está aprovada; a edição abre a versão v${last.versionNumber + 1} como cópia dela.`,
+    kind: "reuse",
+    version: vigente,
+    motivo:
+      `A versão em vigor é a v${vigente.versionNumber}: a mudança é gravada nela, `
+      + "com o registro do que mudou. Nenhuma versão nova é criada por correção.",
   };
 }
 
@@ -215,6 +210,56 @@ export async function ensureWritablePlanVersion(
       acao,
     };
   }
+  return criarVersaoComFork({
+    projectId,
+    userId,
+    acao,
+    versionNumber: decision.nextNumber,
+    baseVersionId: decision.baseVersionId,
+    motivo: decision.motivo,
+  });
+}
+
+/**
+ * ABRE VERSÃO NOVA — e só existe para ato EXPLÍCITO do engenheiro.
+ *
+ * A regra é uma versão só: nenhuma correção cria versão. Este é o único caminho
+ * que cria a v2, v3, ... e ele não é chamado por edição nenhuma. Existe para o
+ * caso que o Ramon descreveu — "versão nova só quando eu aprovar uma baseline
+ * nova, explicitamente" — e para os testes de fork que verificam a herança de
+ * produção, peso, histórico e classificação de LOB entre gerações.
+ */
+export async function abrirVersaoNovaExplicita(
+  projectId: number,
+  userId: number,
+  motivo: string,
+): Promise<WritablePlanVersion> {
+  const db = requireDatabase(await getDb());
+  const versions = await listPlanVersions(projectId);
+  const ultima = [...versions].sort((a, b) => a.versionNumber - b.versionNumber).at(-1) ?? null;
+  return criarVersaoComFork({
+    projectId,
+    userId,
+    acao: "abertura explícita de versão nova",
+    versionNumber: (ultima?.versionNumber ?? 0) + 1,
+    baseVersionId: ultima?.id ?? null,
+    motivo,
+  });
+}
+
+/** Corpo de criação (fork por cópia). Só chamado pelos dois caminhos acima. */
+async function criarVersaoComFork(params: {
+  projectId: number;
+  userId: number;
+  acao: string;
+  versionNumber: number;
+  baseVersionId: number | null;
+  motivo: string;
+}): Promise<WritablePlanVersion> {
+  const { projectId, userId, acao, versionNumber, baseVersionId, motivo } = params;
+  const defaultDb = requireDatabase(await getDb());
+  const decision = { nextNumber: versionNumber, baseVersionId };
+  const db = defaultDb;
   const criada = await db.transaction(async tx => {
     const [created] = await tx
       .insert(projectPlanVersions)
@@ -537,7 +582,7 @@ export async function ensureWritablePlanVersion(
       payload: {
         versionId: criada.id,
         versionNumber: criada.versionNumber,
-        motivo: decision.motivo,
+        motivo,
         resumoDasMudancas: criada.resumoDasMudancas,
         acao,
       },
@@ -548,7 +593,7 @@ export async function ensureWritablePlanVersion(
   return {
     ...criada,
     criadaAgora: true,
-    motivo: decision.motivo,
+    motivo,
     acao,
   };
 }
@@ -623,9 +668,15 @@ export async function herdarClassificacaoLob(params: {
 }
 
 /**
- * Congela a versão gravável atual como aprovada e vincula a decisão que a
- * aprovou. É o ponto que responde "qual EAP, quais atividades e quais
- * dependências foram aprovadas?".
+ * Congela a versão em vigor como aprovada e vincula a decisão que a aprovou.
+ * É o ponto que responde "qual EAP, quais atividades e quais dependências foram
+ * aprovadas?".
+ *
+ * IDEMPOTENTE, de propósito: sob a regra da versão única a versão em vigor já
+ * nasce e permanece a mesma. Aprovar de novo não cria nada nem falha — devolve
+ * a versão com o motivo dizendo que ela já estava em vigor. Antes, a segunda
+ * aprovação estourava "Versão de trabalho indisponível para aprovação", e era
+ * esse erro que empurrava o sistema a criar uma versão nova a cada ciclo.
  */
 export async function approveCurrentPlanVersion(
   projectId: number,
@@ -635,11 +686,16 @@ export async function approveCurrentPlanVersion(
   id: number;
   versionNumber: number;
   revinculo: ResultadoRevinculoProducao;
+  jaEstavaEmVigor: boolean;
 }> {
   const ensured = await ensureWritablePlanVersion(projectId, userId, {
     acao: "aprovação da versão",
   });
   const db = requireDatabase(await getDb());
+  if (ensured.status === "approved") {
+    const revinculo = await revincularProducaoAVersao(db, projectId, ensured.id);
+    return { id: ensured.id, versionNumber: ensured.versionNumber, revinculo, jaEstavaEmVigor: true };
+  }
   // Uma obra pode ter somente uma versão vigente com status approved.
   // Aprovar uma nova versão não apaga o histórico: versões aprovadas anteriores
   // passam a superseded, preservando decisão, auditoria e rastreabilidade.
@@ -688,7 +744,7 @@ export async function approveCurrentPlanVersion(
   // 48,3% e a curva física (que casa por id) mostra 0 de 19 — as duas leem o
   // mesmo banco e uma delas está errada.
   const revinculo = await revincularProducaoAVersao(db, projectId, ensured.id);
-  return { id: ensured.id, versionNumber: ensured.versionNumber, revinculo };
+  return { id: ensured.id, versionNumber: ensured.versionNumber, revinculo, jaEstavaEmVigor: false };
 }
 
 /** Retorna a versão de maior número sem criar ou alterar estado. */

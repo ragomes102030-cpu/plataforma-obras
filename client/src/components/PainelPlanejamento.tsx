@@ -141,16 +141,22 @@ export function PainelPlanejamento({ projetoId }: Props) {
           return next;
         });
       }
-      // Onde a edição caiu e por quê. Antes a tela só dizia "salvo" e o
-      // engenheiro descobria depois que a versão aprovada estava congelada.
-      const ondeEditou = resultado.versaoDeTrabalhoAberta != null || resultado.editadoNaVersaoAprovada
-        ? ` ${resultado.motivo}`
-        : "";
-      setMensagem(
-        (resultado.cpmInvalidated
-          ? "Atividade atualizada. O CPM ficou desatualizado e precisa ser recalculado antes da baseline."
-          : "Atividade atualizada.") + ondeEditou
-      );
+      // O que mudou e em qual versão. Antes a tela dizia só "salvo", e o
+      // engenheiro descobria depois que a versão aprovada estava congelada —
+      // ou que uma versão nova tinha nascido sem ele pedir.
+      const partes = [
+        resultado.cpmInvalidated
+          ? "Atividade atualizada. O CPM ficou desatualizado e precisa ser recalculado."
+          : `Alterado na versão v${resultado.versaoEmVigor ?? "—"} (em vigor).`,
+      ];
+      if (resultado.resumo) partes.push(resultado.resumo);
+      if (resultado.avisoDeProducaoConfirmada) {
+        partes.push("Esta atividade já tem produção confirmada: o avanço medido passa a ser lido sobre a nova base — confira o Controle.");
+      }
+      if (resultado.alteraReferenciaDaBaseline) {
+        partes.push("A baseline vigente não muda; a divergência aparece na comparação com a baseline.");
+      }
+      setMensagem(partes.join(" "));
       await Promise.all([
         utils.planning.list.invalidate({ projectId: projetoId }),
         utils.planning.grade.invalidate({ projectId: projetoId }),
