@@ -60,7 +60,7 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
   {
     chave: "terra_fundacao",
     rotulo: "Movimento de terra e fundação",
-    termos: ["escavacao", "aterro", "reaterro", "compactacao", "fundacao", "sapata", "baldrame", "estaca", "radier", "tubulao", "greilha"],
+    termos: ["escavacao", "aterro", "reaterro", "compactacao", "fundacao", "fundacoes", "sapata", "baldrame", "estaca", "radier", "tubulao", "greilha"],
     grupos: ["Movimento de terra", "Fundação"],
   },
   {
