@@ -2811,6 +2811,17 @@ export const appRouter = router({
           measurementUnit: z.string().trim().min(1).max(32),
           notes: z.string().trim().max(2000).optional(),
           status: z.enum(["rascunho", "confirmada"]).default("rascunho"),
+          /**
+           * Importação de medição histórica pode declarar que o excesso é real.
+           *
+           * A TELA NUNCA MANDA ESTE CAMPO. Ele existe porque este caminho ficou
+           * fora do Registro do Dia e, com isso, virou uma segunda porta de
+           * lançamento com regra própria: em 08/12/2026 ele aceitou 999 m² numa
+           * atividade de 120 m² já concluída (obra 51) enquanto o Registro do Dia
+           * recusava. Uma porta que aceita o que a outra proíbe não é tolerância,
+           * é dado errado com aparência de medido.
+           */
+          permitirExcedente: z.boolean().default(false),
         })
       )
       .mutation(async ({ ctx, input }) => {
@@ -2865,7 +2876,12 @@ export const appRouter = router({
                 .limit(1)
             : Promise.resolve([{ id: 0 }]),
           db
-            .select({ id: scheduleActivities.id, unit: scheduleActivities.unit, exemplo: scheduleActivities.exemplo })
+            .select({
+              id: scheduleActivities.id,
+              unit: scheduleActivities.unit,
+              exemplo: scheduleActivities.exemplo,
+              plannedQuantity: scheduleActivities.plannedQuantity,
+            })
             .from(scheduleActivities)
             .where(
               and(
@@ -2890,6 +2906,29 @@ export const appRouter = router({
         if (input.frontId && !front.length) throw badRequest("A frente informada não pertence a esta obra.");
         if (input.teamId && !team.length) throw badRequest("A equipe informada não pertence a esta obra.");
         if (input.unitId && !unit.length) throw badRequest("A unidade informada não pertence a esta obra.");
+
+        // A MESMA TRAVA DE QUANTIDADE DO `registrarDia`.
+        //
+        // Unidade primeiro, quantidade depois: é a ordem do Registro do Dia, e
+        // ela existe porque a trava de quantidade roubava a mensagem de unidade
+        // ("passa do restante" para um lançamento em `un` numa atividade em m²).
+        if (!input.permitirExcedente) {
+          const [jaExecutado] = await db
+            .select({ total: sql<string>`coalesce(sum(${productionEntries.quantity}), 0)` })
+            .from(productionEntries)
+            .where(and(
+              eq(productionEntries.projectId, input.projectId),
+              eq(productionEntries.activityId, input.activityId),
+              eq(productionEntries.status, "confirmada"),
+              eq(productionEntries.exemplo, 0),
+            ));
+          const erroDeQuantidade = validarQuantidadeDoDia({
+            quantidade: input.quantity,
+            planejada: Number(activity[0]?.plannedQuantity ?? 0),
+            executada: Number(jaExecutado?.total ?? 0),
+          });
+          if (erroDeQuantidade) throw badRequest(erroDeQuantidade);
+        }
         const [createdId] = await db
           .insert(productionEntries)
           .values({

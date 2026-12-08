@@ -818,7 +818,7 @@ function Obra({
         ) : aba === "linha-balanco" ? (
           <VisualizacaoPlanejamento projetoId={projetoId} linhas={linhas} inicioObra={grade.data?.inicioObra ?? null} hoje={hoje} view="lob" codigoObra={codigoObra} layoutProfissional={layoutProfissional} finsCalculados={finsCalculados} codigosExemplo={exemploPorCodigo} />
         ) : aba === "producao" ? (
-          <AbaProducao projetoId={projetoId} />
+          <AbaProducao projetoId={projetoId} abrirAba={irParaAba} />
         ) : aba === "documentos" ? (
           <DocumentosDaObra projetoId={projetoId} />
         ) : aba === "suprimentos" ? (

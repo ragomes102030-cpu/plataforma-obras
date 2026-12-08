@@ -1,8 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { trpc } from "@/lib/trpc";
-import { localIsoDe } from "@/lib/datas";
-import { PainelLookahead } from "./PainelLookahead";
-import { RegistroDoDia } from "./RegistroDoDia";
 import { ListaLancamentosProducao } from "./ListaLancamentosProducao";
 import { EstadoCarregando } from "./EstadoCarregando";
 import { selectConfirmedProductionEntries } from "@shared/production-entries";
@@ -51,32 +48,14 @@ function diaBr(dia: string): string {
   return `${achado[3]}/${achado[2]}/${achado[1]}`;
 }
 
-export function AbaProducao({ projetoId }: { projetoId: number }) {
-  const [data, setData] = useState(() => localIsoDe(new Date()));
-  const [selecionada, setSelecionada] = useState<number | null>(null);
-  const [quantidade, setQuantidade] = useState("");
-  const [unidade, setUnidade] = useState("");
-  const [observacao, setObservacao] = useState("");
-  const [confirmarExcedente, setConfirmarExcedente] = useState(false);
-
+export function AbaProducao({ projetoId, abrirAba }: { projetoId: number; abrirAba?: (aba: string) => void }) {
   const grade = trpc.production.entries.useQuery({ projectId: projetoId });
-  const frentes = trpc.production.fronts.useQuery({ projectId: projetoId });
-  const equipes = trpc.production.teams.useQuery({ projectId: projetoId });
-  const unidades = trpc.production.units.useQuery({ projectId: projetoId });
   const gradeCrono = trpc.planning.list.useQuery(
     { projectId: projetoId },
     { enabled: projetoId > 0 }
   );
   const utils = trpc.useUtils();
 
-  const registrar = trpc.production.createEntry.useMutation({
-    onSuccess: async () => {
-      await utils.production.entries.invalidate({ projectId: projetoId });
-      await utils.planning.list.invalidate({ projectId: projetoId });
-      setQuantidade("");
-      setObservacao("");
-    },
-  });
   const revincular = trpc.production.revincularVersaoAtual.useMutation({
     onSuccess: async () => {
       await Promise.all([
@@ -96,7 +75,6 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
     }));
   }, [gradeCrono.data]);
 
-  const erro = registrar.isError ? registrar.error.message : null;
   const todosLancamentos = grade.data ?? [];
   const lancamentos = useMemo(
     () => selectConfirmedProductionEntries(todosLancamentos),
@@ -105,16 +83,14 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
 
   // Carregando ≠ "não há atividades para medir". Esta aba dizia isso com 10-30 s
   // de espera pela frente, numa obra que tem 53 atividades.
-  const carregando =
-    projetoId > 0 &&
-    (gradeCrono.isPending || grade.isPending || frentes.isPending || equipes.isPending || unidades.isPending);
+  const carregando = projetoId > 0 && (gradeCrono.isPending || grade.isPending);
 
   if (carregando) {
     return (
       <div className="xl-painel">
         <EstadoCarregando
           rotulo="Carregando o controle de produção…"
-          detalhe="Atividades, apontamentos, frentes de serviço e equipes vêm de consultas separadas."
+          detalhe="Atividades e apontamentos vêm de consultas separadas."
           linhas={5}
         />
       </div>
@@ -176,47 +152,17 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
       : "o avanço consolidado exige pesos físicos aprovados na aba Atividades"
     : "ponderado pelos pesos físicos aprovados";
 
-  // Aviso suave (não bloqueio): se o lançamento proposto levar a soma executada
-  // acima da quantidade planejada da atividade, avisa o usuário antes de confirmar.
-  const atividadeSelecionada = selecionada
-    ? gradeCrono.data?.activities?.find(a => a.id === selecionada)
-    : null;
-  const planejadoSelecionado = atividadeSelecionada
-    ? Number(atividadeSelecionada.plannedQuantity ?? 0)
-    : 0;
-  const realizadoSelecionado = atividadeSelecionada
-    ? Number(porAtividade[atividadeSelecionada.wbsCode] ?? 0)
-    : 0;
-  const quantidadeNova = Number(quantidade) || 0;
-  const totalComNova = realizadoSelecionado + quantidadeNova;
-
-  const excedeOrçamento =
-    planejadoSelecionado > 0 &&
-    quantidadeNova > 0 &&
-    totalComNova > planejadoSelecionado;
+  // Nada de formulário de lançamento aqui.
+  //
+  // Esta aba tinha DOIS formulários no mesmo scroll — o Registro do Dia (o novo)
+  // e um "Registrar produção" antigo, que chamava `production.createEntry`. Eram
+  // duas portas com regras diferentes: em 08/12/2026 o caminho antigo aceitou
+  // 999 m² numa atividade de 120 m² já concluída (obra 51) enquanto o novo
+  // recusava. O lançamento passou a ter uma porta só, a tela Hoje; aqui fica o
+  // livro-razão do que já foi lançado.
 
   return (
     <div className="xl-painel">
-      {erro && (
-        <div className="xl-aviso-erro" role="alert">
-          {erro}
-        </div>
-      )}
-      {excedeOrçamento && (
-        <div className="xl-aviso-erro" role="alert">
-          A quantidade informada ({quantidadeNova.toFixed(3)}) somada ao já
-          lançado ({realizadoSelecionado.toFixed(3)}) excede a quantidade
-          planejada da atividade ({planejadoSelecionado.toFixed(3)}).
-          Se a medição real estiver correta, confirme para registrá-la acima do
-          previsto.
-          <label className="prod-confirma-excedente">
-            <input type="checkbox" checked={confirmarExcedente}
-              onChange={e=>setConfirmarExcedente(e.target.checked)} />
-            Confirmo o excesso em relação ao quantitativo planejado.
-          </label>
-        </div>
-      )}
-
       <div className="xl-painel-intro">
         <div>
           <span className="xl-painel-kicker">CONTROLE DE PRODUÇÃO</span>
@@ -228,12 +174,19 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
         </div>
       </div>
 
-      {/* O lookahead vem antes da grade diária de propósito: a reunião de
-          segunda decide o que vai acontecer, e a grade conta o que aconteceu.
-          Invertido, o painel vira relatório de fim de semana. */}
-      <RegistroDoDia projetoId={projetoId} />
-
-      <PainelLookahead projetoId={projetoId} />
+      {/* O que fazer a partir daqui mora nas telas certas: registrar é no HOJE
+          (com o relato de prazo junto), e as próximas 4 semanas são no
+          ACOMPANHAR. Aqui a pergunta é "o que já foi lançado". */}
+      {abrirAba && (
+        <div className="prod-atalhos">
+          <button type="button" className="eap-btn" onClick={() => abrirAba("hoje")}>
+            Registrar o dia (HOJE)
+          </button>
+          <button type="button" className="eap-btn" onClick={() => abrirAba("acompanhar")}>
+            Próximas 4 semanas (ACOMPANHAR)
+          </button>
+        </div>
+      )}
 
       <div className="xl-cartoes">
         <div className="xl-cartao">
@@ -286,9 +239,9 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
                 <td className="xl-vazia" colSpan={linhas.length + 1}>
                   <strong>Nenhum lançamento ainda</strong>
                   <span>
-                    Registre a primeira produção confirmada no formulário abaixo.
-                    Sem medição, o avanço realizado permanece indisponível; a ausência
-                    de lançamento não comprova execução zero.
+                    Registre o primeiro dia na tela HOJE. Sem medição, o avanço
+                    realizado permanece indisponível; a ausência de lançamento não
+                    comprova execução zero.
                   </span>
                 </td>
               </tr>
@@ -339,121 +292,6 @@ export function AbaProducao({ projetoId }: { projetoId: number }) {
         </table>
       </div>
 
-      <div className="prod-form">
-        <h3>Registrar produção</h3>
-        <div className="prod-form-linha">
-          <label>
-            Data
-            <input
-              type="date"
-              value={data}
-              onChange={e => setData(e.target.value)}
-            />
-          </label>
-          <label className="prod-form-atividade">
-            Atividade
-            <select
-              value={selecionada ?? ""}
-              onChange={e => {
-                const id = Number(e.target.value) || null;
-                setSelecionada(id);
-                setConfirmarExcedente(false);
-                const l = linhas.find(x => x.atividadeId === id);
-                setUnidade(l?.unidade ?? "");
-              }}
-            >
-              <option value="">Escolha…</option>
-              {linhas.map(l => (
-                <option key={l.codigo} value={l.atividadeId}>
-                  {l.codigo} — {l.atividade}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Quantidade
-            <input
-              value={quantidade}
-              onChange={e => {setQuantidade(e.target.value);setConfirmarExcedente(false);}}
-              placeholder="0"
-              inputMode="decimal"
-            />
-          </label>
-          <label>
-            Unid
-            <input
-              value={unidade}
-              onChange={e => setUnidade(e.target.value)}
-              readOnly={Boolean(atividadeSelecionada?.unit)}
-              placeholder="un"
-            />
-          </label>
-        </div>
-        <div className="prod-form-linha">
-          <label className="prod-form-obs">
-            Observação
-            <input
-              value={observacao}
-              onChange={e => setObservacao(e.target.value)}
-              placeholder="opcional"
-            />
-          </label>
-          <button
-            type="button"
-            className="eap-btn"
-            disabled={
-              !selecionada ||
-              registrar.isPending ||
-              !quantidade.trim() ||
-              (excedeOrçamento && !confirmarExcedente)
-            }
-            onClick={() => {
-              if (!selecionada) return;
-              // Frente/equipe/unidade são opcionais (o schema já as aceita nulas).
-              // Antes, obra sem organograma cadastrado tinha o botão travado para
-              // sempre, sem explicar o motivo.
-              const frontId = frentes.data?.[0]?.id;
-              const teamId = equipes.data?.[0]?.id;
-              const unitId = unidades.data?.find(u => u.name === (unidade || ""))?.id ?? unidades.data?.[0]?.id;
-              registrar.mutate({
-                projectId: projetoId,
-                frontId,
-                teamId,
-                unitId,
-                activityId: selecionada,
-                productionDate: data,
-                quantity: Number(quantidade),
-                measurementUnit: unidade || "un",
-                notes: observacao.trim() || undefined,
-                status: "confirmada",
-              });
-            }}
-          >
-            {registrar.isPending ? "Registrando…" : "Registrar"}
-          </button>
-        </div>
-        <p className="prod-form-nota">
-          O lançamento entra como <strong>confirmado</strong> e já conta no{" "}
-          <code>% Real</code>. Para corrigir, use a lista de lançamentos abaixo:
-          clique em <strong>Desfazer</strong> (a medição volta para rascunho, o que
-          foi enviado continua no histórico), depois <strong>Editar</strong> e
-          confirme de novo.
-        </p>
-        {/* O erro morava só no topo da página: quem clicava em "Registrar" aqui
-            embaixo via o botão voltar a ficar habilitado e nada acontecer. */}
-        {atividadeSelecionada && !atividadeSelecionada.unit && (
-          <div className="xl-aviso-erro" role="alert">
-            <strong>Atividade sem unidade planejada.</strong> O Controle não aceita lançamento
-            até a unidade ser definida — abra ATIVIDADES e informe a unidade e a quantidade
-            da atividade.
-          </div>
-        )}
-        {erro && (
-          <div className="xl-aviso-erro" role="alert" data-testid="erro-producao">
-            <strong>Lançamento recusado:</strong> {erro}
-          </div>
-        )}
-      </div>
       {temLancamentoRevinculavel(todosLancamentos.map(l => l.vinculo)) && (
         <div className="prod-revinculo-aviso" role="status">
           <div>

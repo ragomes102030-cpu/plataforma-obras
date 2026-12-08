@@ -474,6 +474,16 @@
   line-height: 1.5;
 }
 
+/* Atalhos do Controle para as telas que fazem o trabalho: registrar é no HOJE
+   (com o relato de prazo junto) e as 4 semanas são no ACOMPANHAR. O Controle
+   ficou sendo o livro-razão do que já foi lançado. */
+.prod-atalhos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
 /* --------------------------------------------------------------------------
    REGISTRO DO DIA — duas perguntas, alvo de dedo, cabe em celular.
    Fica no topo da aba Controle, antes do lookahead: é a rotina do canteiro.
