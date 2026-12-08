@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ABAS } from "./abas";
-import { GRUPOS_DA_SIDEBAR } from "./navegacao-sidebar";
+import { GRUPOS_DA_SIDEBAR, rotuloDoGrupoRepetido } from "./navegacao-sidebar";
 
 describe("hierarquia da navegação da obra", () => {
   const ids = GRUPOS_DA_SIDEBAR.flatMap(grupo => grupo.ids);
@@ -94,6 +94,28 @@ describe("hierarquia da navegação da obra", () => {
   it("anuncia riscos como prontos quando o cadastro é persistente", () => {
     expect(ABAS.find(aba => aba.id === "riscos")).toMatchObject({
       status: "pronta",
+    });
+  });
+
+  /**
+   * O rótulo cala por REPETIÇÃO, não por o grupo ter um item só.
+   *
+   * A regra antiga era "grupo de um item não mostra o título" — nascida do
+   * "HOJE / HOJE". Depois que CATÁLOGO saiu de SISTEMA, o grupo ficou com um
+   * item só e o rótulo "SISTEMA" desapareceu, deixando a Central de Comando
+   * solta no fim do menu.
+   */
+  describe("rótulo do grupo", () => {
+    it("cala quando repetiria o único item", () => {
+      expect(rotuloDoGrupoRepetido("HOJE", ["HOJE"])).toBe(true);
+    });
+
+    it("fica quando o único item tem outro nome", () => {
+      expect(rotuloDoGrupoRepetido("SISTEMA", ["CENTRAL DE COMANDO (IA)"])).toBe(false);
+    });
+
+    it("fica sempre que há mais de um item", () => {
+      expect(rotuloDoGrupoRepetido("CUSTOS E FINANÇAS", ["CATÁLOGO DE INSUMOS", "ORÇAMENTO E CUSTOS", "CURVA S FINANCEIRA"])).toBe(false);
     });
   });
 });

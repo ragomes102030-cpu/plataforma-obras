@@ -27,7 +27,7 @@ import { CronogramaOperacional } from "@/components/CronogramaOperacional";
 import { OrientacaoDeEtapa } from "@/components/OrientacaoDeEtapa";
 import { usarLayoutProfissional } from "@/modules/layout-planejamento"; import { usarSincronizacaoPlanejamento } from "@/lib/revalidar-planejamento";
 import { ABAS, type IdDaAba } from "@/modules/abas";
-import { GRUPOS_DA_SIDEBAR } from "@/modules/navegacao-sidebar";
+import { GRUPOS_DA_SIDEBAR, rotuloDoGrupoRepetido } from "@/modules/navegacao-sidebar";
 import { VISTAS_DO_WORKSPACE, pertenceAoWorkspace } from "@/modules/navegacao-workspace";
 import type { AgregadoDoCronograma, EntradaDaLinha } from "@shared/cronograma-colunas";
 import { CALENDARIO_CORRIDO } from "@shared/cronograma-colunas";
@@ -658,36 +658,42 @@ function Obra({
       )}
       <aside className="xl-sidebar" aria-label="Navegação da obra">
         <nav className="xl-sidebar-nav">
-          {GRUPOS_DA_SIDEBAR.map(grupo => (
+          {GRUPOS_DA_SIDEBAR.map(grupo => {
+            // O que o grupo realmente mostra: item inexistente não conta, e a
+            // Central de Comando é admin-only — escondida no menu, não só
+            // desabilitada. O gate vive aqui, no dono da navegação.
+            const visiveis = grupo.ids
+              .map(id => ABAS.find(item => item.id === id))
+              .filter((item): item is (typeof ABAS)[number] =>
+                Boolean(item) && !(item!.id === "comando" && usuario?.role !== "admin"));
+            if (visiveis.length === 0) return null;
+            // O rótulo do grupo só se cala quando ele repetiria o único item —
+            // "HOJE / HOJE" ocupava duas linhas para dizer a mesma coisa. Com um
+            // item de nome diferente ("SISTEMA / CENTRAL DE COMANDO") o rótulo
+            // informa e fica.
+            const rotuloRepetido = rotuloDoGrupoRepetido(grupo.titulo, visiveis.map(a => a.rotulo));
+            return (
             <div className="xl-sidebar-group" key={grupo.titulo}>
-              {/* Grupo de UM item não repete o nome: "HOJE / HOJE" na tela
-                  ocupava duas linhas para dizer a mesma coisa. */}
-              {!sidebarRecolhida && grupo.ids.length > 1 && <div className="xl-sidebar-label">{grupo.titulo}</div>}
-              {grupo.ids.map(id => {
-                const a = ABAS.find(item => item.id === id);
-                if (!a) return null;
-                // Central de Comando é admin-only: escondida no menu, não só
-                // desabilitada. O gate vive aqui, no dono da navegação.
-                if (a.id === "comando" && usuario?.role !== "admin") return null;
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    className={`xl-sidebar-item${a.id === aba ? " ativa" : ""}`}
-                    onClick={() => irParaAba(a.id)}
-                    title={sidebarRecolhida ? a.rotulo : (a.falta ?? a.rotulo)}
-                    aria-current={a.id === aba ? "page" : undefined}
-                  >
-                    {icones[a.id] ?? <Activity size={17} />}
-                    {!sidebarRecolhida && <span>{a.rotulo}</span>}
-                    {!sidebarRecolhida && a.status === "pendente" && (
+              {!sidebarRecolhida && !rotuloRepetido && <div className="xl-sidebar-label">{grupo.titulo}</div>}
+              {visiveis.map(a => (
+                <button
+                  key={a.id}
+                  type="button"
+                  className={`xl-sidebar-item${a.id === aba ? " ativa" : ""}`}
+                  onClick={() => irParaAba(a.id)}
+                  title={sidebarRecolhida ? a.rotulo : (a.falta ?? a.rotulo)}
+                  aria-current={a.id === aba ? "page" : undefined}
+                >
+                  {icones[a.id] ?? <Activity size={17} />}
+                  {!sidebarRecolhida && <span>{a.rotulo}</span>}
+                  {!sidebarRecolhida && a.status === "pendente" && (
   <span className="xl-sidebar-status" title={a.falta ?? "Etapa ainda não disponível"} aria-label="Etapa pendente">●</span>
 )}
-                  </button>
-                );
-              })}
+                </button>
+              ))}
             </div>
-          ))}
+            );
+          })}
           <div className="xl-sidebar-group">
             {!sidebarRecolhida && <div className="xl-sidebar-label">AÇÕES</div>}
             <button
