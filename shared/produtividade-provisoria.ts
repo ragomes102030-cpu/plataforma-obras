@@ -24,6 +24,14 @@ export type IndiceProvisorio = {
   /** Faixa usual, para a tela explicar de onde veio o número. */
   faixa: string;
   referencia: string;
+  /**
+   * Índice a usar quando o chamador não declara a unidade.
+   *
+   * Grupo com mais de um índice (hidráulica em metro e em ponto) precisa dizer
+   * qual é o padrão — senão a chamada por nome, que sempre existiu, perde a
+   * resposta e a atividade fica sem duração sugerida.
+   */
+  principal?: boolean;
 };
 
 const REFERENCIA = "Índice provisório de prática de obra (equipe padrão). Confirme com o seu histórico antes de aprovar a baseline.";
@@ -39,11 +47,36 @@ export const INDICES_PROVISORIOS: readonly IndiceProvisorio[] = [
   { grupo: "Cobertura e impermeabilização", unidade: "m²", porDia: 25, faixa: "20 a 30 m²/dia", referencia: REFERENCIA },
   { grupo: "Esquadrias", unidade: "un", porDia: 3, faixa: "2 a 4 un/dia", referencia: REFERENCIA },
   { grupo: "Louças e metais", unidade: "un", porDia: 4, faixa: "3 a 6 un/dia", referencia: REFERENCIA },
-  { grupo: "Instalações elétricas", unidade: "pt", porDia: 6, faixa: "4 a 8 pontos/dia", referencia: REFERENCIA },
-  { grupo: "Instalações hidrossanitárias", unidade: "pt", porDia: 5, faixa: "4 a 7 pontos/dia", referencia: REFERENCIA },
+  { grupo: "Instalações elétricas", unidade: "pt", porDia: 6, faixa: "4 a 8 pontos/dia", referencia: REFERENCIA, principal: true },
+  { grupo: "Instalações hidrossanitárias", unidade: "pt", porDia: 5, faixa: "4 a 7 pontos/dia", referencia: REFERENCIA, principal: true },
+  /**
+   * O MESMO SERVIÇO PODE SER MEDIDO EM METRO.
+   *
+   * Planta hidráulica desenha TUBULAÇÃO: o arquivo dá metros, não pontos. Sem
+   * um índice em metro, a atividade nascia sem duração sugerida e o engenheiro
+   * tinha de digitar tudo. São índices provisórios como os outros — mesma faixa
+   * de prática de obra, mesma exigência de confirmação antes da baseline.
+   */
+  { grupo: "Instalações hidrossanitárias", unidade: "ml", porDia: 12, faixa: "10 a 15 m/dia", referencia: REFERENCIA },
+  { grupo: "Instalações elétricas", unidade: "ml", porDia: 20, faixa: "15 a 25 m/dia (eletroduto)", referencia: REFERENCIA },
 ];
 
-const porGrupo = new Map(INDICES_PROVISORIOS.map(indice => [indice.grupo, indice]));
+/**
+ * Índice por GRUPO + UNIDADE.
+ *
+ * Antes o mapa era só por grupo, e um grupo tinha uma unidade. Isso impedia o
+ * mesmo serviço de ter índice em metro e em ponto — e escolher a unidade pelo
+ * índice (em vez do desenho) é inverter a mão: quem manda é o que o arquivo mede.
+ */
+const porGrupoEUnidade = new Map(
+  INDICES_PROVISORIOS.map(indice => [`${indice.grupo}|${indice.unidade}`, indice]),
+);
+const indicesDoGrupo = new Map<string, IndiceProvisorio[]>();
+for (const indice of INDICES_PROVISORIOS) {
+  const lista = indicesDoGrupo.get(indice.grupo) ?? [];
+  lista.push(indice);
+  indicesDoGrupo.set(indice.grupo, lista);
+}
 
 /**
  * Índice do serviço, a partir do nome da atividade ou do grupo da EAP.
@@ -55,13 +88,17 @@ export function produtividadeProvisoriaDoServico(
 ): IndiceProvisorio | null {
   const classificacao = classificarServico(rotulo);
   const grupo = classificacao?.grupo ?? rotulo.trim();
-  const indice = porGrupo.get(grupo);
-  if (!indice) return null;
+  const doGrupo = indicesDoGrupo.get(grupo);
+  if (!doGrupo?.length) return null;
   if (unidade) {
     const normalizada = normalizarUnidade(String(unidade));
-    if (normalizada && normalizada !== indice.unidade) return null;
+    // Unidade declarada manda: só vale o índice dela.
+    if (normalizada) return porGrupoEUnidade.get(`${grupo}|${normalizada}`) ?? null;
   }
-  return indice;
+  // Sem unidade declarada: responde o índice principal do grupo — o que já era a
+  // resposta antes de existir índice em metro. Grupos de índice único continuam
+  // respondendo por ele.
+  return doGrupo.find(indice => indice.principal) ?? (doGrupo.length === 1 ? doGrupo[0] : null);
 }
 
 /** Duração em dias úteis: quantidade ÷ produtividade, arredondada para cima. */

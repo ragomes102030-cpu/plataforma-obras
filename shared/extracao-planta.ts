@@ -263,9 +263,112 @@ export type PropostaDaExtracao = {
 };
 
 const umaLinha = (texto: string, limite: number) => {
-  const limpo = texto.replace(/\s+/g, " ").trim();
-  return limpo.length <= limite ? limpo : `${limpo.slice(0, limite - 1)}…`;
+  const limpo = texto.replace(/\s+/g, " ").trim();  return limpo.length <= limite ? limpo : `${limpo.slice(0, limite - 1)}…`;
 };
+
+/**
+ * ACENTUAÇÃO DE EXIBIÇÃO.
+ *
+ * Camada de CAD nasce em CAIXA ALTA e sem acento ("HIDRAULICA-AGUA-FRIA"), porque
+ * é assim que o projetista digita no AutoCAD. Isso serve ao arquivo, não ao
+ * engenheiro que vai ler a EAP. O mapa abaixo devolve o acento das palavras que
+ * aparecem em nome de camada nesta área — só na EXIBIÇÃO: a classificação
+ * continua usando o texto normalizado, e palavra fora do mapa passa intacta.
+ */
+const ACENTOS_DE_EXIBICAO: Readonly<Record<string, string>> = {
+  agua: "água", alvenaria: "alvenaria", armacao: "armação", ceramica: "cerâmica",
+  cobertura: "cobertura", concreto: "concreto", eletrica: "elétrica", eletrico: "elétrico",
+  eletroduto: "eletroduto", esgoto: "esgoto", estrutura: "estrutura", forro: "forro",
+  fundacao: "fundação", gesso: "gesso", hidraulica: "hidráulica", hidraulico: "hidráulico",
+  iluminacao: "iluminação", impermeabilizacao: "impermeabilização", instalacao: "instalação",
+  loucas: "louças", pavimentacao: "pavimentação", pintura: "pintura", piso: "piso",
+  porcelanato: "porcelanato", revestimento: "revestimento", sanitario: "sanitário",
+  telhado: "telhado", tomada: "tomada", tomadas: "tomadas", tubulacao: "tubulação",
+  ventilacao: "ventilação", esquadria: "esquadria", esquadrias: "esquadrias",
+};
+
+/**
+ * NOME DE SERVIÇO, NÃO NOME DE CAMADA.
+ *
+ * A folha da EAP nascia com o rótulo cru do CAD — `PAREDES-ALVENARIA`,
+ * `ELETRICA-TOMADAS` — fiel ao arquivo e ilegível como serviço. Pior: o
+ * dicionário do escopo não reconhecia nenhuma das 12 folhas, porque procura
+ * nome de serviço.
+ *
+ * A regra monta "Grupo — qualificador": o grupo vem da classificação (a
+ * disciplina que o sistema já reconheceu) e o qualificador é o rótulo do
+ * arquivo, humanizado e sem as palavras que só repetem o grupo. A camada crua
+ * continua na evidência e na origem — nada se perde.
+ *
+ * `Alvenaria — Paredes` · `Instalações elétricas — Tomadas` ·
+ * `Esquadrias — Porta 0,90` · `Instalações hidrossanitárias — Água fria`
+ */
+export function nomeDoServicoExtraido(item: Pick<ServicoCandidato, "descricao" | "grupo">): string {
+  /**
+   * SÓ RÓTULO DE CAD É TRADUZIDO.
+   *
+   * Planilha de serviços já chega com nome de serviço ("Alvenaria de bloco
+   * cerâmico") e mexer nela destrói informação. O que precisa de tradução é o
+   * rótulo técnico: caixa alta sem minúscula (`PAREDES-ALVENARIA`) ou peça
+   * única com hífen/underscore (`porta-0.90`).
+   */
+  const pareceRotuloDeCad = /^[^a-zà-ú]+$/.test(item.descricao)
+    || (/^[^\s]+$/.test(item.descricao) && /[-_]/.test(item.descricao));
+  if (!pareceRotuloDeCad) return item.descricao;
+
+  const humanizar = (rotulo: string) =>
+    rotulo
+      .replace(/[-_]+/g, " ")
+      // "PORTA-0.90" é medida: em português o decimal é vírgula.
+      .replace(/\b(\d+)\.(\d{1,2})\b/g, "$1,$2")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+      .split(" ")
+      .map(palavra => ACENTOS_DE_EXIBICAO[palavra] ?? palavra)
+      .join(" ")
+      .replace(/^./, letra => letra.toUpperCase());
+
+  const bruto = humanizar(item.descricao);
+  const grupo = (item.grupo ?? "").trim();
+  if (!grupo) return bruto;
+  // Compara por RADICAL, não por palavra exata: o grupo diz "Instalações
+  // elétricas" e a camada diz "ELETRICA-TOMADAS" — singular contra plural. Sem
+  // isso o nome saía "Instalações elétricas — Elétrica tomadas", repetindo a
+  // disciplina duas vezes.
+  const radicaisDoGrupo = normalizeForMatch(grupo).split(/\s+/).filter(Boolean);
+  /**
+   * A disciplina muda de nome entre o grupo e a camada: o grupo diz
+   * "Instalações hidrossanitárias" e a camada diz "HIDRAULICA-AGUA-FRIA". Os
+   * radicais não se encontram por prefixo (hidrossanit × hidraul), então a
+   * família é declarada — senão o nome sai "Instalações hidrossanitárias —
+   * Hidráulica água fria", repetindo a disciplina.
+   */
+  const FAMILIA: Readonly<Record<string, string>> = {
+    hidraulica: "hidro", hidraulico: "hidro", hidrossanitaria: "hidro",
+    hidrossanitarias: "hidro", hidrossanitario: "hidro", hidrossanitarios: "hidro",
+  };
+  const raiz = (palavra: string) => {
+    const norm = normalizeForMatch(palavra);
+    return FAMILIA[norm] ?? norm;
+  };
+  const repetemOGrupo = (palavra: string) => {
+    const alvo = raiz(palavra);
+    if (!alvo) return false;
+    return radicaisDoGrupo.some(radical => {
+      const doGrupo = raiz(radical);
+      return doGrupo === alvo || doGrupo.startsWith(alvo) || alvo.startsWith(doGrupo);
+    });
+  };
+  const qualificador = bruto
+    .split(" ")
+    .filter(palavra => !repetemOGrupo(palavra))
+    .join(" ")
+    .trim()
+    .replace(/^./, letra => letra.toUpperCase());
+  // Sem qualificador sobra só o grupo — repetir o grupo duas vezes não informa.
+  return qualificador ? `${grupo} — ${qualificador}` : bruto;
+}
 
 /**
  * Serviços extraídos → proposta de EAP num só nível de agrupamento.
@@ -352,7 +455,7 @@ export function propostaDaExtracao(
         operation: "create",
         parentCode: codigoGrupo,
         code: `${codigoGrupo}.${indice + 1}`,
-        name: umaLinha(item.descricao, 220),
+        name: umaLinha(nomeDoServicoExtraido(item), 220),
         nodeType: "pacote",
         unit: item.unidade,
         plannedQuantity: item.quantidade,
