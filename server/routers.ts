@@ -8583,6 +8583,9 @@ export const appRouter = router({
           plannedQuantity:scheduleActivities.plannedQuantity,
           earlyStart:scheduleActivities.earlyStart, earlyFinish:scheduleActivities.earlyFinish,
           critical:scheduleActivities.critical,
+          // Local da atividade: alimenta a regra 8 (ciclo de pavimento), que
+          // sem ele so' enxergava decomposicao pelo quarto segmento do codigo.
+          pavimento:scheduleActivities.pavimento,
         }).from(scheduleActivities).where(
           versionId == null
             ? and(eq(scheduleActivities.projectId,input.projectId),isNull(scheduleActivities.versionId))
