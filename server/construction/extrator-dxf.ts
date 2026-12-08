@@ -116,6 +116,19 @@ type GeometriaDaCamada = {
   comprimento: number;
   area: number;
   blocos: Map<string, number>;
+  /**
+   * Círculos da camada.
+   *
+   * É a MEDIDA dos serviços contados em ponto: no desenho elétrico cada tomada,
+   * interruptor ou luminária é um círculo. Até 08/12/2026 o extrator contava
+   * esses círculos só como "entidades" e entregava o serviço com quantidade
+   * nula — na prova com a planta da loja 12×8, 12 tomadas desenhadas viravam
+   * "sem quantidade", e 4 das 12 atividades não podiam nem ser criadas.
+   * Contar o símbolo é medir o que está desenhado; o que NÃO se faz é afirmar
+   * que todo círculo é uma tomada — por isso a confiança fica abaixo do limite
+   * de aplicação automática e o engenheiro confirma.
+   */
+  circulos: number;
   entidades: number;
 };
 
@@ -133,7 +146,7 @@ export function extrairDeDxf(conteudo: Buffer | string, arquivo: string): Result
   const geometriaDe = (camada: string): GeometriaDaCamada => {
     const existente = camadas.get(camada);
     if (existente) return existente;
-    const nova: GeometriaDaCamada = { comprimento: 0, area: 0, blocos: new Map(), entidades: 0 };
+    const nova: GeometriaDaCamada = { comprimento: 0, area: 0, blocos: new Map(), circulos: 0, entidades: 0 };
     camadas.set(camada, nova);
     return nova;
   };
@@ -180,6 +193,7 @@ export function extrairDeDxf(conteudo: Buffer | string, arquivo: string): Result
         if (raio != null && raio > 0) {
           const alvo = geometriaDe(camada);
           alvo.comprimento += 2 * Math.PI * raio;
+          alvo.circulos += 1;
           alvo.entidades += 1;
         }
         break;
@@ -223,6 +237,7 @@ export function extrairDeDxf(conteudo: Buffer | string, arquivo: string): Result
 
   const itens: ServicoCandidato[] = [];
   const camadasSemClassificacao: string[] = [];
+  const camadasComPontoPorSimbolo: string[] = [];
 
   for (const [camada, geometria] of camadas) {
     if (camada === "0" && geometria.entidades === 0) continue;
@@ -280,20 +295,56 @@ export function extrairDeDxf(conteudo: Buffer | string, arquivo: string): Result
         evidencia: `Comprimento das linhas da camada ${camada}: ${comprimento.toFixed(2)} ${fator == null ? "unid do desenho" : "m"}.`,
       });
     } else if (!gerouDoBloco && classificacao.unidade !== "m²" && classificacao.unidade !== "ml") {
-      // Ponto, unidade e verba não se medem pelo desenho: o serviço existe, a
-      // quantidade não. Sai como candidato sem quantidade — declarado, não
-      // escondido.
-      itens.push({
-        codigo: null,
-        descricao: camada,
-        unidade: classificacao.unidade,
-        quantidade: null,
-        duracaoDias: null,
-        grupo: classificacao.grupo,
-        origem: `camada ${camada}`,
-        confianca: 0.5,
-        evidencia: `Camada ${camada} tem ${geometria.entidades} elemento(s) desenhado(s); a quantidade não é medida pelo desenho (unidade ${classificacao.unidade}).`,
-      });
+      /**
+       * SERVIÇO CONTADO EM PONTO: O DESENHO CONTA.
+       *
+       * Tomada, interruptor e luminária são desenhados como círculo — um por
+       * ponto. Devolver "sem quantidade" quando existem 12 círculos na camada
+       * ELETRICA-TOMADAS é jogar fora a única medida que o arquivo tem: na prova
+       * de 08/12/2026 (loja 12×8) isso deixou 4 de 12 serviços sem quantidade e
+       * sem poder virar atividade.
+       *
+       * A confiança fica em 0,55 — abaixo do limite de aplicação automática
+       * (0,60) — porque o círculo pode não ser um ponto (pilar, luminária em
+       * camada de tomadas). O número sai medido e o engenheiro confirma.
+       */
+      if (geometria.circulos > 0) {
+        itens.push({
+          codigo: null,
+          descricao: camada,
+          unidade: classificacao.unidade,
+          quantidade: geometria.circulos,
+          duracaoDias: null,
+          grupo: classificacao.grupo,
+          origem: `camada ${camada}`,
+          confianca: 0.55,
+          evidencia:
+            `${geometria.circulos} símbolo(s) em círculo na camada ${camada}, um por ponto desenhado. `
+            + `Confirme a contagem no projeto antes de aprovar.`,
+        });
+        camadasComPontoPorSimbolo.push(camada);
+      } else {
+        // Sem símbolo, o desenho não dá a contagem. O que ele der (comprimento
+        // de tubulação, por exemplo) entra na evidência: é pista para o
+        // engenheiro informar o número de pontos, não quantidade inventada.
+        const pista = comprimento > 0.01
+          ? ` O desenho tem ${comprimento.toFixed(2)} ${fator == null ? "unid" : "m"} de linha nesta camada, `
+            + `mas o serviço é contado em ${classificacao.unidade}: informe a quantidade de pontos.`
+          : "";
+        itens.push({
+          codigo: null,
+          descricao: camada,
+          unidade: classificacao.unidade,
+          quantidade: null,
+          duracaoDias: null,
+          grupo: classificacao.grupo,
+          origem: `camada ${camada}`,
+          confianca: 0.5,
+          evidencia:
+            `Camada ${camada} tem ${geometria.entidades} elemento(s) desenhado(s); a quantidade não é `
+            + `medida pelo desenho (unidade ${classificacao.unidade}).${pista}`,
+        });
+      }
     }
   }
 
@@ -316,6 +367,12 @@ export function extrairDeDxf(conteudo: Buffer | string, arquivo: string): Result
   if (camadasSemClassificacao.length > 0) {
     pendencias.push(
       `Camadas com geometria e sem serviço reconhecido: ${camadasSemClassificacao.slice(0, 12).join(", ")}${camadasSemClassificacao.length > 12 ? "…" : ""}.`,
+    );
+  }
+  if (camadasComPontoPorSimbolo.length > 0) {
+    pendencias.push(
+      `Serviços contados por símbolo (um círculo = um ponto): ${camadasComPontoPorSimbolo.slice(0, 12).join(", ")}. `
+      + "A contagem vem do desenho e está abaixo da confiança mínima: confirme no projeto antes de aprovar.",
     );
   }
   if (itens.length === 0) {
