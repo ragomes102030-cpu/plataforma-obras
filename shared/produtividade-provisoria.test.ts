@@ -46,4 +46,24 @@ describe("produtividade provisória por serviço", () => {
       expect(indice.referencia).toContain("provisório");
     }
   });
+
+  /**
+   * O MESMO SERVIÇO EM DUAS UNIDADES (08/12/2026).
+   *
+   * A planta hidráulica desenha TUBULAÇÃO: o arquivo dá metro, não ponto. Com um
+   * índice por grupo só havia ponto, a atividade nascia sem duração sugerida. O
+   * índice agora é por grupo + unidade, e quem manda é o que o arquivo mede.
+   */
+  it("aceita metro e ponto no mesmo serviço, seguindo a unidade pedida", () => {
+    expect(produtividadeProvisoriaDoServico("Instalações hidrossanitárias", "ml")).toMatchObject({ unidade: "ml", porDia: 12 });
+    expect(produtividadeProvisoriaDoServico("Instalações hidrossanitárias", "pt")).toMatchObject({ unidade: "pt", porDia: 5 });
+    expect(produtividadeProvisoriaDoServico("Instalações elétricas", "ml")?.unidade).toBe("ml");
+  });
+
+  it("sem unidade declarada responde o índice principal do grupo", () => {
+    // "Tomada elétrica 2P+T" sem unidade sempre respondeu pelo índice em ponto;
+    // com o índice em metro no grupo, quem decide é o principal declarado.
+    expect(produtividadeProvisoriaDoServico("Instalações hidrossanitárias")?.unidade).toBe("pt");
+    expect(produtividadeProvisoriaDoServico("Alvenaria")?.porDia).toBe(12);
+  });
 });

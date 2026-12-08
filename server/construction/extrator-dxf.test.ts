@@ -96,9 +96,11 @@ describe("extrator de DXF", () => {
     ].join("\n");
     const resultado = extrairDeDxf(comHidraulica, "hidraulica.dxf");
     const agua = resultado.itens.find(item => item.descricao === "HIDRAULICA-AGUA-FRIA");
-    expect(agua).toMatchObject({ unidade: "pt", quantidade: null });
-    // A pista vai na evidência: o engenheiro sabe o que o desenho tem e o que falta.
-    expect(agua!.evidencia).toContain("informe a quantidade de pontos");
+    // O desenho mede TUBULAÇÃO: a quantidade sai em metro, não em ponto inventado.
+    expect(agua).toMatchObject({ unidade: "ml", quantidade: 3 });
+    expect(agua!.confianca).toBeLessThan(0.6);
+    expect(agua!.evidencia).toContain("o desenho mede tubulacao");
+    expect(resultado.pendencias.join(" ")).toContain("medido em metro (ml) ou em ponto (pt)");
   });
 
   it("devolve pendência clara quando nada é reconhecido", () => {    const semServico = [

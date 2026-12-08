@@ -238,6 +238,7 @@ export function extrairDeDxf(conteudo: Buffer | string, arquivo: string): Result
   const itens: ServicoCandidato[] = [];
   const camadasSemClassificacao: string[] = [];
   const camadasComPontoPorSimbolo: string[] = [];
+  const camadasMedidasPorComprimento: string[] = [];
 
   for (const [camada, geometria] of camadas) {
     if (camada === "0" && geometria.entidades === 0) continue;
@@ -323,6 +324,34 @@ export function extrairDeDxf(conteudo: Buffer | string, arquivo: string): Result
             + `Confirme a contagem no projeto antes de aprovar.`,
         });
         camadasComPontoPorSimbolo.push(camada);
+      } else if (classificacao.unidade === "pt" && comprimento > 0.01) {
+        /**
+         * CAMADA DE PONTO DESENHADA COMO TUBULAÇÃO: O DESENHO MEDE METRO.
+         *
+         * Água fria, esgoto e eletroduto são classificados em ponto, mas a
+         * planta desenha o TUBO — o que existe no arquivo é comprimento. Antes
+         * este caso saía "sem quantidade" e a atividade hidráulica não podia nem
+         * ser criada (obra 53: 2 de 12 serviços travados).
+         *
+         * A quantidade sai em metro, com confiança 0,55 — abaixo do limite de
+         * aplicação automática: trocar ponto por metro é inferência nossa, então
+         * o engenheiro confirma, e a evidência diz exatamente o que foi medido.
+         */
+        itens.push({
+          codigo: null,
+          descricao: camada,
+          unidade: "ml",
+          quantidade: Number(comprimento.toFixed(3)),
+          duracaoDias: null,
+          grupo: classificacao.grupo,
+          origem: `camada ${camada}`,
+          confianca: 0.55,
+          evidencia:
+            `Comprimento das linhas da camada ${camada}: ${comprimento.toFixed(2)} ${fator == null ? "unid" : "m"}. `
+            + `O dicionario classifica esta camada em ponto (${classificacao.unidade}), mas o desenho mede tubulacao: `
+            + `a quantidade saiu em metro. Confirme se o servico e medido em metro ou em ponto.`,
+        });
+        camadasMedidasPorComprimento.push(camada);
       } else {
         // Sem símbolo, o desenho não dá a contagem. O que ele der (comprimento
         // de tubulação, por exemplo) entra na evidência: é pista para o
@@ -373,6 +402,12 @@ export function extrairDeDxf(conteudo: Buffer | string, arquivo: string): Result
     pendencias.push(
       `Serviços contados por símbolo (um círculo = um ponto): ${camadasComPontoPorSimbolo.slice(0, 12).join(", ")}. `
       + "A contagem vem do desenho e está abaixo da confiança mínima: confirme no projeto antes de aprovar.",
+    );
+  }
+  if (camadasMedidasPorComprimento.length > 0) {
+    pendencias.push(
+      `Instalação medida por comprimento (o desenho mostra tubulação, não ponto): ${camadasMedidasPorComprimento.slice(0, 12).join(", ")}. `
+      + "Confirme se o serviço é medido em metro (ml) ou em ponto (pt) antes de aprovar.",
     );
   }
   if (itens.length === 0) {
