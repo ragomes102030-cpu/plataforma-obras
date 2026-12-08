@@ -168,6 +168,17 @@ export type AtividadeParaCoerencia = {
   critical?: boolean;
   /** Preenchido pelo chamador quando a rede de dependencias nao da predecessor. */
   semPredecessor?: boolean;
+  /**
+   * Local da atividade: pavimento, bloco, setor, trecho — a mesma coluna
+   * `schedule_activities.pavimento`.
+   *
+   * E' a dimensao de REPETICAO do cronograma: "Estrutura — Pavimento 1" e
+   * "Estrutura — Pavimento 2" sao duas linhas do mesmo servico em andares
+   * diferentes. A regra do ciclo de pavimento precisa disto para nao acusar de
+   * "nao decomposta" uma estrutura que ESTA separada por andar — só que pelo
+   * local, e nao pelo quarto segmento do codigo da EAP.
+   */
+  pavimento?: string | null;
 };
 
 export type CoerenciaInput = {
@@ -1144,38 +1155,74 @@ export function validarCoerenciaEngenharia(input: CoerenciaInput): CoerenciaResu
      * o SERVIÇO (nome), não a posição na árvore.
      */
     const estrutura = atividades.filter(a =>
-      /estrutur|superestrutur|pilar|viga|laje|forma|armac|concret/i.test(a.name));
-    const niveis = new Set(
+      // "armad" (armadura) entra junto de "armac" (armação): o serviço padrão da
+      // EAP brasileira é "ARMADURA DE AÇO CA-50", e sem este radical "Armadura"
+      // não era estrutura para a regra — a checagem pulava justamente a
+      // atividade de aço da superestrutura.
+      /estrutur|superestrutur|pilar|viga|laje|forma|armac|armad|concret/i.test(a.name));
+    const niveisPorCodigo = new Set(
       // Nível é o QUARTO segmento do código ("1.3.1.2" → nível 2), como antes:
       // "1.3.1" ainda é o serviço, não o pavimento.
       estrutura.map(a => /^\d+\.\d+\.\d+\.(\d+)/.exec(a.wbsCode)?.[1]).filter((x): x is string => Boolean(x)),
     );
-    const temSubnivel = niveis.size > 0;
+    /**
+     * O CICLO TAMBÉM PODE ESTAR NO LOCAL, NÃO SÓ NO CÓDIGO.
+     *
+     * "Estrutura — Térreo / Pavimento 1 / Anexo" são três linhas do mesmo
+     * serviço, uma por andar: o ciclo construtivo ESTÁ representado, só que pela
+     * coluna `pavimento` (a dimensão de local/repetição do cronograma) em vez do
+     * quarto segmento do código. Olhar só o código acusava de "não decomposta"
+     * obra que tinha uma linha de estrutura por pavimento.
+     */
+    const locais = new Set(
+      estrutura.map(a => (a.pavimento ?? "").trim()).filter(local => local.length > 0),
+    );
+    const decompoePorCodigo = niveisPorCodigo.size >= 2;
+    const decompoePorLocal = locais.size >= 2;
+    const pav = input.obra.pavimentos;
+    const declaraVariosPavimentos = typeof pav === "number" && pav >= 2;
 
-    if (estrutura.length > 0 && !temSubnivel) {
+    if (estrutura.length > 0 && !decompoePorCodigo && !decompoePorLocal) {
       const soma = estrutura.reduce((s, a) => s + a.durationDays, 0);
-      const pav = input.obra.pavimentos;
-      const temNumero = typeof pav === "number" && pav >= 2;
-      add({
-        severity: temNumero ? "error" : "warning",
-        dominio: "cronograma",
-        code: "eng_estrutura_sem_ciclo_pavimento",
-        refs: estrutura.map(a => a.wbsCode),
-        message: temNumero
-          ? `A superestrutura (${estrutura.length} atividades, ${soma} dias no total) nao esta decomposta ` +
-            `por pavimento, e a obra declara ${pav} pavimentos. O ciclo construtivo se repete a cada nivel ` +
-            `e nao esta representado.`
-          : `A superestrutura (${estrutura.length} atividades, ${soma} dias no total) nao esta decomposta por ` +
-            `nivel. Em obra de mais de um pavimento o ciclo construtivo (forma, armadura, concretagem, cura, ` +
-            `desforma) se repete a cada nivel. O numero de pavimentos nao consta da obra — confirme para ` +
-            `avaliar se ${soma} dias e plausivel.`,
-      });
-    } else if (temSubnivel && niveis.size >= 2) {
-      // Ha decomposicao: checar plausibilidade POR NIVEL. E aqui que o numero
-      // de pavimentos deixa de ser decoracao e vira medida.
+      /**
+       * SEM DECLARAÇÃO DE PAVIMENTOS, NÃO HÁ O QUE ACUSAR.
+       *
+       * Antes este ramo emitia WARNING sempre que a obra não declarava o número
+       * de pavimentos: "O numero de pavimentos nao consta da obra — confirme
+       * para avaliar se 30 dias e plausivel". Numa obra TÉRREA (galpão, casa)
+       * isso é ruído puro — não existe ciclo de pavimento a decompor, e o aviso
+       * aparecia em toda verificação, ensinando o engenheiro a ignorar a lista.
+       *
+       * A ausência de achado continua não podendo ser lida como coerência: a
+       * cobertura da regra nomeia o motivo ("obra sem mais de um pavimento
+       * declarado e sem local distinto"). O que sai é o ACHADO, não a
+       * declaração de alcance.
+       */
+      if (declaraVariosPavimentos) {
+        // Um nível só também é defeito: a obra declara 6 pavimentos e a
+        // estrutura está separada por nível em apenas UM (a frase "não está
+        // separada por nível" seria falsa nesse caso).
+        const apenasUmNivel = niveisPorCodigo.size === 1;
+        add({
+          severity: "error",
+          dominio: "cronograma",
+          code: "eng_estrutura_sem_ciclo_pavimento",
+          refs: estrutura.map(a => a.wbsCode),
+          message: apenasUmNivel
+            ? `A superestrutura (${estrutura.length} atividades, ${soma} dias no total) esta separada por ` +
+              `nivel em apenas 1 nivel, e a obra declara ${pav} pavimentos. O ciclo construtivo se repete a ` +
+              `cada nivel e nao esta representado nos demais.`
+            : `A superestrutura (${estrutura.length} atividades, ${soma} dias no total) nao esta separada ` +
+              `por pavimento — nem por nivel na EAP, nem pelo local da atividade — e a obra declara ` +
+              `${pav} pavimentos. O ciclo construtivo se repete a cada nivel e nao esta representado.`,
+        });
+      }
+    } else if (decompoePorCodigo) {
+      // Ha decomposicao POR CODIGO: checar plausibilidade POR NIVEL. E aqui que
+      // o numero de pavimentos deixa de ser decoracao e vira medida.
       const porNivel = new Map<string, number>();
       for (const a of estrutura) {
-        const n = /^1\.4\.\d+\.(\d+)/.exec(a.wbsCode)?.[1];
+        const n = /^\d+\.\d+\.\d+\.(\d+)/.exec(a.wbsCode)?.[1];
         if (!n) continue;
         porNivel.set(n, (porNivel.get(n) ?? 0) + a.durationDays);
       }
@@ -1193,7 +1240,7 @@ export function validarCoerenciaEngenharia(input: CoerenciaInput): CoerenciaResu
           code: "eng_ciclo_pavimento_implausivel",
           refs: [...porNivel.keys()].map(n => `1.4.*.${n}`),
           message:
-            `A superestrutura esta decomposta em ${niveis.size} niveis, mas o nivel ${nivelCurto[0]} soma ` +
+            `A superestrutura esta decomposta em ${niveisPorCodigo.size} niveis, mas o nivel ${nivelCurto[0]} soma ` +
             `apenas ${nivelCurto[1]} dia(s). Um ciclo de pavimento em concreto armado (forma, armadura, ` +
             `concretagem, cura, desforma) leva semanas — menos de ${MINIMO_CICLO_NIVEL} dias por nivel ` +
             `nao representa ciclo construtivo.`,
@@ -1202,10 +1249,18 @@ export function validarCoerenciaEngenharia(input: CoerenciaInput): CoerenciaResu
     }
     const exclusoes = new Map<string, number>();
     let avaliados = 0;
-    for (const a of atividades) {
-      if (!/^1\.4(\.|$)/.test(a.wbsCode)) { contar(exclusoes, "atividade fora da superestrutura"); continue; }
-      if (estrutura.length > 0 && (!temSubnivel || niveis.size >= 2)) { avaliados++; continue; }
-      contar(exclusoes, "superestrutura em nivel unico: nao ha ciclo entre niveis para comparar");
+    const acusou = estrutura.length > 0 && declaraVariosPavimentos && !decompoePorCodigo && !decompoePorLocal;
+    for (const atividade of atividades) {
+      if (!estrutura.includes(atividade)) { contar(exclusoes, "atividade nao e' de estrutura"); continue; }
+      // Avaliado = a regra mediu esta atividade: ou a plausibilidade por nível
+      // (decomposição por código), ou a separação por pavimento (e acusou).
+      if (decompoePorCodigo || acusou) { avaliados++; continue; }
+      contar(
+        exclusoes,
+        decompoePorLocal
+          ? "ciclo separado pelo local da atividade (pavimento), nao por nivel na EAP"
+          : "obra sem mais de um pavimento declarado e sem local distinto: nao ha ciclo a comparar",
+      );
     }
     registrarAlcance("8. superestrutura e ciclo de pavimento", "atividades", atividades.length, avaliados, exclusoes);
   }

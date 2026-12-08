@@ -8583,6 +8583,9 @@ export const appRouter = router({
           plannedQuantity:scheduleActivities.plannedQuantity,
           earlyStart:scheduleActivities.earlyStart, earlyFinish:scheduleActivities.earlyFinish,
           critical:scheduleActivities.critical,
+          // Local da atividade: alimenta a regra 8 (ciclo de pavimento), que
+          // sem ele so' enxergava decomposicao pelo quarto segmento do codigo.
+          pavimento:scheduleActivities.pavimento,
         }).from(scheduleActivities).where(
           versionId == null
             ? and(eq(scheduleActivities.projectId,input.projectId),isNull(scheduleActivities.versionId))
@@ -8687,6 +8690,7 @@ export const appRouter = router({
           unit:a.unit, plannedQuantity:a.plannedQuantity==null?null:Number(a.plannedQuantity),
           earlyStart:a.earlyStart, earlyFinish:a.earlyFinish, critical:Number(a.critical)===1,
           semPredecessor:!comPredecessor.has(a.id),
+          pavimento:a.pavimento,
         })),
       });
     }),
