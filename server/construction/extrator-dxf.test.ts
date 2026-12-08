@@ -64,7 +64,16 @@ describe("extrator de DXF", () => {
     expect(parede!.evidencia).toContain("m²");
   });
 
-  it("traz serviço de camada de ponto sem inventar quantidade", () => {
+  /**
+   * Revisão de 08/12/2026: um círculo por ponto É a medida do desenho elétrico.
+   *
+   * O teste anterior travava `quantidade: null` para camada de ponto. Na prova
+   * com a planta da loja 12×8 isso significou 12 tomadas desenhadas virando
+   * "sem quantidade" — e 4 de 12 atividades que não podiam ser criadas. Agora o
+   * símbolo é contado, com confiança abaixo do limite de aplicação automática
+   * (o engenheiro confirma) e com a contagem declarada na evidência.
+   */
+  it("conta o símbolo da camada de ponto como quantidade, exigindo confirmação", () => {
     const comEletrica = [
       par(0, "SECTION"), par(2, "ENTITIES"),
       par(0, "CIRCLE"), par(8, "ELETRICA-TOMADAS"), par(10, 1), par(20, 1), par(40, 0.1),
@@ -73,9 +82,23 @@ describe("extrator de DXF", () => {
     ].join("\n");
     const resultado = extrairDeDxf(comEletrica, "eletrica.dxf");
     const tomadas = resultado.itens.find(item => item.descricao === "ELETRICA-TOMADAS");
-    expect(tomadas).toMatchObject({ grupo: "Instalações elétricas", unidade: "pt", quantidade: null });
+    expect(tomadas).toMatchObject({ grupo: "Instalações elétricas", unidade: "pt", quantidade: 2 });
     expect(tomadas!.confianca).toBeLessThan(0.6);
-    expect(tomadas!.evidencia).toContain("2 elemento(s)");
+    expect(tomadas!.evidencia).toContain("2 símbolo(s)");
+    expect(resultado.pendencias.join(" ")).toContain("um círculo = um ponto");
+  });
+
+  it("camada de ponto com tubulação desenhada e sem símbolo não inventa ponto", () => {
+    const comHidraulica = [
+      par(0, "SECTION"), par(2, "ENTITIES"),
+      par(0, "LINE"), par(8, "HIDRAULICA-AGUA-FRIA"), par(10, 0), par(20, 0), par(11, 3), par(21, 0),
+      par(0, "ENDSEC"), par(0, "EOF"),
+    ].join("\n");
+    const resultado = extrairDeDxf(comHidraulica, "hidraulica.dxf");
+    const agua = resultado.itens.find(item => item.descricao === "HIDRAULICA-AGUA-FRIA");
+    expect(agua).toMatchObject({ unidade: "pt", quantidade: null });
+    // A pista vai na evidência: o engenheiro sabe o que o desenho tem e o que falta.
+    expect(agua!.evidencia).toContain("informe a quantidade de pontos");
   });
 
   it("devolve pendência clara quando nada é reconhecido", () => {    const semServico = [
