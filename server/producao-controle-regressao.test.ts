@@ -212,4 +212,58 @@ describe("apontamento confirmado move o plano, controle usa dias úteis e corte 
     const lancamentos = await db.select().from(productionEntries);
     expect(lancamentos).toHaveLength(0);
   });
+
+  /**
+   * 08/12/2026 — o formulário antigo do Controle aceitou 999 m² numa atividade
+   * de 120 m² já concluída (obra 51), enquanto o Registro do Dia recusava a mesma
+   * quantidade. Duas portas, duas regras. Agora a trava de quantidade vale nas
+   * duas, e só uma importação declara `permitirExcedente`.
+   */
+  it("createEntry não passa da quantidade planejada — a trava vale nas duas portas", async () => {
+    await chamador().production.createEntry({
+      projectId: obraId,
+      activityId: atividadeId,
+      productionDate: new Date("2026-11-05T00:00:00Z"),
+      quantity: 14000,
+      measurementUnit: "m2",
+      status: "confirmada",
+    });
+
+    // 15000 planejados, 14000 executados: sobra 1000. Lançar 9999 é recusado.
+    await expect(
+      chamador().production.createEntry({
+        projectId: obraId,
+        activityId: atividadeId,
+        productionDate: new Date("2026-11-06T00:00:00Z"),
+        quantity: 9999,
+        measurementUnit: "m2",
+        status: "confirmada",
+      })
+    ).rejects.toThrow(/passa do que falta/i);
+
+    // O que cabe no saldo continua entrando.
+    await chamador().production.createEntry({
+      projectId: obraId,
+      activityId: atividadeId,
+      productionDate: new Date("2026-11-06T00:00:00Z"),
+      quantity: 1000,
+      measurementUnit: "m2",
+      status: "confirmada",
+    });
+
+    // Importação de medição histórica pode declarar o excesso explicitamente.
+    await chamador().production.createEntry({
+      projectId: obraId,
+      activityId: atividadeId,
+      productionDate: new Date("2026-11-07T00:00:00Z"),
+      quantity: 500,
+      measurementUnit: "m2",
+      status: "confirmada",
+      permitirExcedente: true,
+    });
+
+    const db = drizzlePglite(pg);
+    const lancamentos = await db.select().from(productionEntries);
+    expect(lancamentos).toHaveLength(3);
+  });
 });

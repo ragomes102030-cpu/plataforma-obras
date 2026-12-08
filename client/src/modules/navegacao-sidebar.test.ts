@@ -15,20 +15,34 @@ describe("hierarquia da navegação da obra", () => {
    *
    * Planejar segue a ORDEM DE PLANEJAMENTO — escopo, documentos (a planta vira
    * EAP), EAP, atividades, dependências, CPM, baseline e as três vistas do
-   * cronograma. Acompanhar lê o que aconteceu: painel, produção e curva.
+   * cronograma. A execução (Hoje e o que continua o dia) é UM bloco só: o
+   * engenheiro não pensa "agora vou para a tela de acompanhar", ele continua o
+   * mesmo dia.
    */
-  it("abre em HOJE e separa Planejar de Acompanhar", () => {
+  it("abre em HOJE e separa Planejar da execução", () => {
     const grupoDe = (id: string) => GRUPOS_DA_SIDEBAR.find(grupo => grupo.ids.includes(id))?.titulo;
-    expect(grupoDe("hoje")).toBe("HOJE");
+    expect(grupoDe("hoje")).toBe("EXECUÇÃO");
     expect(grupoDe("escopo")).toBe("PLANEJAR");
     expect(grupoDe("documentos")).toBe("PLANEJAR");
     expect(grupoDe("cpm")).toBe("PLANEJAR");
     expect(grupoDe("gantt")).toBe("VISTAS DO CRONOGRAMA");
-    expect(grupoDe("acompanhar")).toBe("ACOMPANHAR");
-    expect(grupoDe("producao")).toBe("ACOMPANHAR");
-    expect(grupoDe("curva-s")).toBe("ACOMPANHAR");
+    expect(grupoDe("acompanhar")).toBe("EXECUÇÃO");
+    expect(grupoDe("producao")).toBe("EXECUÇÃO");
+    expect(grupoDe("curva-s")).toBe("EXECUÇÃO");
     expect(grupoDe("financeiro")).toBe("CUSTOS E FINANÇAS");
     expect(grupoDe("riscos")).toBe("SUPRIMENTOS E GOVERNANÇA");
+  });
+
+  /**
+   * Revisão de 08/12/2026: HOJE ficava num grupo de um item e as telas que
+   * continuam o dia moravam em outro grupo. Agora é um bloco de execução só, na
+   * ordem do horizonte de leitura: hoje → mês → histórico → indicadores →
+   * dinheiro.
+   */
+  it("a execução é um bloco só, na ordem do horizonte de leitura", () => {
+    const execucao = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "EXECUÇÃO")!.ids;
+    expect([...execucao]).toEqual(["hoje", "acompanhar", "producao", "dashboard", "curva-s"]);
+    expect(execucao[0]).toBe("hoje");
   });
 
   /**
@@ -41,9 +55,9 @@ describe("hierarquia da navegação da obra", () => {
     expect([...planejar]).toEqual([
       "escopo", "documentos", "eap", "atividades", "dependencias", "cpm", "baseline",
     ]);
-    // O painel é leitura de acompanhamento.
-    const acompanhar = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "ACOMPANHAR")!.ids;
-    expect(acompanhar).toContain("dashboard");
+    // O painel é leitura de execução, não etapa de planejamento.
+    const execucao = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "EXECUÇÃO")!.ids;
+    expect(execucao).toContain("dashboard");
     expect(planejar).not.toContain("dashboard");
   });
 
@@ -58,7 +72,7 @@ describe("hierarquia da navegação da obra", () => {
 
   it("a primeira aba do registro é Hoje — a tela de entrada", () => {
     expect(ABAS[0]?.id).toBe("hoje");
-    expect(GRUPOS_DA_SIDEBAR[0]?.ids).toEqual(["hoje"]);
+    expect(GRUPOS_DA_SIDEBAR[0]?.ids[0]).toBe("hoje");
   });
 
   it("anuncia riscos como prontos quando o cadastro é persistente", () => {

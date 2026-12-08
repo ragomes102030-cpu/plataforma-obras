@@ -35,6 +35,16 @@ export function TelaAcompanhar({
             Curva S física e lookahead leem a mesma produção confirmada e os mesmos relatos de prazo da tela Hoje.
             Percentual aqui é o mesmo do Controle — não existe segunda conta.
           </p>
+          {/* Um dono por bloco, com link para o vizinho: registrar é no HOJE,
+              a grade dia × atividade é no CONTROLE. */}
+          <div className="prod-atalhos">
+            <button type="button" className="eap-btn" onClick={() => abrirAba("hoje")}>
+              Registrar o dia (HOJE)
+            </button>
+            <button type="button" className="eap-btn" onClick={() => abrirAba("producao")}>
+              Grade dos lançamentos (CONTROLE)
+            </button>
+          </div>
         </div>
       </header>
 
