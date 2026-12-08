@@ -44,18 +44,38 @@ import type { IdDaAba } from "./abas";
  *     Como itens irmãos de CPM e Baseline, pareciam etapas a executar.
  *   • "SUPRIMENTOS E GOVERNANÇA" deixou de listar Documentos (que mudou de
  *     grupo) para não prometer o que não tem.
+ *
+ * Revisão de 08/12/2026 (2) — DINHEIRO COM DINHEIRO, PREÇO COM PREÇO:
+ *
+ *   CURVA S FINANCEIRA estava dentro de EXECUÇÃO, ao lado da curva física. Mas
+ *   ela não é leitura de execução: é a curva ponderada por CUSTO, e sem orçamento
+ *   aprovado ela só sabe dizer que está indisponível. Pertence a CUSTOS E
+ *   FINANÇAS.
+ *
+ *   CATÁLOGO DE INSUMOS estava em SISTEMA, ao lado da Central de Comando. Mas ele
+ *   não é ferramenta do sistema: é a BASE DE PREÇO (insumos e composições) que o
+ *   orçamento consome. Também pertence a CUSTOS E FINANÇAS.
+ *
+ *   A ordem do grupo é a mesma lógica do PLANEJAR — a entrada primeiro, o plano
+ *   depois, a leitura por último:
+ *
+ *     catálogo (de onde vem o preço) → orçamento (o custo planejado)
+ *     → curva S financeira (como o custo anda)
+ *
+ *   Com isso EXECUÇÃO fica só com leitura de obra (hoje, acompanhar, controle,
+ *   dashboard) e SISTEMA fica só com ferramenta (Central de Comando, admin).
  */
 export const GRUPOS_DA_SIDEBAR: ReadonlyArray<{
   titulo: string;
   ids: readonly IdDaAba[];
 }> = [
-  { titulo: "EXECUÇÃO", ids: ["hoje", "acompanhar", "producao", "dashboard", "curva-s"] },
+  { titulo: "EXECUÇÃO", ids: ["hoje", "acompanhar", "producao", "dashboard"] },
   {
     titulo: "PLANEJAR",
     ids: ["escopo", "documentos", "eap", "atividades", "dependencias", "cpm", "baseline"],
   },
   { titulo: "VISTAS DO CRONOGRAMA", ids: ["cronograma", "gantt", "linha-balanco"] },
-  { titulo: "CUSTOS E FINANÇAS", ids: ["financeiro"] },
+  { titulo: "CUSTOS E FINANÇAS", ids: ["catalogo", "financeiro", "curva-s"] },
   { titulo: "SUPRIMENTOS E GOVERNANÇA", ids: ["suprimentos", "riscos"] },
-  { titulo: "SISTEMA", ids: ["catalogo", "comando"] },
+  { titulo: "SISTEMA", ids: ["comando"] },
 ];
