@@ -79,3 +79,22 @@ export const GRUPOS_DA_SIDEBAR: ReadonlyArray<{
   { titulo: "SUPRIMENTOS E GOVERNANÇA", ids: ["suprimentos", "riscos"] },
   { titulo: "SISTEMA", ids: ["comando"] },
 ];
+
+/**
+ * O rótulo do grupo só se cala quando repetiria o único item visível.
+ *
+ * "HOJE / HOJE" ocupava duas linhas para dizer a mesma coisa — daí a regra
+ * antiga, "grupo de um item não mostra o título". Ela estava larga demais: com
+ * CATÁLOGO DE INSUMOS fora de SISTEMA, o grupo passou a ter um item só, e a
+ * regra escondia um rótulo que INFORMA ("SISTEMA" ≠ "CENTRAL DE COMANDO (IA)"),
+ * deixando a Central de Comando solta no fim do menu, sem grupo.
+ *
+ * Repetição é o que se quer evitar, não grupo de um item.
+ */
+export function rotuloDoGrupoRepetido(
+  tituloDoGrupo: string,
+  rotulosVisiveis: readonly string[],
+): boolean {
+  if (rotulosVisiveis.length !== 1) return false;
+  return tituloDoGrupo.trim().toUpperCase() === rotulosVisiveis[0]!.trim().toUpperCase();
+}
