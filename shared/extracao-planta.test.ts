@@ -77,4 +77,31 @@ describe("nome do serviço extraído", () => {
     expect(folha.rationale).toContain("ELETRICA-TOMADAS");
     expect(folha.evidence).toContain("ELETRICA-TOMADAS");
   });
+
+  /**
+   * IRMÃO DECLARADO NA EXCLUSÃO (08/12/2026).
+   *
+   * Numa EAP vinda de planta os irmãos diferem só pelo tamanho ("Porta 0,90" ×
+   * "Porta 0,80") e o validador de escopo avisava "possível sobreposição" em
+   * cada par — 6 avisos para o engenheiro descartar um a um. A validação aceita
+   * a fronteira quando cada irmão exclui o código do outro; a proposta passou a
+   * declarar isso, e é verdade: este pacote não cobre aquele serviço.
+   */
+  it("cada folha exclui os irmãos pelo código", () => {
+    const resultado: ResultadoDaExtracao = {
+      fonte: "dxf",
+      arquivo: "planta.dxf",
+      resumo: { camadas: 1, camadasComGeometria: 1, textos: 0, blocos: 2, ambientes: [] },
+      pendencias: [],
+      itens: [
+        { codigo: null, descricao: "PORTA-0.90", unidade: "un", quantidade: 2, duracaoDias: null, grupo: "Esquadrias", origem: "bloco PORTA-0.90", confianca: 0.9, evidencia: "2 inserções" },
+        { codigo: null, descricao: "PORTA-0.80", unidade: "un", quantidade: 1, duracaoDias: null, grupo: "Esquadrias", origem: "bloco PORTA-0.80", confianca: 0.9, evidencia: "1 inserção" },
+      ],
+    };
+    const proposta = propostaDaExtracao(resultado, { raiz: "Escopo extraído" });
+    const folhas = proposta.nodes.filter(no => no.nodeType === "pacote");
+    expect(folhas).toHaveLength(2);
+    expect(folhas[0]!.exclusions).toContain(folhas[1]!.code);
+    expect(folhas[1]!.exclusions).toContain(folhas[0]!.code);
+  });
 });

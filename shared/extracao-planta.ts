@@ -443,6 +443,13 @@ export function propostaDaExtracao(
     });
     itens.forEach((item, indice) => {
       const confianca = Math.max(0, Math.min(1, item.confianca));
+      // Irmãos deste pacote: os outros serviços do mesmo grupo, pelos códigos
+      // que a proposta acabou de numerar. A exclusão mútua é o que diz, em
+      // texto, onde este escopo termina e o do irmão começa.
+      const codigosDosIrmaos = itens.map((_, outro) => `${codigoGrupo}.${outro + 1}`).filter(codigo => codigo !== `${codigoGrupo}.${indice + 1}`);
+      const irmaos = codigosDosIrmaos.length
+        ? `o(s) serviço(s) ${codigosDosIrmaos.join(", ")} deste mesmo grupo`
+        : "nenhum outro serviço deste grupo";
       const detalhe: string[] = [`Origem: ${item.origem}.`];
       if (item.codigo) detalhe.push(`Código no documento: ${item.codigo}.`);
       if (item.quantidade == null) detalhe.push("Quantidade não medida no arquivo.");
@@ -478,7 +485,15 @@ export function propostaDaExtracao(
           5000,
         ),
         exclusions: umaLinha(
-          `Não inclui serviços sem correspondência em ${item.origem} nem itens não medidos no documento.`,
+          // A fronteira com os IRMÃOS é o que a validação da EAP cobra: ela
+          // compara as frases de escopo dos irmãos e avisa quando compartilham
+          // termos. Numa EAP vinda de planta, os irmãos diferem só pelo tamanho
+          // ("Porta 0,90" × "Porta 0,80") e o aviso sobrava para o engenheiro
+          // descartar seis vezes. Declarar o código do irmão que NÃO está
+          // incluído torna a fronteira explícita — e é verdade: este pacote não
+          // cobre aquele serviço.
+          `Não inclui ${irmaos}. `
+          + `Não inclui serviços sem correspondência em ${item.origem} nem itens não medidos no documento.`,
           5000,
         ),
         acceptanceCriteria: umaLinha(
