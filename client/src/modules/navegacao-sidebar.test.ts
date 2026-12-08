@@ -28,7 +28,8 @@ describe("hierarquia da navegação da obra", () => {
     expect(grupoDe("gantt")).toBe("VISTAS DO CRONOGRAMA");
     expect(grupoDe("acompanhar")).toBe("EXECUÇÃO");
     expect(grupoDe("producao")).toBe("EXECUÇÃO");
-    expect(grupoDe("curva-s")).toBe("EXECUÇÃO");
+    expect(grupoDe("curva-s")).toBe("CUSTOS E FINANÇAS");
+    expect(grupoDe("catalogo")).toBe("CUSTOS E FINANÇAS");
     expect(grupoDe("financeiro")).toBe("CUSTOS E FINANÇAS");
     expect(grupoDe("riscos")).toBe("SUPRIMENTOS E GOVERNANÇA");
   });
@@ -36,13 +37,28 @@ describe("hierarquia da navegação da obra", () => {
   /**
    * Revisão de 08/12/2026: HOJE ficava num grupo de um item e as telas que
    * continuam o dia moravam em outro grupo. Agora é um bloco de execução só, na
-   * ordem do horizonte de leitura: hoje → mês → histórico → indicadores →
-   * dinheiro.
+   * ordem do horizonte de leitura: hoje → mês → histórico → indicadores.
    */
   it("a execução é um bloco só, na ordem do horizonte de leitura", () => {
     const execucao = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "EXECUÇÃO")!.ids;
-    expect([...execucao]).toEqual(["hoje", "acompanhar", "producao", "dashboard", "curva-s"]);
+    expect([...execucao]).toEqual(["hoje", "acompanhar", "producao", "dashboard"]);
     expect(execucao[0]).toBe("hoje");
+  });
+
+  /**
+   * Dinheiro com dinheiro, preço com preço (08/12/2026).
+   *
+   * A curva S FINANCEIRA não é leitura de execução — é custo ponderado, e sem
+   * orçamento só sabe dizer que está indisponível. O CATÁLOGO DE INSUMOS não é
+   * ferramenta do sistema — é a base de preço que o orçamento consome.
+   */
+  it("custos guarda a base de preço, o orçamento e a curva financeira, nessa ordem", () => {
+    const custos = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "CUSTOS E FINANÇAS")!.ids;
+    expect([...custos]).toEqual(["catalogo", "financeiro", "curva-s"]);
+    const execucao = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "EXECUÇÃO")!.ids;
+    expect(execucao).not.toContain("curva-s");
+    const sistema = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "SISTEMA")!.ids;
+    expect(sistema).not.toContain("catalogo");
   });
 
   /**
