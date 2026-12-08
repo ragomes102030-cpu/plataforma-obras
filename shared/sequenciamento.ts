@@ -66,7 +66,10 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
   {
     chave: "estrutura",
     rotulo: "Estrutura",
-    termos: ["estrutura", "pilar", "viga", "laje", "armacao", "forma", "concreto armado", "escada de concreto"],
+    // "armadura" e o nome padrao do servico de aco ("ARMADURA DE ACO CA-50");
+    // "armacao" sozinho deixava "Armadura" fora da estrutura quando o nome nao
+    // traz nenhuma outra palavra estrutural.
+    termos: ["estrutura", "pilar", "viga", "laje", "armacao", "armadura", "forma", "concreto armado", "escada de concreto"],
     grupos: ["Estrutura"],
   },
   {

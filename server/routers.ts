@@ -8687,6 +8687,7 @@ export const appRouter = router({
           unit:a.unit, plannedQuantity:a.plannedQuantity==null?null:Number(a.plannedQuantity),
           earlyStart:a.earlyStart, earlyFinish:a.earlyFinish, critical:Number(a.critical)===1,
           semPredecessor:!comPredecessor.has(a.id),
+          pavimento:a.pavimento,
         })),
       });
     }),

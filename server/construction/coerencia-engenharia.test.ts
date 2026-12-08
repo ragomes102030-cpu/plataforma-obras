@@ -271,9 +271,11 @@ describe("revisao 2 - regra 8 nao fabrica numero de pavimentos", () => {
     expect(achado!.message).toContain("6 pavimentos");
   });
 
-  it("SEM pavimentos declarados: acusa como warning sem afirmar numero", () => {
+  it("SEM pavimentos declarados: não acusa nada — não há ciclo a decompor", () => {
     // Antes o numero era fabricado e a mensagem afirmava "a obra tem 6
-    // pavimentos" como se fosse dado. Sem o dado, nao se afirma o dado.
+    // pavimentos" como se fosse dado. Depois disso o ramo passou a emitir um
+    // WARNING pedindo o numero — que numa obra TÉRREA é ruído: não existe ciclo
+    // de pavimento a decompor. O achado sai; o alcance continua declarado.
     const resultado = validarCoerenciaEngenharia({
       obra: { ...obraBase, pavimentos: null },
       itens: [],
@@ -284,16 +286,16 @@ describe("revisao 2 - regra 8 nao fabrica numero de pavimentos", () => {
       ],
     });
 
-    const achado = resultado.issues.find(i => i.code === "eng_estrutura_sem_ciclo_pavimento");
-    expect(achado).toBeDefined();
-    expect(achado!.severity).toBe("warning");
-    expect(achado!.message).toContain("nao consta da obra");
-    expect(achado!.message).not.toMatch(/\b6 pavimentos\b/);
+    expect(resultado.issues.map(i => i.code)).not.toContain("eng_estrutura_sem_ciclo_pavimento");
+    for (const issue of resultado.issues) expect(issue.message).not.toMatch(/\b6 pavimentos\b/);
+    const alcance = resultado.resumo.cobertura.find(c => c.regra.startsWith("8."))!;
+    expect(alcance.avaliados).toBe(0);
+    expect(alcance.motivo).toContain("nao ha ciclo a comparar");
   });
 
   it("roda tambem quando tipoDeObra nao e edificio (reforma/ampliacao)", () => {
     const resultado = validarCoerenciaEngenharia({
-      obra: { ...obraBase, tipoDeObra: "reforma", pavimentos: null },
+      obra: { ...obraBase, tipoDeObra: "reforma", pavimentos: 6 },
       itens: [],
       composicoes: [],
       atividades: [
@@ -1565,7 +1567,7 @@ describe("cobertura por regra (alcance declarado, nao achado)", () => {
   });
 
   describe("regra 8 - superestrutura e ciclo de pavimento", () => {
-    it("motivo: atividade fora da superestrutura", () => {
+    it("motivo: atividade nao e' de estrutura", () => {
       const r = validarCoerenciaEngenharia({
         obra: obraBase,
         itens: [],
@@ -1575,12 +1577,13 @@ describe("cobertura por regra (alcance declarado, nao achado)", () => {
       const c = alcance(r, 8);
       expect(c.avaliados).toBe(0);
       expect(c.fora).toBe(1);
-      expect(c.motivo).toBe("atividade fora da superestrutura");
+      expect(c.motivo).toBe("atividade nao e' de estrutura");
     });
 
-    it("motivo: superestrutura em nivel unico (nao ha ciclo entre niveis para comparar)", () => {
-      // Ha subnivel (1.4.N.M) mas so UM nivel representado (M=1 nas duas etapas):
-      // nao existe ciclo para comparar, e a regra nao pode ser avaliada.
+    it("motivo: apenas 1 nivel representado e a obra declara 6 pavimentos", () => {
+      // Ha subnivel (1.4.N.M) mas so UM nivel (M=1 nas duas etapas) e nenhum
+      // local distinto: a obra declara 6 pavimentos, entao o ciclo dos andares
+      // 2..6 nao esta representado — e isso e' ACHADO, nao exclusao silenciosa.
       const r = validarCoerenciaEngenharia({
         obra: obraBase,
         itens: [],
@@ -1592,9 +1595,10 @@ describe("cobertura por regra (alcance declarado, nao achado)", () => {
       });
       const c = alcance(r, 8);
       expect(c.universo).toBe("atividades");
-      expect(c.avaliados).toBe(0);
-      expect(c.fora).toBe(2);
-      expect(c.motivo).toBe("superestrutura em nivel unico: nao ha ciclo entre niveis para comparar");
+      expect(c.avaliados).toBe(2);
+      expect(c.fora).toBe(0);
+      const achado = r.issues.find(i => i.code === "eng_estrutura_sem_ciclo_pavimento");
+      expect(achado?.message).toContain("apenas 1 nivel");
     });
 
     it("superestrutura SEM decomposicao NAO e exclusao: a regra avalia (e acusa)", () => {

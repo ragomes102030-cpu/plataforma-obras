@@ -94,7 +94,7 @@ const DICIONARIO: ReadonlyArray<{
   {
     grupo: "Estrutura",
     unidade: "m³",
-    termos: ["estrutura", "pilar", "viga", "laje", "armacao", "forma de madeira", "concreto armado", "escada de concreto"],
+    termos: ["estrutura", "pilar", "viga", "laje", "armacao", "armadura", "forma de madeira", "concreto armado", "escada de concreto"],
   },
   {
     // Antes de Alvenaria: "reboco das paredes" é revestimento, não a parede.
