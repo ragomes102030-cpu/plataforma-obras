@@ -87,7 +87,14 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
     // ficava sem fase e a atividade nascia ISOLADA na rede — uma atividade solta
     // invalida o CPM da obra inteira. Cabeamento estruturado, fibra e comunicação
     // são a mesma família de serviço embutido.
-    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "eletroduto", "conduite", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "agua fria", "agua quente", "esgoto", "ralo", "sifao", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "gas", "estanqueidade", "instalacao predial", "instalacoes prediais", "telecom", "telecomunicacao", "telecomunicacoes", "cabeamento", "fibra optica", "comunicacao de dados", "alarme", "incendio", "deteccao"],
+    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "eletroduto", "conduite", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "agua fria", "agua quente", "esgoto", "ralo", "sifao", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "gas", "estanqueidade", "instalacao predial", "instalacoes prediais", "telecom", "telecomunicacao", "telecomunicacoes", "cabeamento", "fibra optica", "comunicacao de dados", "alarme", "incendio", "deteccao",
+      // "hidrossanitária" é a palavra COMPOSTA que o engenheiro usa no grupo da
+      // EAP, e a busca é por palavra inteira: "sanitario" não casa com
+      // "hidrossanitarias". Sem estes termos, serviço de instalação pendurado no
+      // grupo "Instalações hidrossanitárias" ficava sem fase e nasciia ISOLADO na
+      // rede — e uma atividade isolada invalida o CPM da obra inteira (medido na
+      // obra 26 ao abrir "Adequação de shafts", 09/12/2026).
+      "hidrossanitaria", "hidrossanitarias", "hidrossanitario", "hidrossanitarios"],
     grupos: ["Instalações elétricas", "Instalações hidrossanitárias", "Instalações"],
   },
   {
