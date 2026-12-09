@@ -892,6 +892,43 @@ async function semearRedeDePrecedencias(
     };
   }));
 
+  /**
+   * NENHUMA ATIVIDADE PODE FICAR SOLTA (09/12/2026).
+   *
+   * Uma única atividade sem vínculo parte a rede em dois blocos e o CPM passa a
+   * devolver duração 0 para a obra inteira (medido duas vezes na obra 26: com
+   * "Infraestrutura de telecom" e com "Adequação de shafts"). Punir a obra toda
+   * por causa de um serviço que o classificador não conhece é pior do que
+   * declará-lo.
+   *
+   * Aqui a atividade órfã é ligada ao ÚLTIMO serviço do mesmo grupo da EAP: é
+   * onde ela está pendurada na árvore, então "segue o grupo" é a única sequência
+   * que o dado sustenta. Se o grupo não tem outro serviço, fica como está — e a
+   * cobertura da rede declara a lacuna.
+   */
+  const comVinculo = new Set<number>();
+  for (const vinculo of rede.vinculos) {
+    comVinculo.add(vinculo.predecessorId);
+    comVinculo.add(vinculo.successorId);
+  }
+  for (const atividade of atividades) {
+    if (comVinculo.has(atividade.id)) continue;
+    const no = atividade.wbsNodeId == null ? undefined : noPorId.get(atividade.wbsNodeId);
+    const irmaos = atividades.filter(outra =>
+      outra.id !== atividade.id
+      && outra.wbsNodeId != null
+      && noPorId.get(outra.wbsNodeId)?.parentId === (no?.parentId ?? null));
+    const referencia = irmaos[irmaos.length - 1];
+    if (!referencia) continue;
+    rede.vinculos.push({
+      predecessorId: referencia.id,
+      successorId: atividade.id,
+      type: "FS",
+      lag: 0,
+      motivo: "serviço sem fase reconhecida: segue o último serviço do mesmo grupo da EAP",
+    });
+  }
+
   const jaExiste = new Set(existentes.map(item => `${item.predecessorId}->${item.successorId}`));
   const novos = rede.vinculos.filter(vinculo => !jaExiste.has(`${vinculo.predecessorId}->${vinculo.successorId}`));
   if (novos.length) {
