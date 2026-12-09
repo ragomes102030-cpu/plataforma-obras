@@ -731,8 +731,18 @@ export async function approveCurrentPlanVersion(
   revinculo: ResultadoRevinculoProducao;
   jaEstavaEmVigor: boolean;
 }> {
+  /**
+   * APROVA A VERSÃO DE TRABALHO (09/12/2026).
+   *
+   * "Aprovar a versão" é aprovar aquilo que o engenheiro acabou de editar — a
+   * versão mais recente. Sem `alvo: "trabalho"`, a aprovação ia para a versão
+   * em vigor (a aprovada antiga) enquanto as edições de estrutura e de atividade
+   * caíam na mais nova: na obra 14 a aprovação devolveu "v8" com as 7 folhas
+   * editadas na v9, e a baseline continuava recusando "v9 em draft".
+   */
   const ensured = await ensureWritablePlanVersion(projectId, userId, {
     acao: "aprovação da versão",
+    alvo: "trabalho",
   });
   const db = requireDatabase(await getDb());
   if (ensured.status === "approved") {
