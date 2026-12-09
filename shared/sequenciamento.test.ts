@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { faseDeExecucao, redeDePrecedencia, validarCoberturaDaRede } from "./sequenciamento";
+import { faseDeExecucao, frenteDaAtividade, redeDePrecedencia, validarCoberturaDaRede } from "./sequenciamento";
 
 /**
  * A ordem de execução NÃO é a ordem dos códigos da EAP.
@@ -280,5 +280,59 @@ describe("sequenciamento da EAP da obra 48", () => {
         [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], 
         ]);
     }
+  });
+});
+
+/**
+ * FRENTE DE SERVIÇO (09/12/2026).
+ *
+ * Na obra 26 — duas torres, 14 pavimentos cada — a rede saiu como uma CORRENTE
+ * ÚNICA: 86 atividades, 86 vínculos, 613 dias e UMA atividade na janela do dia.
+ * Nada para lançar, nenhuma frente para acompanhar. O oposto também é errado:
+ * os 14 pavimentos de uma torre no mesmo dia.
+ *
+ * A regra é: dentro da mesma fase, cada FRENTE (torre/bloco) avança na ordem da
+ * EAP; frentes diferentes correm em paralelo.
+ */
+describe("rede por frente de serviço", () => {
+  // Os nomes não trazem a palavra "estrutura" (é o grupo da EAP que traz), que é
+  // exatamente o caso da obra 26: "Térreo — Torre A" precisa sequenciar mesmo
+  // sem palavra-chave no nome.
+  const estruturaDaObra26 = [
+    { id: 1, wbsCode: "1.3.1.1", name: "Sobressolo — Torre A", pavimento: "Torre A — sobressolo", grupo: "Torre A — estrutura por pavimento" },
+    { id: 2, wbsCode: "1.3.1.2", name: "Térreo — Torre A", pavimento: "Torre A — térreo", grupo: "Torre A — estrutura por pavimento" },
+    { id: 3, wbsCode: "1.3.1.3", name: "1º pavimento tipo — Torre A", pavimento: "Torre A — 1º pavimento tipo", grupo: "Torre A — estrutura por pavimento" },
+    { id: 4, wbsCode: "1.3.2.1", name: "Sobressolo — Torre B", pavimento: "Torre B — sobressolo", grupo: "Torre B — estrutura por pavimento" },
+    { id: 5, wbsCode: "1.3.2.2", name: "Térreo — Torre B", pavimento: "Torre B — térreo", grupo: "Torre B — estrutura por pavimento" },
+    { id: 6, wbsCode: "1.3.2.3", name: "1º pavimento tipo — Torre B", pavimento: "Torre B — 1º pavimento tipo", grupo: "Torre B — estrutura por pavimento" },
+  ];
+
+  it("sequencia cada torre na ordem da EAP e mantém as torres em paralelo", () => {
+    const rede = redeDePrecedencia(estruturaDaObra26);
+    const pares = rede.vinculos.map(v => [v.predecessorId, v.successorId]);
+
+    // Dentro da Torre A: 1→2→3. Dentro da Torre B: 4→5→6.
+    expect(pares).toContainEqual([1, 2]);
+    expect(pares).toContainEqual([2, 3]);
+    expect(pares).toContainEqual([4, 5]);
+    expect(pares).toContainEqual([5, 6]);
+
+    // Nada liga A a B: as duas frentes trabalham juntas.
+    expect(pares.filter(([a, b]) => (a! <= 3) !== (b! <= 3))).toHaveLength(0);
+    expect(rede.vinculos.map(v => v.motivo).join(" ")).toContain("torre a");
+  });
+
+  it("atividade sem frente identificável não recebe vínculo inventado", () => {
+    const rede = redeDePrecedencia([
+      { id: 10, wbsCode: "1.1.1", name: "Compatibilizar e liberar projetos", pavimento: null },
+      { id: 11, wbsCode: "1.1.2", name: "Locação topográfica e gabarito", pavimento: null },
+    ]);
+    expect(rede.vinculos).toHaveLength(0);
+  });
+
+  it("frente sai do local e, na falta dele, do nome do serviço", () => {
+    expect(frenteDaAtividade({ name: "Térreo — Torre A", pavimento: "Torre A — térreo" })).toBe("torre a");
+    expect(frenteDaAtividade({ name: "Estrutura do Bloco B", pavimento: null })).toBe("bloco b");
+    expect(frenteDaAtividade({ name: "Paredes e divisórias por torre e local", pavimento: null })).toBeNull();
   });
 });

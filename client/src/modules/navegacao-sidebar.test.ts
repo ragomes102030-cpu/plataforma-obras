@@ -35,14 +35,21 @@ describe("hierarquia da navegação da obra", () => {
   });
 
   /**
-   * Revisão de 08/12/2026: HOJE ficava num grupo de um item e as telas que
-   * continuam o dia moravam em outro grupo. Agora é um bloco de execução só, na
-   * ordem do horizonte de leitura: hoje → mês → histórico → indicadores.
+   * Revisão de 09/12/2026: o PANORAMA abre o bloco.
+   *
+   * DASHBOARD é o único panorama somente-leitura da obra (prazo, variação da
+   * baseline, caminho crítico, previsões vencidas, cobertura de relatos). A
+   * ordem do bloco é a de uma manhã de obra: o todo → o meu dia → o mês → o
+   * histórico. A aba de ENTRADA continua sendo HOJE (a tela onde se trabalha).
    */
-  it("a execução é um bloco só, na ordem do horizonte de leitura", () => {
+  it("a execução é um bloco só, começando pelo panorama", () => {
     const execucao = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "EXECUÇÃO")!.ids;
-    expect([...execucao]).toEqual(["hoje", "acompanhar", "producao", "dashboard"]);
-    expect(execucao[0]).toBe("hoje");
+    expect([...execucao]).toEqual(["dashboard", "hoje", "acompanhar", "producao"]);
+    expect(execucao[0]).toBe("dashboard");
+  });
+
+  it("a obra continua abrindo em HOJE, onde se registra o dia", () => {
+    expect(ABAS[0]?.id).toBe("hoje");
   });
 
   /**
@@ -84,11 +91,6 @@ describe("hierarquia da navegação da obra", () => {
     for (const vista of ["cronograma", "gantt", "linha-balanco"]) {
       expect(planejar).not.toContain(vista);
     }
-  });
-
-  it("a primeira aba do registro é Hoje — a tela de entrada", () => {
-    expect(ABAS[0]?.id).toBe("hoje");
-    expect(GRUPOS_DA_SIDEBAR[0]?.ids[0]).toBe("hoje");
   });
 
   it("anuncia riscos como prontos quando o cadastro é persistente", () => {

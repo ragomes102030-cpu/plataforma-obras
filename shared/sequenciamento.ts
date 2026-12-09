@@ -144,9 +144,10 @@ function norm(texto: string): string {
  * só porque "limpeza" também existe lá.
  */
 export function faseDeExecucao(nome: string, grupo?: string | null): string {
-  const alvo = norm(nome);
-  let melhor: { chave: string; tamanho: number } | null = null;
-  if (alvo) {
+  const porTermos = (texto: string) => {
+    const alvo = norm(texto);
+    if (!alvo) return null;
+    let melhor: { chave: string; tamanho: number } | null = null;
     for (const fase of FASES_DE_EXECUCAO) {
       for (const termo of fase.termos) {
         const corpo = termo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -156,8 +157,24 @@ export function faseDeExecucao(nome: string, grupo?: string | null): string {
         }
       }
     }
-  }
-  if (melhor) return melhor.chave;
+    return melhor?.chave ?? null;
+  };
+
+  const peloNome = porTermos(nome);
+  if (peloNome) return peloNome;
+
+  /**
+   * O GRUPO DA EAP TAMBÉM DIZ A FASE (09/12/2026).
+   *
+   * A estrutura por pavimento se chama "Térreo — Torre A": nenhum termo de
+   * serviço no nome. A fase estava no grupo — "Torre A — estrutura por
+   * pavimento" —, mas a busca no grupo era por IGUALDADE EXATA ("Estrutura"), e
+   * o grupo com torre e pavimento no meio nunca casava. Resultado na obra 26: 36
+   * atividades de estrutura fora da rede, rede partida em 56 blocos e CPM
+   * inválido. Os mesmos termos do nome, aplicados ao grupo, resolvem.
+   */
+  const peloGrupo = porTermos(grupo ?? "");
+  if (peloGrupo) return peloGrupo;
 
   const grupoNormalizado = norm(grupo ?? "");
   if (grupoNormalizado) {
@@ -177,7 +194,44 @@ export type AtividadeParaSequenciar = {
   name: string;
   /** Grupo da EAP a que o serviço pertence, quando conhecido. */
   grupo?: string | null;
+  /**
+   * Local da atividade — "Torre A — 3º pavimento tipo", "Bloco B — térreo".
+   *
+   * É o que define a FRENTE. Sem ele a rede não sabe que a estrutura do 2º
+   * pavimento da Torre A tem de vir depois do 1º, e que a Torre B corre em
+   * paralelo: sobram duas saídas erradas — corrente única (obra de 613 dias para
+   * duas torres) ou tudo paralelo (14 pavimentos ao mesmo tempo).
+   */
+  pavimento?: string | null;
 };
+
+/**
+ * FRENTE da atividade: a torre, o bloco, a ala, o setor.
+ *
+ * Tira a frente do local (`pavimento`) e, na falta dele, do nome do serviço.
+ * Devolve `null` quando não há frente identificável — e aí a atividade fica
+ * paralela, que é a única coisa que se pode afirmar sem inventar.
+ */
+export function frenteDaAtividade(atividade: Pick<AtividadeParaSequenciar, "name" | "pavimento">): string | null {
+  /**
+   * O identificador da frente é LETRA MAIÚSCULA ou NÚMERO ("Torre A", "Bloco 2").
+   *
+   * Exigir isso resolve a ambiguidade que o texto normalizado cria: em "por torre
+   * e local" o "e" parece identificador, e em "Torre A" o "a" parece artigo. A
+   * caixa da letra é a única pista confiável.
+   */
+  for (const texto of [atividade.pavimento ?? "", atividade.name ?? ""]) {
+    const achado = /(torre|bloco|ala|setor|trecho|edif[ií]cio|edifica[çc][ãa]o)\s+([A-Z]|\d{1,3})\b/i.exec(texto);
+    if (achado) {
+      const tipo = norm(achado[1]!);
+      const ident = achado[2]!;
+      const ehLetraMaiuscula = /[A-Z]/.test(ident) && ident === ident.toUpperCase();
+      const ehNumero = /^\d{1,3}$/.test(ident);
+      if (ehLetraMaiuscula || ehNumero) return `${tipo} ${ident.toLowerCase()}`;
+    }
+  }
+  return null;
+}
 
 export type VinculoDePrecedencia = {
   predecessorId: number;
@@ -242,23 +296,97 @@ export function redeDePrecedencia(entradas: readonly AtividadeParaSequenciar[]):
     if (!doGrupo?.length) continue;
     const fase = FASES_DE_EXECUCAO.find(item => item.chave === chave)!;
     if (anteriores) {
-      // A fase abre quando TODAS as atividades da anterior fecham. Sem isso a
-      // rede precisa escolher uma "atividade-chave" da fase anterior — e essa
-      // escolha inventaria uma sequência que a obra não tem.
+      /**
+       * A TRANSIÇÃO DE FASE TAMBÉM RESPEITA A FRENTE (09/12/2026).
+       *
+       * Ligar TODAS as atividades de uma fase a TODAS da seguinte é certo numa
+       * obra de uma frente só — e errado numa obra de duas torres: a alvenaria da
+       * Torre B passaria a esperar a estrutura da Torre A. Na obra 26 isso dava
+       * 552 vínculos de transição e punha 100% das atividades no caminho crítico.
+       *
+       * A regra agora é: cada frente avança dentro da própria frente; serviço sem
+       * frente (coordenação, limpeza final, comissionamento) depende da fase
+       * inteira, porque é assim que ele acontece na obra.
+       */
+      const anterioresPorFrente = new Map<string, AtividadeParaSequenciar[]>();
+      for (const atividade of anteriores.atividades) {
+        const frente = frenteDaAtividade(atividade) ?? "";
+        anterioresPorFrente.set(frente, [...(anterioresPorFrente.get(frente) ?? []), atividade]);
+      }
       for (const sucessora of doGrupo) {
-        for (const predecessora of anteriores.atividades) {
+        const frenteDaSucessora = frenteDaAtividade(sucessora) ?? "";
+        // Sem frente na fase anterior (ou frente nova): depende da fase inteira,
+        // senão a atividade nasce solta e a rede se parte.
+        const daMesmaFrente = frenteDaSucessora ? anterioresPorFrente.get(frenteDaSucessora) ?? [] : [];
+        const candidatas = daMesmaFrente.length ? daMesmaFrente : anteriores.atividades;
+        for (const predecessora of candidatas) {
           vinculos.push({
             predecessorId: predecessora.id,
             successorId: sucessora.id,
             type: "FS",
             lag: 0,
-            motivo: `${fase.rotulo} começa depois de ${anteriores.rotulo}`,
+            motivo: daMesmaFrente.length
+              ? `${fase.rotulo} começa depois de ${anteriores.rotulo} na mesma frente`
+              : `${fase.rotulo} começa depois de ${anteriores.rotulo}`,
           });
         }
       }
     }
     fases.push({ chave, rotulo: fase.rotulo, atividades: doGrupo.map(item => item.id) });
     anteriores = { chave, rotulo: fase.rotulo, atividades: doGrupo };
+  }
+
+  /**
+   * SEQUÊNCIA DENTRO DA FRENTE (09/12/2026).
+   *
+   * Fase diz a ORDEM DO SERVIÇO; frente diz ONDE. Sem esta parte, a rede só
+   * sabia duas coisas erradas: os 14 pavimentos da Torre A em paralelo (mesmo
+   * dia) ou — como aconteceu na obra 26 — uma corrente única de 86 atividades,
+   * com 613 dias para um prédio de duas torres e nada para lançar no dia.
+   *
+   * A regra sequencia, DENTRO de cada fase e de cada frente, pela ordem da EAP
+   * (que é a ordem que o engenheiro escreveu). Frentes diferentes correm em
+   * paralelo, e é isso que cria as frentes de serviço que o campo acompanha.
+   */
+  const porFaseEFrente = new Map<string, Map<string, AtividadeParaSequenciar[]>>();
+  /**
+   * A disciplina do agrupamento é a fase de execução; quando o nome não diz a
+   * fase, é o GRUPO da EAP ("Torre A — estrutura por pavimento"). Sem esse
+   * recuo, a estrutura por pavimento — que se chama "Térreo — Torre A" e não
+   * traz a palavra "estrutura" — ficava fora da rede e nenhuma frente se
+   * formava.
+   */
+  for (const atividade of atividades) {
+    const frente = frenteDaAtividade(atividade);
+    if (!frente) continue; // sem frente identificável: fica paralela, sem vínculo inventado
+    const fase = faseDeExecucao(atividade.name, atividade.grupo ?? null);
+    const disciplina = fase !== FASE_DESCONHECIDA ? fase : `grupo:${norm(atividade.grupo ?? "")}`;
+    if (!disciplina || disciplina === "grupo:") continue;
+    const doGrupo = porFaseEFrente.get(disciplina) ?? new Map<string, AtividadeParaSequenciar[]>();
+    doGrupo.set(frente, [...(doGrupo.get(frente) ?? []), atividade]);
+    porFaseEFrente.set(disciplina, doGrupo);
+  }
+  const jaVinculado = new Set(vinculos.map(v => `${v.predecessorId}->${v.successorId}`));
+  for (const [chave, porFrente] of porFaseEFrente) {
+    const rotulo = FASES_DE_EXECUCAO.find(item => item.chave === chave)?.rotulo
+      ?? chave.replace(/^grupo:/, "");
+    for (const [frente, atividades] of porFrente) {
+      const emOrdem = [...atividades].sort(ordenar);
+      for (let i = 1; i < emOrdem.length; i += 1) {
+        const anterior = emOrdem[i - 1]!;
+        const atual = emOrdem[i]!;
+        const chaveVinculo = `${anterior.id}->${atual.id}`;
+        if (jaVinculado.has(chaveVinculo)) continue;
+        jaVinculado.add(chaveVinculo);
+        vinculos.push({
+          predecessorId: anterior.id,
+          successorId: atual.id,
+          type: "FS",
+          lag: 0,
+          motivo: `${frente}: ${rotulo} avança na ordem da EAP (${anterior.wbsCode ?? anterior.id} → ${atual.wbsCode ?? atual.id})`,
+        });
+      }
+    }
   }
 
   const idsClassificados = fases.flatMap((fase) => fase.atividades);
