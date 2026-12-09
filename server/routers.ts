@@ -1909,7 +1909,7 @@ export const appRouter = router({
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
-        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id, { acao: "edição da estrutura da EAP", alvo: "trabalho" });
         const node = await resolveWbsNodeInVersion(db, input.projectId, input.nodeId, writable.id);
         if (!node) throw notFound("Item da EAP não encontrado na versão de trabalho.");
         if (input.code !== node.code) {
@@ -1971,7 +1971,7 @@ export const appRouter = router({
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
-        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id, { acao: "edição da estrutura da EAP", alvo: "trabalho" });
         const parent = input.parentId
           ? await resolveWbsNodeInVersion(db, input.projectId, input.parentId, writable.id)
           : undefined;
@@ -2014,7 +2014,7 @@ export const appRouter = router({
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
-        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id, { acao: "edição da estrutura da EAP", alvo: "trabalho" });
         const resolvedNode = await resolveWbsNodeInVersion(db, input.projectId, input.nodeId, writable.id);
         const resolvedParent = input.targetParentId === null
           ? null
@@ -2137,7 +2137,7 @@ export const appRouter = router({
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
-        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id, { acao: "edição da estrutura da EAP", alvo: "trabalho" });
         const mapped = await resolveWbsNodeInVersion(db, input.projectId, input.nodeId, writable.id);
         if (!mapped) throw notFound("Item da EAP não encontrado nesta obra.");
         const [source] = await db.select().from(wbsNodes).where(and(eq(wbsNodes.id, mapped.id), eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, writable.id))).limit(1);
@@ -2160,7 +2160,7 @@ export const appRouter = router({
         const db = await getDb();
         if (!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db, input.projectId, ctx.user.id);
-        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id);
+        const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id, { acao: "edição da estrutura da EAP", alvo: "trabalho" });
         const mapped = await resolveWbsNodeInVersion(db, input.projectId, input.nodeId, writable.id);
         if (!mapped) throw notFound("Item da EAP não encontrado nesta obra.");
         const [node] = await db.select().from(wbsNodes).where(and(eq(wbsNodes.id, mapped.id), eq(wbsNodes.projectId, input.projectId), eq(wbsNodes.versionId, writable.id))).limit(1);

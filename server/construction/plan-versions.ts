@@ -160,6 +160,27 @@ export async function associateOrphanPlanNodes(
 }
 
 /**
+ * A VERSÃO DE TRABALHO — a mais recente que não foi substituída.
+ *
+ * É a versão que a tela mostra e onde a edição de atividade já caía. Existe como
+ * decisão separada de `resolveWritablePlanVersion` porque as duas perguntas são
+ * diferentes: "onde corrijo o plano em vigor" (a aprovada) e "onde a obra está
+ * sendo mexida hoje" (a mais recente).
+ */
+function versaoDeTrabalho(versions: PlanVersionSummary[]): WritableVersionDecision {
+  const ordenadas = [...versions].sort((a, b) => a.versionNumber - b.versionNumber);
+  if (!ordenadas.length) return resolveWritablePlanVersion(versions);
+  const trabalho = [...ordenadas].reverse().find(versao => versao.status !== "superseded") ?? ordenadas[ordenadas.length - 1]!;
+  return {
+    kind: "reuse",
+    version: trabalho,
+    motivo:
+      `A versão de trabalho é a v${trabalho.versionNumber}: é a que a tela mostra e onde a mudança `
+      + "de estrutura precisa cair. Nenhuma versão nova é criada por correção.",
+  };
+}
+
+/**
  * Garante uma versão gravável (draft/proposed) para o estado de trabalho do
  * projeto, criando-a conforme a regra de reabertura quando necessário.
  * Sempre associa os nós órfãos à versão retornada.
@@ -187,12 +208,31 @@ export async function associateOrphanPlanNodes(
 export async function ensureWritablePlanVersion(
   projectId: number,
   userId: number,
-  opts?: { acao?: string },
+  opts?: {
+    acao?: string;
+    /**
+     * ONDE GRAVAR — "vigente" (padrão) ou "trabalho" (09/12/2026).
+     *
+     * "Vigente" é a regra da versão única: a correção cai na versão aprovada e
+     * nenhuma v2 nasce por isso.
+     *
+     * "Trabalho" é a versão mais recente — a que a TELA lê. Precisa existir
+     * porque, quando o engenheiro abre uma versão nova de propósito, ela fica em
+     * rascunho acima da aprovada: a edição de atividade já ia para a versão de
+     * trabalho (`getCurrentPlanVersion`), mas mover/criar/editar NÓ DA EAP ia
+     * para a aprovada. Resultado na obra 14: mover um item da EAP gravava, e a
+     * tela continuava mostrando a estrutura antiga — e a baseline recusava
+     * "versão de trabalho em draft" sem que nada fosse para essa versão.
+     */
+    alvo?: "vigente" | "trabalho";
+  },
 ): Promise<WritablePlanVersion> {
   const acao = opts?.acao ?? "edição do plano";
   const db = requireDatabase(await getDb());
   const versions = await listPlanVersions(projectId);
-  const decision = resolveWritablePlanVersion(versions);
+  const decision = opts?.alvo === "trabalho"
+    ? versaoDeTrabalho(versions)
+    : resolveWritablePlanVersion(versions);
   if (decision.kind === "reuse") {
     await associateOrphanPlanNodes(projectId, decision.version.id);
     // Reabrir/aproveitar a versão de trabalho religa a produção pelo CÓDIGO da
@@ -755,6 +795,10 @@ export async function getCurrentPlanVersion(
   projectId: number,
 ): Promise<PlanVersionSummary | null> {
   const versions = await listPlanVersions(projectId);
+  // A versão de TRABALHO é a mais recente: quando o engenheiro abre uma versão
+  // nova de propósito, é nela que ele passa a mexer — e é ela que a tela lê.
+  // Quem manda na APROVAÇÃO e na baseline continua sendo o status, não o número
+  // (ver `resolveWritablePlanVersion` e o gate da baseline).
   return versions[0] ?? null;
 }
 
