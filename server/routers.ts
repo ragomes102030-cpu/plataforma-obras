@@ -6801,6 +6801,21 @@ export const appRouter = router({
           return created.id;
         });
 
+        /**
+         * SERVIÇO NOVO ENTRA NA REDE (09/12/2026).
+         *
+         * Criar a atividade não a ligava em nada: ela nascia sem predecessora nem
+         * sucessora, o CPM passava a acusar "rede desconectada" e a obra perdia
+         * datas, previsão e curva — no meio da execução, que é exatamente quando
+         * aparece serviço não previsto. Medido na obra 26: abrir "Tratamento de
+         * fissuras na fachada" quebrou o CPM na hora.
+         *
+         * A semeadura é idempotente (só insere vínculo que não existe) e usa a
+         * mesma regra de fase e frente — então o serviço novo cai na sequência
+         * certa em vez de virar exceção.
+         */
+        await semearRedeDePrecedencias(db, input.projectId, writable.id).catch(() => null);
+
         return {
           id: result,
           externalId,
