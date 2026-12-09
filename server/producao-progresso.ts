@@ -170,6 +170,8 @@ export async function recalcularAvancoReal(
       plannedQuantity: scheduleActivities.plannedQuantity,
       unit: scheduleActivities.unit,
       exemplo: scheduleActivities.exemplo,
+      progress: scheduleActivities.progress,
+      status: scheduleActivities.status,
     })
     .from(scheduleActivities)
     .where(eq(scheduleActivities.projectId, projectId));
@@ -199,15 +201,24 @@ export async function recalcularAvancoReal(
       classificarLancamento(lancamento.activityId, atividades, versaoAtualId) === "perdido"
   ).length;
 
+  /**
+   * SÓ GRAVA O QUE MUDOU (09/12/2026).
+   *
+   * Antes eram 86 UPDATEs por lançamento — um para cada atividade da obra,
+   * mesmo as que não tinham nada a ver com o dia. Com a latência do banco, isso
+   * dava ~20 s para registrar UM dia de UMA frente (medido na obra 26). Num
+   * lançamento normal muda a atividade do dia e, no máximo, a que fechou: dois
+   * UPDATEs. A conta continua a mesma; o que sai é a escrita inútil.
+   */
+  const anteriores = new Map(atividades.map(atividade => [atividade.id, atividade]));
   let atualizadas = 0;
   for (const [activityId, dados] of progresso) {
+    const status = dados.progress >= 100 ? "Concluído" : dados.progress > 0 ? "Em andamento" : "Não iniciado";
+    const antes = anteriores.get(activityId);
+    if (antes && Number(antes.progress ?? 0) === Number(dados.progress) && antes.status === status) continue;
     await db
       .update(scheduleActivities)
-      .set({
-        progress: dados.progress,
-        status:
-          dados.progress >= 100 ? "Concluído" : dados.progress > 0 ? "Em andamento" : "Não iniciado",
-      })
+      .set({ progress: dados.progress, status })
       .where(eq(scheduleActivities.id, activityId));
     atualizadas += 1;
   }
