@@ -62,14 +62,28 @@ import type { IdDaAba } from "./abas";
  *     catálogo (de onde vem o preço) → orçamento (o custo planejado)
  *     → curva S financeira (como o custo anda)
  *
- *   Com isso EXECUÇÃO fica só com leitura de obra (hoje, acompanhar, controle,
- *   dashboard) e SISTEMA fica só com ferramenta (Central de Comando, admin).
+ *   Com isso EXECUÇÃO fica só com leitura de obra (dashboard, hoje, acompanhar,
+ *   controle) e SISTEMA fica só com ferramenta (Central de Comando, admin).
+ *
+ * Revisão de 09/12/2026 — O PANORAMA ABRE O BLOCO:
+ *
+ *   DASHBOARD passou a ser o primeiro item. Ele é o único panorama da obra
+ *   (somente leitura): prazo calculado, variação da baseline, caminho crítico,
+ *   previsões vencidas, cobertura de relatos e próximas atividades. É onde o
+ *   engenheiro decide ONDE ATUAR antes de despachar o dia — a ordem do bloco
+ *   passou a ser a ordem de uma manhã de obra:
+ *
+ *     dashboard (o todo) → hoje (o meu dia) → acompanhar (o mês)
+ *     → controle (o histórico)
+ *
+ *   A ABA DE ENTRADA CONTINUA SENDO HOJE. O menu diz por onde se começa a LER;
+ *   a obra abre na tela onde se TRABALHA, para não custar um clique por dia.
  */
 export const GRUPOS_DA_SIDEBAR: ReadonlyArray<{
   titulo: string;
   ids: readonly IdDaAba[];
 }> = [
-  { titulo: "EXECUÇÃO", ids: ["hoje", "acompanhar", "producao", "dashboard"] },
+  { titulo: "EXECUÇÃO", ids: ["dashboard", "hoje", "acompanhar", "producao"] },
   {
     titulo: "PLANEJAR",
     ids: ["escopo", "documentos", "eap", "atividades", "dependencias", "cpm", "baseline"],

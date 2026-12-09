@@ -836,6 +836,7 @@ async function semearRedeDePrecedencias(
       wbsCode: scheduleActivities.wbsCode,
       name: scheduleActivities.name,
       wbsNodeId: scheduleActivities.wbsNodeId,
+      pavimento: scheduleActivities.pavimento,
     }).from(scheduleActivities)
       .where(and(eq(scheduleActivities.projectId, projectId), eq(scheduleActivities.versionId, versionId))),
     db.select({ id: wbsNodes.id, name: wbsNodes.name, parentId: wbsNodes.parentId }).from(wbsNodes)
@@ -858,14 +859,36 @@ async function semearRedeDePrecedencias(
    * blocos (CPM inválido numa obra recém-criada).
    */
   const noPorId = new Map(nos.map(no => [no.id, no]));
+  /**
+   * A FASE PODE ESTAR NO ANCESTRAL DA EAP (09/12/2026).
+   *
+   * "2º pavimento tipo — Torre A" não traz palavra de serviço e o grupo imediato
+   * é "Pavimentos tipo repetitivos 2º–14º — Torre A" — também sem palavra. A
+   * fase está um nível acima, em "Torre A — estrutura por pavimento". Olhar só o
+   * pai deixava 31 atividades fora da rede (56 blocos, CPM inválido na obra 26).
+   * A cadeia de ancestrais entra na classificação, do mais próximo ao mais
+   * distante, e o termo mais longo continua vencendo.
+   */
+  const cadeiaDeAncestrais = (noId: number | null): string[] => {
+    const nomes: string[] = [];
+    let atual = noId == null ? undefined : noPorId.get(noId);
+    let guarda = 0;
+    while (atual && guarda < 6) {
+      nomes.push(atual.name);
+      atual = atual.parentId == null ? undefined : noPorId.get(atual.parentId);
+      guarda += 1;
+    }
+    return nomes;
+  };
   const rede = redeDePrecedencia(atividades.map(atividade => {
     const no = atividade.wbsNodeId == null ? undefined : noPorId.get(atividade.wbsNodeId);
-    const pai = no?.parentId == null ? undefined : noPorId.get(no.parentId);
+    const ancestrais = cadeiaDeAncestrais(no?.parentId ?? null);
     return {
       id: atividade.id,
       wbsCode: atividade.wbsCode,
       name: atividade.name,
-      grupo: pai?.name ?? null,
+      grupo: ancestrais.length ? ancestrais.join(" · ") : null,
+      pavimento: atividade.pavimento,
     };
   }));
 
