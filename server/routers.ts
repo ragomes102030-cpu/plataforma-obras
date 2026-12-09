@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { createHash, randomUUID } from "node:crypto";
 import { indexarAtividadesPorCodigo, mapearIdsPorCodigo, resolverAtividadeDaProducao } from "../shared/producao-vinculo";
@@ -6652,6 +6652,15 @@ export const appRouter = router({
         plannedQuantity: z.number().positive().optional(),
         productivity: z.number().positive().optional(),
         unit: z.string().trim().min(1).max(32).optional(),
+        /**
+         * Início declarado (AAAA-MM-DD) — para o serviço que aparece HOJE.
+         *
+         * Sem isto a atividade criada no meio da obra herda o início da fase
+         * (na obra 26, "Tratamento de fissuras" nascia em 13/11, o primeiro dia
+         * do plano, quando a fissura foi vista em dezembro). O engenheiro tinha
+         * de abrir a grade e editar "início" num segundo passo.
+         */
+        inicio: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data no formato AAAA-MM-DD.").optional(),
       }))
       .mutation(async ({ ctx, input }) => {
         const db = await getDb();
@@ -6747,6 +6756,28 @@ export const appRouter = router({
           .limit(1);
         if (existing) return { id: existing.id, created: false as const };
 
+        /**
+         * INÍCIO DECLARADO PARA O SERVIÇO QUE APARECE HOJE (09/12/2026).
+         *
+         * Sem isto a atividade criada no meio da obra herda o início da fase: na
+         * obra 26 o "Tratamento de fissuras" nascia em 13/11 — o primeiro dia do
+         * plano — quando a fissura foi vista em dezembro. O engenheiro tinha de
+         * abrir a grade e corrigir o início num segundo passo. Mesma regra da
+         * edição de "início" na grade: offset em dias desde o início da obra.
+         */
+        let startOffset = 0;
+        if (input.inicio) {
+          const [projeto] = await db
+            .select({ plannedStart: projects.plannedStart })
+            .from(projects)
+            .where(eq(projects.id, input.projectId))
+            .limit(1);
+          if (!projeto?.plannedStart) throw badRequest("Defina o início planejado da obra antes de informar início para a atividade.");
+          const inicioDeclarado = new Date(`${input.inicio}T00:00:00Z`);
+          if (Number.isNaN(inicioDeclarado.getTime())) throw badRequest("Data de início inválida.");
+          startOffset = Math.max(0, Math.floor((inicioDeclarado.getTime() - projeto.plannedStart.getTime()) / 86400000));
+        }
+
         const externalId = `ACT-${input.projectId}-${randomUUID()}`;
         const activityValues: typeof scheduleActivities.$inferInsert = {
           projectId: input.projectId,
@@ -6760,7 +6791,7 @@ export const appRouter = router({
           // Textos amplos (ex.: "por torre/local") permanecem como escopo EAP.
           pavimento: localOperacional,
           phase: faseDaAtividade,
-          startOffset: 0,
+          startOffset,
           durationDays: Number(durationDays),
           plannedQuantity: input.plannedQuantity != null ? input.plannedQuantity.toFixed(3) : writableNode.plannedQuantity ?? null,
           productivity: input.productivity != null ? input.productivity.toFixed(3) : null,
@@ -6816,13 +6847,35 @@ export const appRouter = router({
          */
         await semearRedeDePrecedencias(db, input.projectId, writable.id).catch(() => null);
 
+        /**
+         * O SERVIÇO NOVO ENTRA SEM PESO — E ISSO PRECISA SER DITO AQUI.
+         *
+         * Se a obra já tinha pesos aprovados, a atividade nova nasce fora da
+         * conta: o avanço físico passa a cobrir 87 de 88 serviços e a curva
+         * encolhe sem aviso — o engenheiro só descobre olhando "sem peso" na
+         * grade. O aviso volta na resposta para a tela mostrar junto do "criado".
+         */
+        const [comPeso] = await db
+          .select({ total: sql<string>`count(*)` })
+          .from(scheduleActivities)
+          .where(and(
+            eq(scheduleActivities.projectId, input.projectId),
+            eq(scheduleActivities.versionId, writable.id),
+            isNotNull(scheduleActivities.physicalWeightApprovedAt),
+          ));
+        const avisoPesos = Number(comPeso?.total ?? 0) > 0
+          ? "O serviço entrou sem peso físico: reaprove os pesos da obra (aba Atividades) para ele contar no avanço e na curva."
+          : null;
+
         return {
           id: result,
           externalId,
           wbsNodeId: writableNode.id,
           eapRef: writableNode.code,
           durationDays,
+          startOffset,
           planVersionId: writable.id,
+          avisoPesos,
           created: true as const,
         };
       }),
