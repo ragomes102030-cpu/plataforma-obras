@@ -83,7 +83,11 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
     // e hidráulica correm juntas — são frentes independentes na mesma fase.
     chave: "instalacoes",
     rotulo: "Instalações embutidas (elétrica, hidráulica, gás)",
-    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "eletroduto", "conduite", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "agua fria", "agua quente", "esgoto", "ralo", "sifao", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "gas", "estanqueidade", "instalacao predial", "instalacoes prediais"],
+    // "telecom" entrou em 09/12/2026: "Infraestrutura de telecom por torre/local"
+    // ficava sem fase e a atividade nascia ISOLADA na rede — uma atividade solta
+    // invalida o CPM da obra inteira. Cabeamento estruturado, fibra e comunicação
+    // são a mesma família de serviço embutido.
+    termos: ["tomada", "interruptor", "quadro de distribuicao", "qgbt", "eletroduto", "conduite", "fiacao", "cabo eletrico", "ponto eletrico", "eletrica", "eletrico", "spda", "agua fria", "agua quente", "esgoto", "ralo", "sifao", "registro", "caixa d agua", "tubulacao", "hidraulica", "hidraulico", "sanitario", "gordura", "pluvial", "reservatorio", "gas", "estanqueidade", "instalacao predial", "instalacoes prediais", "telecom", "telecomunicacao", "telecomunicacoes", "cabeamento", "fibra optica", "comunicacao de dados", "alarme", "incendio", "deteccao"],
     grupos: ["Instalações elétricas", "Instalações hidrossanitárias", "Instalações"],
   },
   {
@@ -106,7 +110,10 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
     termos: ["piso", "porcelanato", "ceramica", "azulejo", "rodape", "soleira", "peitoril", "forro", "gesso", "sanca", "lambri", "rejunte", "rejuntamento", "silicone", "acabamento",
       // "revestimento cerâmico de parede" é acabamento, não alvenaria: sem estes
       // termos o "parede" da frase mandava o serviço para a fase de vedação.
-      "revestimento ceramico", "revestimento de parede"],
+      "revestimento ceramico", "revestimento de parede",
+      // Urbanização e paisagismo fecham a obra por fora: sem termo, o serviço
+      // externo ficava sem fase e isolado na rede (obra 26, 09/12/2026).
+      "urbanizacao", "paisagismo", "jardinagem", "jardim", "piso externo", "acesso externo"],
     grupos: [],
   },
   {
