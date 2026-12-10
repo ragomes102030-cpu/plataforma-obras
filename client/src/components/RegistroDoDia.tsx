@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
+import { saldoDoServico, servicoEsgotado } from "@shared/registro-quantidade";
 import { ClipboardCheck, Sunrise } from "lucide-react";
 
 /**
@@ -18,6 +19,9 @@ const hojeLocal = () => {
 
 const dataBr = (iso: string | null | undefined) =>
   iso ? new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString("pt-BR", { timeZone: "UTC" }) : "—";
+
+const formatarQuantidade = (valor: number) =>
+  valor.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 
 const ESTADOS = [
   { valor: "em_andamento", rotulo: "Em andamento", dica: "Precisa da previsão de término" },
@@ -56,6 +60,9 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
 
   const plano = trpc.planning.list.useQuery({ projectId: projetoId }, { enabled: projetoId > 0 });
   const equipes = trpc.production.teams.useQuery({ projectId: projetoId }, { enabled: projetoId > 0 });
+  // Saldo por serviço: sem isso a lista oferecia atividade já medida por
+  // completo e a recusa ("passa do que falta") só aparecia depois de enviar.
+  const lancamentos = trpc.production.entries.useQuery({ projectId: projetoId }, { enabled: projetoId > 0 });
   const situacao = trpc.planning.activityScheduleStatusSummary.useQuery(
     { projectId: projetoId, asOf: hoje },
     { enabled: projetoId > 0 },
@@ -89,27 +96,48 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
     const relatoPorAtividade = new Map(
       (situacao.data?.currentStates ?? []).map(estado => [estado.activityId, estado]),
     );
+    // Mesma régua do servidor: somam-se os lançamentos CONFIRMADOS e não-exemplo
+    // da própria atividade. Filtrar por código da EAP aqui faria a tela acusar
+    // saldo zero num serviço que o servidor ainda aceitaria.
+    const executadoPorAtividade = new Map<number, number>();
+    for (const lancamento of lancamentos.data ?? []) {
+      if (lancamento.status !== "confirmada") continue;
+      if (Number(lancamento.exemplo ?? 0) === 1) continue;
+      const chave = Number(lancamento.activityId);
+      executadoPorAtividade.set(chave, (executadoPorAtividade.get(chave) ?? 0) + Number(lancamento.quantity));
+    }
     return todas
-      .map(a => ({
-        id: a.id,
-        codigo: a.wbsCode ?? "",
-        nome: a.name,
-        unidade: a.unit ?? "",
-        planejado: a.plannedQuantity == null ? null : Number(a.plannedQuantity),
-        relato: relatoPorAtividade.get(a.id) ?? null,
-      }))
+      .map(a => {
+        const planejado = a.plannedQuantity == null ? null : Number(a.plannedQuantity);
+        const executado = executadoPorAtividade.get(a.id) ?? 0;
+        const saldo = saldoDoServico({ planejada: planejado, executada: executado });
+        return {
+          id: a.id,
+          codigo: a.wbsCode ?? "",
+          nome: a.name,
+          unidade: a.unit ?? "",
+          planejado,
+          executado,
+          saldo,
+          esgotado: servicoEsgotado({ planejada: planejado, executada: executado }),
+          relato: relatoPorAtividade.get(a.id) ?? null,
+        };
+      })
       .sort((a, b) => a.codigo.localeCompare(b.codigo));
-  }, [plano.data, situacao.data]);
+  }, [plano.data, situacao.data, lancamentos.data]);
 
   const selecionada = atividades.find(a => a.id === atividadeId) ?? null;
   const semUnidade = Boolean(selecionada && !selecionada.unidade.trim());
+  const esgotada = Boolean(selecionada?.esgotado && quantidade.trim() !== "");
   const pendentes = atividades.filter(a => a.relato == null).length;
+  const disponiveis = atividades.filter(a => !a.esgotado).length;
   // Erro derivado da data corrente: aparece ao digitar data futura e some
   // sozinho quando a data é corrigida, sem precisar enviar.
   const erroDataFutura = data > hoje;
   const podeEnviar = Boolean(
     selecionada
     && !semUnidade
+    && !esgotada
     && !erroDataFutura
     && !registrar.isPending
     && (quantidade.trim() !== "" || estado !== "")
@@ -162,9 +190,18 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
             {atividades.map(a => (
               <option key={a.id} value={a.id}>
                 {a.codigo} — {a.nome}{a.relato ? ` (${a.relato.status.replace("_", " ")})` : " (sem relato)"}
+                {a.esgotado
+                  ? " · esgotado"
+                  : a.saldo != null ? ` · falta ${formatarQuantidade(a.saldo)} ${a.unidade}` : ""}
               </option>
             ))}
           </select>
+          <small>
+            {disponiveis} de {atividades.length} serviço(s) com saldo para medir.
+            {atividades.length > disponiveis
+              ? " Os esgotados continuam na lista para registrar prazo — quantidade, não: o serviço já está medido por completo."
+              : ""}
+          </small>
         </label>
 
         <label className="rdd-campo">
@@ -197,9 +234,21 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
             placeholder="0"
             inputMode="decimal"
             aria-label="Quantidade executada hoje"
+            aria-invalid={esgotada}
           />
           {selecionada?.planejado != null && (
-            <small>Planejado no serviço: {selecionada.planejado} {selecionada.unidade}</small>
+            <small>
+              Planejado no serviço: {formatarQuantidade(selecionada.planejado)} {selecionada.unidade}
+              {" · "}executado: {formatarQuantidade(selecionada.executado)}
+              {selecionada.saldo != null ? ` · falta: ${formatarQuantidade(selecionada.saldo)}` : ""}
+            </small>
+          )}
+          {/* A recusa existia, mas só depois de enviar. Aqui ela aparece antes. */}
+          {selecionada?.esgotado && (
+            <small className="rdd-esgotado">
+              Serviço medido por completo: não aceita mais quantidade. Corrija a quantidade planejada
+              na aba ATIVIDADES se o serviço cresceu. Prazo e estado continuam registráveis.
+            </small>
           )}
         </label>
 

@@ -44,3 +44,28 @@ export function validarQuantidadeDoDia(entrada: EntradaDeQuantidade): string | n
     + (executada > 0 ? `, com ${formatar(executada)} já executados` : "")
     + ". Ajuste a quantidade do dia ou corrija a quantidade planejada da atividade se o serviço cresceu.";
 }
+
+/**
+ * SOBRA REAL DO SERVIÇO, para a tela não oferecer o que não existe.
+ *
+ * A recusa acima só aparecia DEPOIS de enviar: o combo da tela HOJE listava
+ * "1.16.1 Testes e comissionamento" e "1.1.3 Implantar canteiro" lado a lado com
+ * serviços que ainda tinham saldo, sem dizer que os primeiros já estavam
+ * medidos por completo. O mestre escolhia, digitava a quantidade e recebia um
+ * erro que a lista poderia ter evitado.
+ *
+ * `null` = não há como julgar (sem quantidade planejada, ou unidade que não
+ * casa). Esgotado é diferente de "sem dado": um bloqueia a quantidade, o outro
+ * não afirma nada.
+ */
+export function saldoDoServico(entrada: EntradaDeQuantidade): number | null {
+  const planejada = numero(entrada.planejada);
+  if (!(planejada > 0)) return null;
+  return Math.max(0, planejada - numero(entrada.executada));
+}
+
+/** O serviço já foi medido por completo? Sem planejado, a resposta é "não sei". */
+export function servicoEsgotado(entrada: EntradaDeQuantidade): boolean {
+  const saldo = saldoDoServico(entrada);
+  return saldo != null && saldo <= TOLERANCIA;
+}
