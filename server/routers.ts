@@ -112,6 +112,7 @@ import { applyEapProposalToDraft, eapProposalInput } from "./construction/eap-pr
 import { planejarRegistroDoDia, registrarDiaInput } from "./construction/registro-do-dia";
 import { validarQuantidadeDoDia } from "../shared/registro-quantidade";
 import { validarUnidadeDoPlano } from "../shared/unidade-do-plano";
+import { analisarRitmoDaEquipe } from "../shared/lob-ritmo";
 import { ehRecusa, extrairDeDocumento } from "./construction/extrator-documento";
 import { propostaDaExtracao } from "../shared/extracao-planta";
 import { duracaoProvisoria, produtividadeProvisoriaDoServico } from "../shared/produtividade-provisoria";
@@ -2968,6 +2969,160 @@ export const appRouter = router({
           .from(productionUnits)
           .where(eq(productionUnits.projectId, input.projectId))
           .orderBy(productionUnits.sortOrder);
+      }),
+    /**
+     * RITMO POR EQUIPE NA LINHA DE BALANÇO (11/12/2026).
+     *
+     * A LOB já mostrava a escadinha por pavimento. O que faltava era a pergunta
+     * de quem executa: cada equipe tem um ritmo (dias por pavimento) e, se a
+     * sucessora é mais rápida que a predecessora, a equipe termina a unidade e
+     * fica parada esperando. Sem isso não há como balancear frente.
+     *
+     * Fonte: parcelas da LOB (`lob_activity_locations`) para o ritmo PLANEJADO e
+     * lançamentos confirmados com equipe (#534) para o MEDIDO. Sem medição, o
+     * ritmo medido vem `null` — a tela diz o que falta em vez de estimar.
+     */
+    ritmoPorEquipe: protectedProcedure
+      .input(z.object({ projectId: z.number().int().positive() }))
+      .query(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) return { equipes: [], atividadesSemEquipe: 0, temLob: false };
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const versao = await getCurrentPlanVersion(input.projectId);
+        if (!versao) return { equipes: [], atividadesSemEquipe: 0, temLob: false };
+
+        const [parcelas, atividades, equipesDaObra, lancamentos] = await Promise.all([
+          db.select({
+            activityId: lobActivityLocations.activityId,
+            inicio: lobActivityLocations.startDate,
+            fim: lobActivityLocations.finishDate,
+          }).from(lobActivityLocations).where(and(
+            eq(lobActivityLocations.projectId, input.projectId),
+            eq(lobActivityLocations.versionId, versao.id),
+          )),
+          db.select({
+            id: scheduleActivities.id,
+            codigo: scheduleActivities.wbsCode,
+            nome: scheduleActivities.name,
+            unidade: scheduleActivities.unit,
+            planejado: scheduleActivities.plannedQuantity,
+            exemplo: scheduleActivities.exemplo,
+          }).from(scheduleActivities).where(and(
+            eq(scheduleActivities.projectId, input.projectId),
+            eq(scheduleActivities.versionId, versao.id),
+          )),
+          db.select().from(productionTeams).where(eq(productionTeams.projectId, input.projectId)),
+          db.select({
+            teamId: productionEntries.teamId,
+            activityId: productionEntries.activityId,
+            dia: productionEntries.productionDate,
+            quantidade: productionEntries.quantity,
+          }).from(productionEntries).where(and(
+            eq(productionEntries.projectId, input.projectId),
+            eq(productionEntries.status, "confirmada"),
+            eq(productionEntries.exemplo, 0),
+            isNotNull(productionEntries.teamId),
+          )),
+        ]);
+
+        if (!parcelas.length) return { equipes: [], atividadesSemEquipe: 0, temLob: false };
+
+        /** Data civil do lançamento: `Date` de um driver, texto ISO de outro. */
+        const diaIso = (valor: Date | string) =>
+          valor instanceof Date ? valor.toISOString().slice(0, 10) : String(valor).slice(0, 10);
+
+        const atividadePorId = new Map(atividades.map(atividade => [atividade.id, atividade]));
+        const equipePorId = new Map(equipesDaObra.map(equipe => [equipe.id, equipe]));
+
+        // Agrupa as parcelas por atividade: quantas unidades físicas e a janela
+        // total da operação. É o que vira "dias por unidade".
+        type Operacao = {
+          activityId: number; codigo: string; nome: string; unidade: string | null;
+          unidades: number; inicio: string; fim: string;
+          quantidadePlanejada: number | null; exemplo: number;
+        };
+        const porAtividade = new Map<number, Operacao>();
+        for (const parcela of parcelas) {
+          const atividade = atividadePorId.get(parcela.activityId);
+          if (!atividade) continue;
+          const inicio = String(parcela.inicio).slice(0, 10);
+          const fim = String(parcela.fim).slice(0, 10);
+          const atual = porAtividade.get(parcela.activityId) ?? {
+            activityId: parcela.activityId,
+            codigo: String(atividade.codigo),
+            nome: String(atividade.nome),
+            unidade: atividade.unidade ?? null,
+            unidades: 0,
+            inicio,
+            fim,
+            quantidadePlanejada: atividade.planejado == null ? null : Number(atividade.planejado),
+            exemplo: Number(atividade.exemplo ?? 0),
+          };
+          atual.unidades += 1;
+          if (inicio < atual.inicio) atual.inicio = inicio;
+          if (fim > atual.fim) atual.fim = fim;
+          porAtividade.set(parcela.activityId, atual);
+        }
+
+        // Medição por equipe × atividade: dias distintos trabalhados e quantidade.
+        type Medicao = { dias: Set<string>; quantidade: number };
+        const medidoPorEquipe = new Map<number, Map<number, Medicao>>();
+        for (const lancamento of lancamentos) {
+          const equipeId = Number(lancamento.teamId);
+          const atividadeId = Number(lancamento.activityId);
+          const porAtividadeDaEquipe = medidoPorEquipe.get(equipeId) ?? new Map<number, Medicao>();
+          const medicao = porAtividadeDaEquipe.get(atividadeId) ?? { dias: new Set<string>(), quantidade: 0 };
+          medicao.dias.add(diaIso(lancamento.dia));
+          medicao.quantidade += Number(lancamento.quantidade);
+          porAtividadeDaEquipe.set(atividadeId, medicao);
+          medidoPorEquipe.set(equipeId, porAtividadeDaEquipe);
+        }
+
+        const equipes = [...medidoPorEquipe.entries()]
+          .map(([equipeId, porAtividadeMedida]) => {
+            const equipe = equipePorId.get(equipeId);
+            const operacoes = [...porAtividadeMedida.entries()]
+              .map(([atividadeId, medicao]) => {
+                const operacao = porAtividade.get(atividadeId);
+                // Atividade sem parcela na LOB não tem ritmo por unidade: fica de
+                // fora da conta em vez de aparecer com ritmo zero.
+                if (!operacao) return null;
+                return {
+                  atividadeId,
+                  codigo: operacao.codigo,
+                  nome: operacao.nome,
+                  unidade: operacao.unidade,
+                  unidades: operacao.unidades,
+                  inicio: operacao.inicio,
+                  fim: operacao.fim,
+                  quantidadePlanejada: operacao.quantidadePlanejada,
+                  diasTrabalhados: medicao.dias.size,
+                  quantidadeExecutada: Number(medicao.quantidade.toFixed(3)),
+                };
+              })
+              .filter((item): item is NonNullable<typeof item> => item != null)
+              .sort((a, b) => a.inicio.localeCompare(b.inicio) || a.codigo.localeCompare(b.codigo));
+            const analise = analisarRitmoDaEquipe(operacoes);
+            return {
+              equipeId,
+              equipe: equipe?.name ?? `equipe ${equipeId}`,
+              oficio: equipe?.trade ?? null,
+              integrantes: Number(equipe?.memberCount ?? 0),
+              operacoes: analise.operacoes,
+              riscoDeEspera: analise.riscoDeEspera,
+              alerta: analise.alerta,
+            };
+          })
+          .filter(equipe => equipe.operacoes.length > 0)
+          .sort((a, b) => b.operacoes.length - a.operacoes.length || a.equipe.localeCompare(b.equipe));
+
+        // Atividades da LOB que ninguém mediu: a tela precisa dizer quantas são,
+        // não esconder equipe sem dado atrás de uma tabela vazia.
+        const medidas = new Set(equipes.flatMap(equipe => equipe.operacoes.map(operacao => operacao.atividadeId)));
+        const atividadesSemEquipe = [...porAtividade.values()]
+          .filter(operacao => operacao.exemplo !== 1 && !medidas.has(operacao.activityId)).length;
+
+        return { equipes, atividadesSemEquipe, temLob: true };
       }),
     entries: protectedProcedure
       .input(z.object({ projectId: z.number().int().positive() }))
