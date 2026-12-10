@@ -111,6 +111,7 @@ import { semearEapDoCatalogo } from "./construction/eap-seeder";
 import { applyEapProposalToDraft, eapProposalInput } from "./construction/eap-proposal-apply";
 import { planejarRegistroDoDia, registrarDiaInput } from "./construction/registro-do-dia";
 import { validarQuantidadeDoDia } from "../shared/registro-quantidade";
+import { validarUnidadeDoPlano } from "../shared/unidade-do-plano";
 import { ehRecusa, extrairDeDocumento } from "./construction/extrator-documento";
 import { propostaDaExtracao } from "../shared/extracao-planta";
 import { duracaoProvisoria, produtividadeProvisoriaDoServico } from "../shared/produtividade-provisoria";
@@ -1949,6 +1950,10 @@ export const appRouter = router({
         const writable = await ensureWritablePlanVersion(input.projectId, ctx.user.id, { acao: "edição da estrutura da EAP", alvo: "trabalho" });
         const node = await resolveWbsNodeInVersion(db, input.projectId, input.nodeId, writable.id);
         if (!node) throw notFound("Item da EAP não encontrado na versão de trabalho.");
+        // A unidade é do vocabulário (m², m³, ml, un, pt, vb, conj, kg) — texto
+        // livre deixou entrar `"null"` e o lançamento passou como compatível.
+        const unidadeValidada = validarUnidadeDoPlano(input.unit);
+        if (unidadeValidada.erro) throw badRequest(unidadeValidada.erro);
         if (input.code !== node.code) {
           throw badRequest("O código da EAP é derivado da hierarquia; use a movimentação/reordenação para alterar a numeração.");
         }
@@ -1973,7 +1978,7 @@ export const appRouter = router({
               code: input.code,
               name: input.name,
               nodeType: input.nodeType as "grupo" | "pacote" | "entrega",
-              unit: input.unit || null,
+              unit: unidadeValidada.unidade,
               plannedQuantity: input.plannedQuantity == null ? null : input.plannedQuantity.toFixed(3),
               ...(input.decompositionBasis !== undefined && { decompositionBasis: input.decompositionBasis }), ...(input.description !== undefined && { description: input.description }), ...(input.inclusions !== undefined && { inclusions: input.inclusions }), ...(input.exclusions !== undefined && { exclusions: input.exclusions }), ...(input.location !== undefined && { location: input.location }), ...(input.responsible !== undefined && { responsible: input.responsible }), ...(input.acceptanceCriteria !== undefined && { acceptanceCriteria: input.acceptanceCriteria }), ...(input.scopeStatus !== undefined && { scopeStatus: input.scopeStatus }),
             })
@@ -2030,7 +2035,11 @@ export const appRouter = router({
           name: input.name,
           level: (parent?.level ?? 0) + 1,
           nodeType: input.nodeType,
-          unit: input.unit || null,
+          unit: (() => {
+            const validada = validarUnidadeDoPlano(input.unit);
+            if (validada.erro) throw badRequest(validada.erro);
+            return validada.unidade;
+          })(),
           plannedQuantity: input.plannedQuantity == null ? null : input.plannedQuantity.toFixed(3),
           decompositionBasis: input.decompositionBasis,
           description: input.description ?? null,
@@ -7285,7 +7294,13 @@ export const appRouter = router({
             throw badRequest(error instanceof Error ? error.message : "Produtividade inválida.");
           }
         }
-        if (input.campo === "unidade") patch.unit = input.valor.trim() || null;
+        if (input.campo === "unidade") {
+          // Mesma porta do vocabulário: `"null"` entrou por aqui (String(null) de
+          // um script) e o lançamento de 6.938 m² foi aceito como compatível.
+          const validada = validarUnidadeDoPlano(input.valor);
+          if (validada.erro) throw badRequest(validada.erro);
+          patch.unit = validada.unidade;
+        }
         if (input.campo === "peso_fisico") {
           const peso = Number(input.valor);
           if (!Number.isFinite(peso) || peso <= 0 || peso > 100) throw badRequest("O peso físico deve ser maior que zero e no máximo 100%.");
