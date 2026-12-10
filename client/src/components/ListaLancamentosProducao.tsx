@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { isClearlyQaExampleNote } from "@shared/production-entries";
+import { SeletorDeUnidade } from "./SeletorDeUnidade";
 
 /**
  * O HISTÓRICO DA PRODUÇÃO, COM CONSERTO.
@@ -260,11 +261,12 @@ export function ListaLancamentosProducao({ projetoId, lancamentos }: Props) {
                             value={quantidadeEdicao}
                             onChange={e => setQuantidadeEdicao(e.target.value)}
                           />
-                          <input
-                            aria-label="Unidade registrada"
-                            value={unidadeEdicao}
-                            onChange={e => {
-                              const novaUnidade = e.target.value;
+                          <SeletorDeUnidade
+                            valor={unidadeEdicao}
+                            rotulo="Unidade registrada"
+                            permiteVazio={false}
+                            compacto
+                            aoMudar={novaUnidade => {
                               setUnidadeEdicao(novaUnidade);
                               if (unidadeEdicao.trim() === l.measurementUnit && novaUnidade.trim() !== l.measurementUnit) {
                                 setNotasEdicao("");

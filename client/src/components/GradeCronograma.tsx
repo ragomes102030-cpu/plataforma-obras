@@ -7,6 +7,7 @@ import {
   type StatusDaLinha,
 } from "@shared/cronograma-colunas";
 import { formatDate, type IsoDate, type WorkCalendar } from "@shared/work-calendar";
+import { SeletorDeUnidade } from "./SeletorDeUnidade";
 
 /**
  * A folha CRONOGRAMA, com o desenho da planilha.
@@ -65,7 +66,7 @@ type Coluna = {
   derivada: boolean;
   largura: number;
   campo?: CampoEditavel;
-  tipo?: "date" | "number" | "text";
+  tipo?: "date" | "number" | "text" | "unidade";
 };
 
 /** A..M, na ordem da planilha. A letra é o identificador da coluna na tela. */
@@ -78,7 +79,7 @@ const COLUNAS: Coluna[] = [
   { letra: "F", titulo: "Fim", derivada: true, largura: 100 },
   { letra: "G", titulo: "Duracao (d)", derivada: false, largura: 96, campo: "duracao", tipo: "number" },
   { letra: "H", titulo: "Quantidade", derivada: false, largura: 108, campo: "quantidade", tipo: "number" },
-  { letra: "I", titulo: "Unid", derivada: false, largura: 80, campo: "unidade", tipo: "text" },
+  { letra: "I", titulo: "Unid", derivada: false, largura: 80, campo: "unidade", tipo: "unidade" },
   { letra: "J", titulo: "Produtividade", derivada: true, largura: 118 },
   { letra: "K", titulo: "% Planej.", derivada: true, largura: 104 },
   { letra: "L", titulo: "% Real", derivada: true, largura: 104 },
@@ -388,13 +389,26 @@ function Celula({
 
   return (
     <td className="xl-digitavel" data-col={coluna.letra}>
-      <input
-        className="xl-input"
-        value={valor}
-        type={coluna.tipo === "text" ? "text" : (coluna.tipo ?? "text")}
-        title={`${coluna.letra} · ${coluna.titulo}`}
-        onChange={e => aoDigitar(idAtividade, coluna.campo!, e.target.value)}
-      />
+      {/* Unidade é ESCOLHA, não digitação: a lista é o vocabulário do servidor,
+          com o significado ao lado. Texto livre obrigava a adivinhar o símbolo
+          e "vb" acabava sendo o que sobrava. */}
+      {coluna.tipo === "unidade" ? (
+        <SeletorDeUnidade
+          valor={valor}
+          rotulo={`${coluna.letra} · ${coluna.titulo}`}
+          className="xl-input"
+          compacto
+          aoConfirmar={novo => aoDigitar(idAtividade, coluna.campo!, novo)}
+        />
+      ) : (
+        <input
+          className="xl-input"
+          value={valor}
+          type={coluna.tipo === "text" ? "text" : (coluna.tipo ?? "text")}
+          title={`${coluna.letra} · ${coluna.titulo}`}
+          onChange={e => aoDigitar(idAtividade, coluna.campo!, e.target.value)}
+        />
+      )}
     </td>
   );
 }
