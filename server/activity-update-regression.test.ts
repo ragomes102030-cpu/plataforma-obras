@@ -42,7 +42,33 @@ describe("activity editing regression contract", () => {
     expect(painel).toContain('aria-label={"Duração de " + activity.name}');
     expect(painel).toContain('aria-label={"Quantidade de " + activity.name}');
     expect(painel).toContain('aria-label={"Produtividade de " + activity.name}');
-    expect(painel).toContain('aria-label={"Unidade de " + activity.name}');
+    // A unidade passou de `<input type="text">` para o seletor fechado
+    // (11/12/2026): digitar símbolo à mão fazia "vb" ser o que sobrava para
+    // quem não sabia a unidade, e serviço de concreto ficou medido em verba.
+    expect(painel).toContain("SeletorDeUnidade");
+    expect(painel).toContain("rotulo={`Unidade de ${activity.name}`}");
+    expect(painel).toContain('aoConfirmar={() => salvarEdicao(activity.id, "unidade")}');
+    expect(painel).not.toContain('type="text"\n                    value={valorEdicao(activity, "unidade")}');
     expect(painel).toContain('onBlur={() => salvarEdicao(activity.id, "duracao")}');
+  });
+
+  it("a unidade é escolha, não digitação — em todas as telas que a definem", () => {
+    const seletor = readFileSync("client/src/components/SeletorDeUnidade.tsx", "utf-8");
+    const grade = readFileSync("client/src/components/GradeCronograma.tsx", "utf-8");
+    const lancamentos = readFileSync("client/src/components/ListaLancamentosProducao.tsx", "utf-8");
+    const vocabulario = readFileSync("shared/unidade-do-plano.ts", "utf-8");
+
+    // O seletor lê a lista do vocabulário do servidor — não uma cópia local.
+    expect(seletor).toContain("OPCOES_DE_UNIDADE");
+    expect(seletor).toContain("unidadeMedeQuantidadeFisica");
+    expect(vocabulario).toContain("export const OPCOES_DE_UNIDADE");
+    // Verba e conjunto avisam que não medem quantidade física.
+    expect(seletor).toContain("Não mede quantidade física");
+
+    // Grade do cronograma (coluna I) e correção do livro-razão usam o seletor.
+    expect(grade).toContain('campo: "unidade", tipo: "unidade"');
+    expect(grade).toContain("<SeletorDeUnidade");
+    expect(lancamentos).toContain("<SeletorDeUnidade");
+    expect(lancamentos).not.toContain('aria-label="Unidade registrada"\n                            value={unidadeEdicao}');
   });
 });

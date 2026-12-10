@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { validarUnidadeDoPlano } from "./unidade-do-plano";
+import {
+  OPCOES_DE_UNIDADE,
+  descricaoDaUnidade,
+  unidadeMedeQuantidadeFisica,
+  validarUnidadeDoPlano,
+} from "./unidade-do-plano";
 
 /**
  * A unidade `"null"` entrou no plano por um script meu (`String(null)`) e passou
@@ -28,5 +33,48 @@ describe("unidade do plano", () => {
   it("vazio é ausência de unidade, não erro", () => {
     expect(validarUnidadeDoPlano(null)).toEqual({ unidade: null, erro: null });
     expect(validarUnidadeDoPlano("   ")).toEqual({ unidade: null, erro: null });
+  });
+});
+
+/**
+ * A LISTA DA TELA (11/12/2026).
+ *
+ * A validação fechava a porta, mas a pessoa ainda precisava adivinhar o símbolo.
+ * Quem não sabia deixava "vb" — e cinco serviços de fundação da obra 26 ficaram
+ * medidos em verba, sem como acompanhar produtividade. A lista é a mesma do
+ * vocabulário, com significado ao lado.
+ */
+describe("lista de unidades da tela", () => {
+  it("cobre exatamente o vocabulário aceito — nem mais, nem menos", () => {
+    const valores = OPCOES_DE_UNIDADE.map(opcao => opcao.valor);
+    expect(valores.sort()).toEqual(["conj", "kg", "ml", "m²", "m³", "pt", "un", "vb"].sort());
+    // Toda opção precisa passar na própria validação do servidor.
+    for (const valor of valores) {
+      expect(validarUnidadeDoPlano(valor)).toEqual({ unidade: valor, erro: null });
+    }
+  });
+
+  it("toda unidade tem significado e rótulo", () => {
+    for (const opcao of OPCOES_DE_UNIDADE) {
+      expect(opcao.rotulo.trim().length).toBeGreaterThan(0);
+      expect(opcao.descricao.length).toBeGreaterThan(10);
+    }
+  });
+
+  it("separa unidade física de verba/conjunto", () => {
+    expect(unidadeMedeQuantidadeFisica("m²")).toBe(true);
+    expect(unidadeMedeQuantidadeFisica("m3")).toBe(true);
+    expect(unidadeMedeQuantidadeFisica("kg")).toBe(true);
+    expect(unidadeMedeQuantidadeFisica("vb")).toBe(false);
+    expect(unidadeMedeQuantidadeFisica("conj")).toBe(false);
+    // Fora do vocabulário não é "física" nem "verba": é desconhecida.
+    expect(unidadeMedeQuantidadeFisica("banana")).toBeNull();
+    expect(unidadeMedeQuantidadeFisica(null)).toBeNull();
+  });
+
+  it("explica a unidade mesmo quando vem escrita de outro jeito", () => {
+    expect(descricaoDaUnidade("m2")).toContain("área");
+    expect(descricaoDaUnidade("verba")).toContain("verba");
+    expect(descricaoDaUnidade("banana")).toBeNull();
   });
 });

@@ -3,6 +3,8 @@ import { Activity, CheckCircle2, Filter, ListPlus, Plus, RefreshCw, Search, Laye
 import { trpc } from "@/lib/trpc";
 import { identificarLocalOperacional } from "@/lib/cronograma-operacional";
 import { isPhysicalWeightQaEvidence } from "@shared/physical-weight-qa";
+import { unidadeMedeQuantidadeFisica } from "@shared/unidade-do-plano";
+import { SeletorDeUnidade } from "./SeletorDeUnidade";
 
 type Props = { projetoId: number };
 
@@ -350,6 +352,14 @@ export function PainelPlanejamento({ projetoId }: Props) {
     return { total: operacionais.length, completos, comEvidencia, comQuantidade, soma, aprovados, cenarioQa };
   }, [activities]);
 
+  /** Serviços reais medidos em verba: registram andamento, não produtividade. */
+  const servicosEmVerba = useMemo(
+    () => activities.filter(activity =>
+      Number(activity.exemplo ?? 0) !== 1
+      && unidadeMedeQuantidadeFisica(activity.unit ?? null) === false).length,
+    [activities]
+  );
+
   const propostaFiltrada = useMemo(() => {
     const termo = busca.trim().toLocaleLowerCase("pt-BR");
     return proposta.filter(item => {
@@ -518,6 +528,22 @@ export function PainelPlanejamento({ projetoId }: Props) {
         <div><span>Decomposição</span><strong>{resumo.decomposicoes}</strong><small>pacotes que pedem análise</small></div>
         <div><span>Próxima etapa</span><strong>Dependências</strong><small>após definir a rede lógica</small></div>
       </div>
+
+      {/*
+        SERVIÇO MEDIDO EM VERBA (11/12/2026).
+        Na obra 26, cinco serviços de fundação ficaram em "vb": dá para registrar
+        andamento, mas não dá para medir produtividade nem ritmo por unidade — e
+        foi exatamente o que travou o acompanhamento diário da semana simulada.
+        A pendência aparece aqui, na tela onde se corrige, em vez de virar
+        surpresa no Controle.
+      */}
+      {servicosEmVerba > 0 && (
+        <p className="pl-unidade-pendencia" role="note">
+          <strong>{servicosEmVerba} serviço(s) medidos em verba.</strong> Verba registra andamento,
+          não produtividade: para acompanhar ritmo e avanço físico, troque a unidade na coluna
+          <em> Unidade</em> (m², m³, m, un, pt ou kg) e informe a quantidade correspondente.
+        </p>
+      )}
 
       {/* Local de execução: obra de unidade única tem UM local para todos os
           serviços. Sem isso, cada atividade ficava "Local a definir" e a leitura
@@ -782,13 +808,15 @@ export function PainelPlanejamento({ projetoId }: Props) {
                   </div>
                 </td>
                 <td className="unit-col">
-                  <input
-                    className="pl-duracao-input"
-                    type="text"
-                    value={valorEdicao(activity, "unidade")}
-                    onChange={event => setEdicoes(atual => ({ ...atual, [activity.id + "|unidade"]: event.target.value }))}
-                    onBlur={() => salvarEdicao(activity.id, "unidade")}
-                    aria-label={"Unidade de " + activity.name}
+                  {/* Lista fechada: o campo era texto livre e "vb" era o que
+                      sobrava para quem não sabia o símbolo — serviço de concreto
+                      acabava medido em verba. */}
+                  <SeletorDeUnidade
+                    valor={valorEdicao(activity, "unidade")}
+                    rotulo={`Unidade de ${activity.name}`}
+                    aoMudar={valor => setEdicoes(atual => ({ ...atual, [activity.id + "|unidade"]: valor }))}
+                    aoConfirmar={() => salvarEdicao(activity.id, "unidade")}
+                    testId={`unidade-${activity.id}`}
                   />
                 </td>
                 <td className="prod-col">
@@ -886,14 +914,12 @@ export function PainelPlanejamento({ projetoId }: Props) {
                       Controle recusa lançamento sem unidade planejada. Depois de
                       aprovada, a correção continua possível na própria versão
                       (sem produção confirmada) — ver edicao-em-vigor. */}
-                  <input
-                    className="pl-duracao-input"
-                    type="text"
-                    value={unidadesProposta[item.eapNodeId] ?? item.unit ?? ""}
-                    onChange={event => setUnidadesProposta(atual => ({ ...atual, [item.eapNodeId]: event.target.value }))}
-                    disabled={!propostaAprovada}
-                    placeholder="un"
-                    aria-label={`Unidade de ${item.name}`}
+                  <SeletorDeUnidade
+                    valor={unidadesProposta[item.eapNodeId] ?? item.unit ?? ""}
+                    rotulo={`Unidade de ${item.name}`}
+                    aoMudar={valor => setUnidadesProposta(atual => ({ ...atual, [item.eapNodeId]: valor }))}
+                    permiteVazio={false}
+                    testId={`unidade-proposta-${item.eapNodeId}`}
                   />
                 </td>
                 <td className="prod-col">{item.durationSource === "documento"
