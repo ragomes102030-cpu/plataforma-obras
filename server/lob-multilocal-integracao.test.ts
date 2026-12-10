@@ -18,7 +18,18 @@ describe("LOB multi-local — contrato de persistência seguro",()=>{
     }
     const save=router.split("salvarDistribuicaoLob: protectedProcedure")[1]?.split("removerDistribuicaoLob:")[0]??"";
     expect(save).toContain("assertAccessibleProject");
-    expect(save).toContain('["draft","proposed"]');
+    /**
+     * 11/12/2026 — a versão deixou de ser exigida em `draft`/`proposed`.
+     *
+     * A regra de 07/12 é UMA VERSÃO SÓ: atividade, duração, peso, local e
+     * dependência gravam na versão aprovada, com auditoria. A distribuição por
+     * local era a ÚNICA porta que ainda pedia "crie uma versão nova" — e numa
+     * obra aprovada (o estado normal da obra em execução) não havia como
+     * declarar parcela por pavimento. Agora usa `ensureWritablePlanVersion`,
+     * que reusa a versão existente.
+     */
+    expect(save).toContain("ensureWritablePlanVersion");
+    expect(save).not.toContain('["draft","proposed"]');
     expect(save).toContain("activity.exemplo===1");
     expect(save).toContain("usado+qtdMil>total");
     expect(save).toContain("unitId:input.unitId");
@@ -36,7 +47,7 @@ describe("LOB multi-local — contrato de persistência seguro",()=>{
     expect(guard).toBeGreaterThan(0);
     expect(write).toBeGreaterThan(guard);
     expect(save).toContain('if(!unit)throw forbidden("Local físico não pertence à obra.")');
-    expect(save).toContain('if(!version||!["draft","proposed"].includes(version.status))');
+    expect(save).toContain("ensureWritablePlanVersion(input.projectId, ctx.user.id");
   });
   it("mantém a distribuição em cada fork e apaga ao eliminar a obra",()=>{
     expect(versions).toContain("parcelasBase");
