@@ -71,4 +71,21 @@ describe("banner e indicadores atualizados na hora", () => {
       expect(registro).toContain(chave);
     }
   });
+
+  /**
+   * A mutação leva ~8 s (recalcula avanço e progresso da obra). Sem otimismo,
+   * o KPI "Registrado hoje" e o avanço ficavam no valor anterior durante todo
+   * esse tempo, e o mestre concluía que o lançamento não tinha entrado.
+   */
+  it("pinta a linha do dia antes da resposta do servidor, com rollback", () => {
+    expect(registro).toContain("onMutate: async entrada =>");
+    expect(registro).toContain("utils.production.entries.cancel");
+    expect(registro).toContain("utils.production.entries.setData");
+    // Rollback: cache do servidor de volta se a mutação falhar.
+    expect(registro).toContain("if (contexto?.anterior !== undefined)");
+    // E o id real substitui o provisório, senão o refetch somaria duas linhas.
+    expect(registro).toContain("item.id === idProvisorio");
+    // O otimismo é só de tela: nada é gravado antes de o servidor aceitar.
+    expect(registro).not.toContain("optimisticResponse");
+  });
 });
