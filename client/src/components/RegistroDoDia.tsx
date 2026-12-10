@@ -68,8 +68,73 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
     { enabled: projetoId > 0 },
   );
 
+  /** Item do livro-razão como a tela o recebe — usado na linha provisória. */
+  type LancamentoDaLista = NonNullable<typeof lancamentos.data>[number];
+
   const registrar = trpc.production.registrarDia.useMutation({
-    onSuccess: async resultado => {
+    /**
+     * ATUALIZAÇÃO OTIMISTA: O NÚMERO NÃO ESPERA O SERVIDOR.
+     *
+     * A mutação leva ~8 s (recalcula avanço e progresso da obra) e o refetch do
+     * livro-razão mais alguns. Nesse intervalo o KPI "Registrado hoje" e o
+     * avanço ficavam no valor anterior — o mestre via "0 registros hoje" logo
+     * depois de registrar e concluía que o lançamento não entrou.
+     *
+     * O otimismo é só de TELA: a linha provisória vive no cache com id negativo,
+     * some se a mutação falhar (rollback) e é trocada pelo id real quando o
+     * servidor responde. Nenhum número é gravado antes de o servidor aceitar.
+     */
+    onMutate: async entrada => {
+      const atividade = atividades.find(a => a.id === entrada.activityId);
+      const temProducao = entrada.quantidade != null && entrada.quantidade > 0;
+      if (!atividade || !temProducao) return { anterior: undefined, provisorio: null };
+
+      await utils.production.entries.cancel({ projectId: projetoId });
+      const anterior = utils.production.entries.getData({ projectId: projetoId });
+      const provisorio = {
+        id: -Date.now(),
+        projectId: projetoId,
+        activityId: entrada.activityId,
+        activityAtualId: entrada.activityId,
+        productionDate: `${entrada.data}T00:00:00.000Z`,
+        quantity: String(entrada.quantidade),
+        measurementUnit: entrada.unidade ?? atividade.unidade,
+        notes: entrada.observacao ?? null,
+        status: "confirmada",
+        exemplo: 0,
+        teamId: entrada.equipeId ?? null,
+        codigoEap: atividade.codigo,
+        atividadeNome: atividade.nome,
+        unidade: atividade.unidade,
+        unidadePlanejada: atividade.unidade,
+        unidadeCompativel: true,
+        vinculo: "atual",
+        provisorio: true,
+      } as unknown as LancamentoDaLista;
+      utils.production.entries.setData({ projectId: projetoId }, atual => [provisorio, ...(atual ?? [])]);
+      return { anterior, provisorio };
+    },
+    onError: (erro, _entrada, contexto) => {
+      // Falhou: a linha provisória sai e o cache volta a ser o do servidor.
+      if (contexto?.anterior !== undefined) {
+        utils.production.entries.setData({ projectId: projetoId }, contexto.anterior);
+      } else {
+        utils.production.entries.setData({ projectId: projetoId }, atual =>
+          (atual ?? []).filter(item => item.id !== contexto?.provisorio?.id));
+      }
+      setFeedback(erro.message);
+    },
+    onSuccess: async (resultado, _entrada, contexto) => {
+      // A linha provisória recebe o id REAL: assim o refetch seguinte substitui
+      // a mesma linha em vez de somar uma segunda. Sem isso o KPI contava o
+      // lançamento duas vezes durante os segundos do refetch.
+      if (contexto?.provisorio && resultado.lancamentoId != null) {
+        const idReal = resultado.lancamentoId;
+        const idProvisorio = contexto.provisorio.id;
+        utils.production.entries.setData({ projectId: projetoId }, atual =>
+          (atual ?? []).map(item =>
+            item.id === idProvisorio ? ({ ...item, id: idReal, provisorio: false } as LancamentoDaLista) : item));
+      }
       const partes: string[] = [];
       if (resultado.lancamentoId != null) partes.push("produção registrada");
       if (resultado.relatoId != null) partes.push("relato de prazo registrado");
@@ -88,7 +153,6 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
         utils.planning.activityScheduleForecast.invalidate({ projectId: projetoId, asOf: hoje }),
       ]);
     },
-    onError: erro => setFeedback(erro.message),
   });
 
   const atividades = useMemo(() => {
