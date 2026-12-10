@@ -36,6 +36,20 @@ export type FaseDeExecucao = {
   termos: readonly string[];
   /** Grupos de EAP (dicionário da extração) que caem nesta fase. */
   grupos: readonly string[];
+  /**
+   * DE QUAIS FASES ESTA DEPENDE, quando não é simplesmente "a anterior".
+   *
+   * A rede ligava cada fase à fase imediatamente anterior, sempre. Isso
+   * transforma o plano numa fila única: as instalações embutidas esperavam a
+   * alvenaria INTEIRA terminar, a pintura esperava as esquadrias e as louças, e
+   * a janela do dia ficava com dois ou três serviços mesmo numa obra de 93
+   * atividades. Engenharia de verdade sobrepõe disciplinas: elétrica e
+   * hidráulica correm junto com a vedação, e o reboco é o que espera as duas.
+   *
+   * Vazio = herda a fase anterior com atividades (comportamento antigo, que
+   * continua certo para as fases em que a ordem é de fato sequencial).
+   */
+  dependeDe?: readonly string[];
 };
 
 /**
@@ -96,12 +110,20 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
       // obra 26 ao abrir "Adequação de shafts", 09/12/2026).
       "hidrossanitaria", "hidrossanitarias", "hidrossanitario", "hidrossanitarios"],
     grupos: ["Instalações elétricas", "Instalações hidrossanitárias", "Instalações"],
+    // Embutidas: dependem da ESTRUTURA, não da alvenaria. Elétrica e hidráulica
+    // correm junto com a vedação — é isso que abre duas frentes de serviço no
+    // mesmo dia em vez de uma fila.
+    dependeDe: ["estrutura"],
   },
   {
     chave: "impermeabilizacao",
     rotulo: "Impermeabilização e cobertura",
     termos: ["impermeabilizacao", "manta", "telha", "telhado", "cobertura", "calha", "rufo", "subcobertura"],
     grupos: ["Cobertura e impermeabilização"],
+    // A laje de cobertura impermeabiliza sobre a ESTRUTURA. Esperar a alvenaria
+    // inteira empurrava a cobertura para o fim da obra, atrás de serviço que
+    // nada tem a ver com ela.
+    dependeDe: ["estrutura"],
   },
   {
     // Base do acabamento: chapisco, emboço, reboco, contrapiso. É o que recebe
@@ -110,6 +132,9 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
     rotulo: "Chapisco, reboco e contrapiso",
     termos: ["chapisco", "emboco", "reboco", "contrapiso", "regularizacao", "massa unica", "revestimento externo base"],
     grupos: ["Revestimentos"],
+    // O reboco cobre a alvenaria E as instalações embutidas. Esperar só a fase
+    // anterior deixava o revestimento começar com tubulação solta na parede.
+    dependeDe: ["alvenaria", "instalacoes"],
   },
   {
     chave: "acabamento",
@@ -134,6 +159,10 @@ export const FASES_DE_EXECUCAO: readonly FaseDeExecucao[] = [
     rotulo: "Pintura e textura",
     termos: ["pintura", "tinta", "massa corrida", "verniz", "esmalte", "textura"],
     grupos: ["Pintura"],
+    // Pinta-se sobre a REGULARIZAÇÃO. Encadeada na fase anterior, a pintura
+    // esperava as esquadrias — e a fase de esquadrias inclui louças, metais e
+    // mobiliário, ou seja, a parede só era pintada depois de instalado o móvel.
+    dependeDe: ["regularizacao"],
   },
   {
     // Última por definição: limpeza final, entrega, desmobilização. "limpeza"
@@ -302,52 +331,102 @@ export function redeDePrecedencia(entradas: readonly AtividadeParaSequenciar[]):
     .filter(chave => chave !== FASE_LIMPEZA)
     .concat(FASE_LIMPEZA);
 
-  const fases: RedeDePrecedencia["fases"] = [];
+  /**
+   * TRANSIÇÃO DE FASE: PELAS DEPENDÊNCIAS DECLARADAS, NÃO POR "A ANTERIOR".
+   *
+   * Até 11/12/2026 cada fase esperava a fase imediatamente anterior da lista.
+   * Como a lista é uma fila, o plano virava uma corrente: instalações embutidas
+   * atrás da alvenaria inteira, pintura atrás das esquadrias/louças/mobiliário.
+   * Numa obra de 93 atividades, a janela do dia ficava com 2 ou 3 serviços —
+   * nada para o mestre lançar e nenhuma frente liberada.
+   *
+   * Agora cada fase declara de quem depende de verdade (`dependeDe`); a fase sem
+   * declaração continua herdando a anterior, que é o certo para as sequenciais
+   * (não se cava estaca depois do concreto).
+   *
+   * E nenhuma fase fica pendurada: quem não é pré-requisito de ninguém passa a
+   * alimentar a entrega — senão a impermeabilização da cobertura saía da obra
+   * sem ninguém depender dela, e a entrega não esperava a cobertura.
+   */
+  const fasesComAtividades = ordem
+    .map(chave => {
+      const atividades = porFase.get(chave);
+      if (!atividades?.length) return null;
+      return { chave, fase: FASES_DE_EXECUCAO.find(item => item.chave === chave)!, atividades, rotulo: FASES_DE_EXECUCAO.find(item => item.chave === chave)!.rotulo };
+    })
+    .filter((item): item is NonNullable<typeof item> => item != null);
+
   const vinculos: VinculoDePrecedencia[] = [];
-  let anteriores: { chave: string; rotulo: string; atividades: AtividadeParaSequenciar[] } | null = null;
-  for (const chave of ordem) {
-    const doGrupo = porFase.get(chave);
-    if (!doGrupo?.length) continue;
-    const fase = FASES_DE_EXECUCAO.find(item => item.chave === chave)!;
-    if (anteriores) {
-      /**
-       * A TRANSIÇÃO DE FASE TAMBÉM RESPEITA A FRENTE (09/12/2026).
-       *
-       * Ligar TODAS as atividades de uma fase a TODAS da seguinte é certo numa
-       * obra de uma frente só — e errado numa obra de duas torres: a alvenaria da
-       * Torre B passaria a esperar a estrutura da Torre A. Na obra 26 isso dava
-       * 552 vínculos de transição e punha 100% das atividades no caminho crítico.
-       *
-       * A regra agora é: cada frente avança dentro da própria frente; serviço sem
-       * frente (coordenação, limpeza final, comissionamento) depende da fase
-       * inteira, porque é assim que ele acontece na obra.
-       */
-      const anterioresPorFrente = new Map<string, AtividadeParaSequenciar[]>();
-      for (const atividade of anteriores.atividades) {
-        const frente = frenteDaAtividade(atividade) ?? "";
-        anterioresPorFrente.set(frente, [...(anterioresPorFrente.get(frente) ?? []), atividade]);
-      }
-      for (const sucessora of doGrupo) {
-        const frenteDaSucessora = frenteDaAtividade(sucessora) ?? "";
-        // Sem frente na fase anterior (ou frente nova): depende da fase inteira,
-        // senão a atividade nasce solta e a rede se parte.
-        const daMesmaFrente = frenteDaSucessora ? anterioresPorFrente.get(frenteDaSucessora) ?? [] : [];
-        const candidatas = daMesmaFrente.length ? daMesmaFrente : anteriores.atividades;
-        for (const predecessora of candidatas) {
-          vinculos.push({
-            predecessorId: predecessora.id,
-            successorId: sucessora.id,
-            type: "FS",
-            lag: 0,
-            motivo: daMesmaFrente.length
-              ? `${fase.rotulo} começa depois de ${anteriores.rotulo} na mesma frente`
-              : `${fase.rotulo} começa depois de ${anteriores.rotulo}`,
-          });
-        }
+
+  /**
+   * Liga duas fases respeitando a FRENTE (09/12/2026).
+   *
+   * Ligar TODAS as atividades de uma fase a TODAS da seguinte é certo numa obra
+   * de uma frente só — e errado numa obra de duas torres: a alvenaria da Torre B
+   * passaria a esperar a estrutura da Torre A. Cada frente avança dentro da
+   * própria frente; serviço sem frente (coordenação, entrega) depende da fase
+   * inteira, porque é assim que ele acontece na obra.
+   */
+  const ligarFases = (
+    origem: { atividades: AtividadeParaSequenciar[]; rotulo: string },
+    destino: { atividades: AtividadeParaSequenciar[]; rotulo: string },
+  ) => {
+    const origemPorFrente = new Map<string, AtividadeParaSequenciar[]>();
+    for (const atividade of origem.atividades) {
+      const frente = frenteDaAtividade(atividade) ?? "";
+      origemPorFrente.set(frente, [...(origemPorFrente.get(frente) ?? []), atividade]);
+    }
+    for (const sucessora of destino.atividades) {
+      const frenteDaSucessora = frenteDaAtividade(sucessora) ?? "";
+      // Sem frente na fase anterior (ou frente nova): depende da fase inteira,
+      // senão a atividade nasce solta e a rede se parte.
+      const daMesmaFrente = frenteDaSucessora ? origemPorFrente.get(frenteDaSucessora) ?? [] : [];
+      const candidatas = daMesmaFrente.length ? daMesmaFrente : origem.atividades;
+      for (const predecessora of candidatas) {
+        const chaveVinculo = `${predecessora.id}->${sucessora.id}`;
+        if (vinculos.some(v => `${v.predecessorId}->${v.successorId}` === chaveVinculo)) continue;
+        vinculos.push({
+          predecessorId: predecessora.id,
+          successorId: sucessora.id,
+          type: "FS",
+          lag: 0,
+          motivo: daMesmaFrente.length
+            ? `${destino.rotulo} começa depois de ${origem.rotulo} na mesma frente`
+            : `${destino.rotulo} começa depois de ${origem.rotulo}`,
+        });
       }
     }
-    fases.push({ chave, rotulo: fase.rotulo, atividades: doGrupo.map(item => item.id) });
-    anteriores = { chave, rotulo: fase.rotulo, atividades: doGrupo };
+  };
+
+  const porChave = new Map(fasesComAtividades.map(item => [item.chave, item]));
+  const fases: RedeDePrecedencia["fases"] = fasesComAtividades.map(item => ({
+    chave: item.chave,
+    rotulo: item.rotulo,
+    atividades: item.atividades.map(atividade => atividade.id),
+  }));
+  const alimentam = new Set<string>();
+  for (const [indice, atual] of fasesComAtividades.entries()) {
+    if (indice === 0) continue;
+    const declaradas = (atual.fase.dependeDe ?? []).filter(chave => porChave.has(chave));
+    const origens = declaradas.length
+      ? declaradas.map(chave => porChave.get(chave)!)
+      : [fasesComAtividades[indice - 1]!];
+    for (const origem of origens) {
+      alimentam.add(origem.chave);
+      ligarFases(origem, atual);
+    }
+  }
+
+  /**
+   * FASE PENDURADA: ninguém declarou depender dela. Ou ela alimenta a entrega,
+   * ou some do caminho crítico e a obra "termina" sem cobertura impermeabilizada.
+   */
+  const entrega = porChave.get(FASE_LIMPEZA);
+  if (entrega) {
+    for (const item of fasesComAtividades) {
+      if (item.chave === FASE_LIMPEZA || alimentam.has(item.chave)) continue;
+      ligarFases(item, entrega);
+    }
   }
 
   /**

@@ -222,8 +222,7 @@ describe("validarCoberturaDaRede", () => {
   });
 });
 
-describe("termos que faltavam em FASES_DE_EXECUCAO", () => {
-  it("rejuntamento é acabamento", () => {
+describe("termos que faltavam em FASES_DE_EXECUCAO", () => {  it("rejuntamento é acabamento", () => {
     expect(faseDeExecucao("Rejuntamento das juntas do porcelanato")).toBe("acabamento");
   });
 
@@ -236,8 +235,7 @@ describe("termos que faltavam em FASES_DE_EXECUCAO", () => {
 // (1.4 do agente, 1.5 do template) não tinham termo em FASES_DE_EXECUCAO e
 // caíam em nao_classificado: a rede saía com 2 atividades fora. Com os termos
 // novos, as 7 folhas têm fase e a rede é um componente conexo com 6 vínculos.
-describe("sequenciamento da EAP da obra 48", () => {
-  const NOMES_DO_AGENTE: Array<[string, string]> = [
+describe("sequenciamento da EAP da obra 48", () => {  const NOMES_DO_AGENTE: Array<[string, string]> = [
     ["1.1", "Implantação e suporte de obra"],
     ["1.2", "Infraestrutura e fundações"],
     ["1.3", "Estrutura e vedação"],
@@ -265,21 +263,97 @@ describe("sequenciamento da EAP da obra 48", () => {
   });
 
 
-  it("a rede das 7 folhas é conexa, com 6 vínculos e cobertura completa", () => {
-    for (const nomes of [NOMES_DO_AGENTE, NOMES_DO_TEMPLATE]) {
-      const rede = redeDePrecedencia(nomes.map(([wbsCode, name], indice) => ({ id: indice + 1, wbsCode, name})));
-      expect(rede.semFase).toEqual([]);
-      expect(rede.vinculos).toHaveLength(6);
-      expect(rede.conexa).toBe(true);
-      expect(rede.componentes).toBe(1);
-      const cobertura = validarCoberturaDaRede(rede);
-      expect(cobertura.completa).toBe(true);
-      expect(cobertura.alerta).toBeNull();
-      // A cadeia segue a ordem das fases, não a dos códigos: 1.1 abre a obra e 1.7 fecha.
-      expect(rede.vinculos.map(vinculo => [vinculo.predecessorId, vinculo.successorId])).toEqual([
-        [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], 
-        ]);
-    }
+  it("a rede das 7 folhas do agente é uma cadeia conexa, com cobertura completa", () => {
+    const rede = redeDePrecedencia(NOMES_DO_AGENTE.map(([wbsCode, name], indice) => ({ id: indice + 1, wbsCode, name })));
+    expect(rede.semFase).toEqual([]);
+    expect(rede.vinculos).toHaveLength(6);
+    expect(rede.conexa).toBe(true);
+    expect(rede.componentes).toBe(1);
+    const cobertura = validarCoberturaDaRede(rede);
+    expect(cobertura.completa).toBe(true);
+    expect(cobertura.alerta).toBeNull();
+    // A cadeia segue a ordem das fases, não a dos códigos: 1.1 abre a obra e 1.7 fecha.
+    expect(rede.vinculos.map(vinculo => [vinculo.predecessorId, vinculo.successorId])).toEqual([
+      [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7],
+    ]);
+  });
+
+  /**
+   * 11/12/2026 — a transição de fase deixou de ser "a fase anterior sempre".
+   *
+   * No template, "Vedações em alvenaria" (1.4) corre em paralelo com
+   * "Instalações prediais" (1.5): as duas dependem da estrutura, e o reboco é
+   * que esperaria as duas (não existe neste template). A alvenaria fica sem
+   * consumidor e, pela regra de não deixar fase pendurada, passa a alimentar a
+   * entrega — senão a obra "terminava" sem a vedação no caminho.
+   */
+  it("instalações dependem da estrutura, não da alvenaria; fase sem consumidor alimenta a entrega", () => {
+    const rede = redeDePrecedencia(NOMES_DO_TEMPLATE.map(([wbsCode, name], indice) => ({ id: indice + 1, wbsCode, name })));
+    expect(rede.semFase).toEqual([]);
+    expect(rede.conexa).toBe(true);
+    expect(rede.componentes).toBe(1);
+    const pares = rede.vinculos.map(vinculo => [vinculo.predecessorId, vinculo.successorId]);
+    expect(pares).toContainEqual([3, 4]);   // estrutura → alvenaria
+    expect(pares).toContainEqual([3, 5]);    // estrutura → instalações (pulando a alvenaria)
+    expect(pares).not.toContainEqual([4, 5]); // alvenaria NÃO segura as instalações
+    expect(pares).toContainEqual([5, 6]);    // instalações → acabamentos
+    expect(pares).toContainEqual([6, 7]);    // acabamentos → entrega
+    expect(pares).toContainEqual([4, 7]);    // alvenaria → entrega (ninguém mais a consome)
+    expect(rede.vinculos).toHaveLength(7);
+    expect(validarCoberturaDaRede(rede).completa).toBe(true);
+  });
+});
+
+/**
+ * A JANELA DO DIA (11/12/2026).
+ *
+ * Com a fila única de fases, o mestre abria a tela HOJE e via 2 ou 3 serviços —
+ * o resto esperava a fase anterior INTEIRA. A sobreposição declarada entre
+ * disciplinas é o que abre frente de verdade: alvenaria e instalações embutidas
+ * correm juntas, e o reboco é o que fecha as duas.
+ */
+describe("fases que correm em paralelo", () => {
+  const obra = [
+    { id: 1, wbsCode: "1.1", name: "Serviços preliminares e canteiro" },
+    { id: 2, wbsCode: "1.2", name: "Estrutura de concreto" },
+    { id: 3, wbsCode: "1.3", name: "Alvenaria de bloco cerâmico" },
+    { id: 4, wbsCode: "1.4", name: "Instalação elétrica: tomadas" },
+    { id: 5, wbsCode: "1.5", name: "Chapisco e reboco interno" },
+    { id: 6, wbsCode: "1.6", name: "Pintura látex acrílica" },
+    { id: 7, wbsCode: "1.7", name: "Limpeza final e entrega" },
+  ];
+
+  it("alvenaria e instalações não se esperam: as duas dependem da estrutura", () => {
+    const rede = redeDePrecedencia(obra);
+    const pares = rede.vinculos.map(vinculo => [vinculo.predecessorId, vinculo.successorId]);
+    expect(pares).toContainEqual([2, 3]);
+    expect(pares).toContainEqual([2, 4]);
+    expect(pares).not.toContainEqual([3, 4]);
+    expect(pares).not.toContainEqual([4, 3]);
+  });
+
+  it("o reboco espera as DUAS: alvenaria e instalações", () => {
+    const rede = redeDePrecedencia(obra);
+    const doReboco = rede.vinculos
+      .filter(vinculo => vinculo.successorId === 5)
+      .map(vinculo => vinculo.predecessorId)
+      .sort((a, b) => a - b);
+    expect(doReboco).toEqual([3, 4]);
+  });
+
+  it("a pintura depende da regularização, não das esquadrias/louças", () => {
+    const rede = redeDePrecedencia(obra);
+    const daPintura = rede.vinculos
+      .filter(vinculo => vinculo.successorId === 6)
+      .map(vinculo => vinculo.predecessorId);
+    expect(daPintura.sort((a, b) => a - b)).toEqual([5]);
+  });
+
+  it("a rede continua conexa e a entrega fecha a obra", () => {
+    const rede = redeDePrecedencia(obra);
+    expect(rede.conexa).toBe(true);
+    expect(rede.componentes).toBe(1);
+    expect(validarCoberturaDaRede(rede).completa).toBe(true);
   });
 });
 
