@@ -185,7 +185,7 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
             ))}
           </select>
           {(equipes.data ?? []).length === 0 && (
-            <small>Nenhuma equipe cadastrada — cadastre em PRODUÇÃO para fechar pacote por equipe.</small>
+            <small>Nenhuma equipe cadastrada — cadastre na aba CONTROLE para fechar pacote por equipe.</small>
           )}
         </label>
 
