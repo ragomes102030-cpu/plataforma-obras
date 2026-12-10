@@ -47,7 +47,11 @@ describe("activity editing regression contract", () => {
     // quem não sabia a unidade, e serviço de concreto ficou medido em verba.
     expect(painel).toContain("SeletorDeUnidade");
     expect(painel).toContain("rotulo={`Unidade de ${activity.name}`}");
-    expect(painel).toContain('aoConfirmar={() => salvarEdicao(activity.id, "unidade")}');
+    // O seletor grava no onChange: `setEdicoes` é assíncrono, então o valor
+    // precisa chegar EXPLÍCITO em `salvarEdicao` — ler o estado gravava o valor
+    // anterior e a escolha de unidade não pegava (achado na prova ao vivo).
+    expect(painel).toContain('aoConfirmar={valor => salvarEdicao(activity.id, "unidade", valor)}');
+    expect(painel).toContain("const salvarEdicao = (activityId: number, campo: CampoEditavel, valor?: string)");
     expect(painel).not.toContain('type="text"\n                    value={valorEdicao(activity, "unidade")}');
     expect(painel).toContain('onBlur={() => salvarEdicao(activity.id, "duracao")}');
   });

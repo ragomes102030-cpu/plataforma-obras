@@ -292,10 +292,19 @@ export function PainelPlanejamento({ projetoId }: Props) {
     return activity.unit ?? "";
   };
 
-  const salvarEdicao = (activityId: number, campo: CampoEditavel) => {
+  /**
+   * `valor` explícito existe por causa do seletor de unidade (11/12/2026).
+   *
+   * O seletor grava no `onChange`: `setEdicoes` é assíncrono, então ler
+   * `edicoes[key]` logo depois devolvia o valor ANTERIOR — escolher "m³" gravava
+   * "vb" e a tela não mudava. Quem salva no blur (duração, quantidade) continua
+   * usando o estado, que nesse momento já está atualizado.
+   */
+  const salvarEdicao = (activityId: number, campo: CampoEditavel, valor?: string) => {
     const key = activityId + "|" + campo;
-    if (!(key in edicoes)) return;
-    atualizarAtividade.mutate({ projectId: projetoId, atividadeId: activityId, campo, valor: edicoes[key] });
+    const novo = valor ?? edicoes[key];
+    if (novo === undefined) return;
+    atualizarAtividade.mutate({ projectId: projetoId, atividadeId: activityId, campo, valor: novo });
   };
 
   const salvarPesoFisico = (activity: (typeof activities)[number]) => {
@@ -815,7 +824,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
                     valor={valorEdicao(activity, "unidade")}
                     rotulo={`Unidade de ${activity.name}`}
                     aoMudar={valor => setEdicoes(atual => ({ ...atual, [activity.id + "|unidade"]: valor }))}
-                    aoConfirmar={() => salvarEdicao(activity.id, "unidade")}
+                    aoConfirmar={valor => salvarEdicao(activity.id, "unidade", valor)}
                     testId={`unidade-${activity.id}`}
                   />
                 </td>
