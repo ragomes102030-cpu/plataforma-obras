@@ -163,6 +163,46 @@ describe("production.ritmoPorEquipe", () => {
     expect(equipe.alerta).toContain("fica esperando");
   });
 
+  it("usa o planejado das PARCELAS, não o total da atividade", async () => {
+    // Caso da obra 26: atividade de 1.000 m² com 2 parcelas de 100 m²
+    // distribuídas (o resto ainda não foi distribuído). Usando o total da
+    // atividade, cada parcela virava "metade do serviço" e o ritmo medido saía
+    // 5x maior do que a medição sustentava.
+    const db = drizzlePglite(pg);
+    const unidades = await db.select().from(productionUnits);
+    const [versao] = await db.select().from(projectPlanVersions);
+    const [raiz] = await db.select().from(wbsNodes);
+    const [atividade] = await db.insert(scheduleActivities).values({
+      projectId, versionId: versao!.id, wbsNodeId: raiz!.id, wbsCode: "1.4", name: "Paredes por pavimento",
+      phase: "Execução", startOffset: 0, durationDays: 10, unit: "m2", plannedQuantity: "1000.000",
+    }).returning({ id: scheduleActivities.id });
+
+    await db.insert(lobActivityLocations).values([
+      {
+        projectId, versionId: versao!.id, activityId: atividade!.id, unitId: unidades[0]!.id,
+        plannedQuantity: "100.000", startDate: "2026-11-24", finishDate: "2026-11-28",
+      },
+      {
+        projectId, versionId: versao!.id, activityId: atividade!.id, unitId: unidades[1]!.id,
+        plannedQuantity: "100.000", startDate: "2026-11-24", finishDate: "2026-11-28",
+      },
+    ]);
+    await db.insert(productionEntries).values({
+      projectId, activityId: atividade!.id, teamId: equipeId,
+      productionDate: new Date("2026-11-24T00:00:00Z"),
+      quantity: "50.000", measurementUnit: "m2", status: "confirmada" as const,
+    });
+
+    const resultado = await caller.production.ritmoPorEquipe({ projectId });
+    const operacao = resultado.equipes[0]!.operacoes.find(op => op.codigo === "1.4")!;
+    // 2 unidades × 100 m², 5 dias → 2,5 dias por unidade.
+    expect(operacao.unidades).toBe(2);
+    expect(operacao.quantidadePlanejada).toBe(200);
+    expect(operacao.ritmoPlanejado).toBe(2.5);
+    // Medido: 50 m² em 1 dia → 100 m² por unidade a esse ritmo = 2 dias/unidade.
+    expect(operacao.ritmoMedido).toBe(2);
+  });
+
   it("sem parcela na LOB não inventa ritmo", async () => {
     const db = drizzlePglite(pg);
     const [versao] = await db.select().from(projectPlanVersions);

@@ -2996,6 +2996,7 @@ export const appRouter = router({
             activityId: lobActivityLocations.activityId,
             inicio: lobActivityLocations.startDate,
             fim: lobActivityLocations.finishDate,
+            quantidade: lobActivityLocations.plannedQuantity,
           }).from(lobActivityLocations).where(and(
             eq(lobActivityLocations.projectId, input.projectId),
             eq(lobActivityLocations.versionId, versao.id),
@@ -3039,6 +3040,7 @@ export const appRouter = router({
         type Operacao = {
           activityId: number; codigo: string; nome: string; unidade: string | null;
           unidades: number; inicio: string; fim: string;
+          /** Soma das parcelas DISTRIBUÍDAS (não o total da atividade). */
           quantidadePlanejada: number | null; exemplo: number;
         };
         const porAtividade = new Map<number, Operacao>();
@@ -3055,10 +3057,17 @@ export const appRouter = router({
             unidades: 0,
             inicio,
             fim,
-            quantidadePlanejada: atividade.planejado == null ? null : Number(atividade.planejado),
+            /**
+             * O planejado POR UNIDADE vem das parcelas, não do total da
+             * atividade. Com o total, uma obra que distribuiu 2 de 10 pavimentos
+             * (cada parcela = 1/10 do serviço) era lida como se cada pavimento
+             * valesse metade da atividade — e o ritmo medido saía 5x maior.
+             */
+            quantidadePlanejada: 0,
             exemplo: Number(atividade.exemplo ?? 0),
           };
           atual.unidades += 1;
+          atual.quantidadePlanejada = Number(atual.quantidadePlanejada ?? 0) + Number(parcela.quantidade ?? 0);
           if (inicio < atual.inicio) atual.inicio = inicio;
           if (fim > atual.fim) atual.fim = fim;
           porAtividade.set(parcela.activityId, atual);
