@@ -6482,12 +6482,30 @@ export const appRouter = router({
         const qtdMil=Math.round(input.plannedQuantity*1000);
         if(qtdMil<1||Math.abs(input.plannedQuantity-qtdMil/1000)>1e-7)
           throw badRequest("Informe quantidade positiva com até três casas decimais.");
+        /**
+         * A VERSÃO É A EM VIGOR, COMO TODA EDIÇÃO DE PLANO (11/12/2026).
+         *
+         * Aqui a distribuição por local exigia versão em `draft`/`proposed` e
+         * recusava "A versão aprovada/histórica não permite distribuir serviços".
+         * Só que a regra de 07/12 é UMA VERSÃO SÓ: atividade, duração, peso,
+         * local e dependência gravam na versão aprovada, com auditoria. A LOB era
+         * a única porta que ainda pedia "crie uma versão nova" — e não havia como
+         * declarar parcela por pavimento numa obra aprovada, que é o estado
+         * normal da obra em execução.
+         *
+         * `ensureWritablePlanVersion` devolve a versão existente (nunca cria uma
+         * por isso) e adota nós órfãos, igual às demais edições.
+         */
+        const versaoEditavel = await ensureWritablePlanVersion(input.projectId, ctx.user.id, {
+          acao: "distribuição do serviço por local (LOB)",
+        });
         return db.transaction(async tx=>{
           const [version]=await tx.select({id:projectPlanVersions.id,status:projectPlanVersions.status})
-            .from(projectPlanVersions).where(eq(projectPlanVersions.projectId,input.projectId))
-            .orderBy(desc(projectPlanVersions.versionNumber)).limit(1).for("update");
-          if(!version||!["draft","proposed"].includes(version.status))
-            throw conflict("A versão aprovada/histórica não permite distribuir serviços.");
+            .from(projectPlanVersions).where(and(
+              eq(projectPlanVersions.id,versaoEditavel.id),
+              eq(projectPlanVersions.projectId,input.projectId),
+            )).limit(1).for("update");
+          if(!version)throw conflict("Versão de planejamento não encontrada.");
           const [activity]=await tx.select({
               id:scheduleActivities.id,quantity:scheduleActivities.plannedQuantity,
               plannedQuantity:scheduleActivities.plannedQuantity,
@@ -6516,8 +6534,17 @@ export const appRouter = router({
           if((obraInicio&&input.startDate<obraInicio)||(obraFim&&input.finishDate>obraFim))
             throw badRequest("Trecho fora do período cadastrado da obra.");
           if(!project?.start)throw badRequest("Data inicial da obra indisponível.");
+          /**
+           * Calendário lido NA MESMA CONEXÃO da transação (11/12/2026).
+           *
+           * Antes esta consulta saía pela conexão externa com a transação aberta.
+           * Num pool de Postgres isso é inofensivo; num único cliente (PGlite dos
+           * testes, e qualquer driver de conexão única) vira DEADLOCK — a
+           * transação segura a conexão e espera a consulta, que espera a conexão.
+           * Efeito prático: distribuir pela LOB travava indefinidamente.
+           */
           const cal=(await carregarCalendarioDoPeriodo(
-            db,
+            tx as unknown as Parameters<typeof carregarCalendarioDoPeriodo>[0],
             input.projectId,
             project.start.getFullYear(),
             project.finish?.getFullYear() ?? project.start.getFullYear()
@@ -6557,12 +6584,11 @@ export const appRouter = router({
         const db=await getDb();
         if(!db)throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db,input.projectId,ctx.user.id);
-        const versionId=await getCurrentPlanVersionId(db,input.projectId);
-        if(!versionId)throw conflict("Versão de planejamento não encontrada.");
-        const [version]=await db.select({status:projectPlanVersions.status})
-          .from(projectPlanVersions).where(and(eq(projectPlanVersions.id,versionId),eq(projectPlanVersions.projectId,input.projectId))).limit(1);
-        if(!version||!["draft","proposed"].includes(version.status))
-          throw conflict("A versão aprovada/histórica está congelada.");
+        // Mesma regra da gravação: a parcela vive na versão em vigor, e retirá-la
+        // não é motivo para abrir versão nova.
+        const versionId=(await ensureWritablePlanVersion(input.projectId, ctx.user.id, {
+          acao: "remoção de parcela por local (LOB)",
+        })).id;
         const removed=await db.delete(lobActivityLocations).where(and(
           eq(lobActivityLocations.id,input.id),eq(lobActivityLocations.projectId,input.projectId),
           eq(lobActivityLocations.versionId,versionId)
@@ -6584,15 +6610,17 @@ export const appRouter = router({
         const db=await getDb();
         if(!db) throw new Error("Banco de dados não configurado.");
         await assertAccessibleProject(db,input.projectId,ctx.user.id);
-        const versionId=await getCurrentPlanVersionId(db,input.projectId);
-        if(versionId==null) throw conflict("Sem versão de trabalho do planejamento.");
+        // Local do pacote na versão EM VIGOR — a mesma porta das demais edições
+        // de plano (regra de 07/12: uma versão só, com auditoria).
+        const versionId=(await ensureWritablePlanVersion(input.projectId, ctx.user.id, {
+          acao: "local físico do pacote (LOB)",
+        })).id;
         const [version]=await db.select({status:projectPlanVersions.status})
           .from(projectPlanVersions).where(and(
             eq(projectPlanVersions.id,versionId),
             eq(projectPlanVersions.projectId,input.projectId)
           )).limit(1);
-        if(!version||!["draft","proposed"].includes(version.status))
-          throw conflict("A versão aprovada/histórica está congelada. Crie uma versão de trabalho.");
+        if(!version) throw conflict("Versão de planejamento não encontrada.");
         const [node]=await db.select({id:wbsNodes.id,nodeType:wbsNodes.nodeType})
           .from(wbsNodes).where(and(
             eq(wbsNodes.id,input.nodeId),
