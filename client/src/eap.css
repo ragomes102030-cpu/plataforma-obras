@@ -553,6 +553,12 @@
   font-weight: 500;
 }
 
+/* Serviço já medido por completo: o aviso é antes do envio, não depois. */
+.rdd-campo small.rdd-esgotado {
+  color: #a3541f;
+  font-weight: 600;
+}
+
 .rdd-estado {
   border: 0;
   margin: 0;

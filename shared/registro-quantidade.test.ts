@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validarQuantidadeDoDia } from "./registro-quantidade";
+import { saldoDoServico, servicoEsgotado, validarQuantidadeDoDia } from "./registro-quantidade";
 
 /**
  * Simulação de medições de 07/12/2026 (obra 51): 999 m² lançados numa atividade
@@ -33,5 +33,32 @@ describe("quantidade do dia contra o restante do serviço", () => {
 
   it("sem quantidade (só relato de prazo) não há o que validar", () => {
     expect(validarQuantidadeDoDia({ quantidade: null, planejada: 120, executada: 0 })).toBeNull();
+  });
+});
+
+/**
+ * A lista do dia oferecia serviço já medido por completo e a recusa só aparecia
+ * no envio. `servicoEsgotado` é a mesma régua da validação, aplicada ANTES.
+ */
+describe("saldo do serviço para a lista do dia", () => {
+  it("reconhece serviço medido por completo", () => {
+    expect(servicoEsgotado({ planejada: 120, executada: 120 })).toBe(true);
+    // Arredondamento de medição não deixa 0,004 pendente para sempre.
+    expect(servicoEsgotado({ planejada: 1, executada: 0.995 })).toBe(true);
+  });
+
+  it("não chama de esgotado quem ainda tem saldo", () => {
+    expect(servicoEsgotado({ planejada: 120, executada: 60 })).toBe(false);
+    expect(saldoDoServico({ planejada: 120, executada: 60 })).toBe(60);
+  });
+
+  it("nunca devolve saldo negativo", () => {
+    expect(saldoDoServico({ planejada: 120, executada: 999 })).toBe(0);
+  });
+
+  it("sem planejado não afirma nada — nem esgotado, nem disponível", () => {
+    expect(servicoEsgotado({ planejada: null, executada: 10 })).toBe(false);
+    expect(saldoDoServico({ planejada: null, executada: 10 })).toBeNull();
+    expect(saldoDoServico({ planejada: 0, executada: 0 })).toBeNull();
   });
 });
