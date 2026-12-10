@@ -46,6 +46,7 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
   const hoje = hojeLocal();
   const [data, setData] = useState(hoje);
   const [atividadeId, setAtividadeId] = useState<number | null>(null);
+  const [equipeId, setEquipeId] = useState<number | null>(null);
   const [quantidade, setQuantidade] = useState("");
   const [estado, setEstado] = useState<(typeof ESTADOS)[number]["valor"] | "">("");
   const [previsao, setPrevisao] = useState("");
@@ -54,6 +55,7 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const plano = trpc.planning.list.useQuery({ projectId: projetoId }, { enabled: projetoId > 0 });
+  const equipes = trpc.production.teams.useQuery({ projectId: projetoId }, { enabled: projetoId > 0 });
   const situacao = trpc.planning.activityScheduleStatusSummary.useQuery(
     { projectId: projetoId, asOf: hoje },
     { enabled: projetoId > 0 },
@@ -71,6 +73,7 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
       setPrevisao("");
       await Promise.all([
         utils.production.entries.invalidate({ projectId: projetoId }),
+        utils.production.porEquipe.invalidate({ projectId: projetoId }),
         utils.planning.list.invalidate({ projectId: projetoId }),
         utils.planning.grade.invalidate({ projectId: projetoId }),
         utils.planning.readiness.invalidate({ projectId: projetoId }),
@@ -165,6 +168,28 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
         </label>
 
         <label className="rdd-campo">
+          <span>Equipe que executou</span>
+          {/* Quem executou é opcional: o apontamento vale sem equipe. Mas é a
+              equipe que fecha pacote com os funcionários e mostra quem está
+              livre — por isso a lista fica aqui, no dia, e não numa tela de
+              cadastro que ninguém abre. */}
+          <select
+            value={equipeId ?? ""}
+            onChange={evento => { setEquipeId(Number(evento.target.value) || null); setFeedback(null); }}
+          >
+            <option value="">Não informar</option>
+            {(equipes.data ?? []).map(equipe => (
+              <option key={equipe.id} value={equipe.id}>
+                {equipe.name} · {equipe.trade}{equipe.memberCount > 0 ? ` (${equipe.memberCount})` : ""}
+              </option>
+            ))}
+          </select>
+          {(equipes.data ?? []).length === 0 && (
+            <small>Nenhuma equipe cadastrada — cadastre em PRODUÇÃO para fechar pacote por equipe.</small>
+          )}
+        </label>
+
+        <label className="rdd-campo">
           <span>Quanto executou hoje?{selecionada?.unidade ? ` (${selecionada.unidade})` : ""}</span>
           <input
             value={quantidade}
@@ -242,6 +267,7 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
               previsaoTermino: estado === "em_andamento" ? previsao || null : null,
               motivoBloqueio: estado === "bloqueada" ? motivo || null : null,
               observacao: observacao.trim() || null,
+              equipeId,
             });
           }}
         >
