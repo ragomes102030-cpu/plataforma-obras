@@ -2863,7 +2863,11 @@ export const appRouter = router({
         }
 
         type Pacote = {
-          nome: string; codigo: string; unidade: string; quantidade: number;
+          nome: string; codigo: string; unidade: string;
+          /** Quanto ESTA equipe entregou do serviço. */
+          quantidade: number;
+          /** Quanto a obra inteira já entregou — é a régua do planejado. */
+          totalObra: number;
           planejado: number | null; concluida: boolean; relatoConcluido: boolean;
         };
         type Resumo = {
@@ -2871,6 +2875,16 @@ export const appRouter = router({
           lancamentos: number; dias: Set<string>; atividades: Map<number, Pacote>;
           porUnidade: Map<string, number>; ultimoDia: string;
         };
+
+        // O total do SERVIÇO soma todas as equipes (inclusive quem não informou
+        // equipe). Comparar a fatia de uma equipe com o planejado da obra dizia
+        // "87,9%" num serviço já 100% executado — e o pacote aparecia como
+        // fechado ao lado do próprio percentual contradizendo isso.
+        const totalPorAtividade = new Map<number, number>();
+        for (const linha of linhas) {
+          const chave = Number(linha.activityId);
+          totalPorAtividade.set(chave, (totalPorAtividade.get(chave) ?? 0) + Number(linha.quantidade));
+        }
 
         const porEquipe = new Map<number | null, Resumo>();
         for (const linha of linhas) {
@@ -2889,6 +2903,7 @@ export const appRouter = router({
           const atual = resumo.atividades.get(chave) ?? {
             nome: String(linha.atividade ?? ""), codigo: String(linha.wbsCode ?? ""),
             unidade: String(linha.unidade), quantidade: 0,
+            totalObra: totalPorAtividade.get(chave) ?? 0,
             planejado: linha.planejado == null ? null : Number(linha.planejado),
             concluida: String(linha.statusAtividade ?? "") === "Concluído",
             relatoConcluido: ultimoRelato.get(chave)?.status === "concluida",
@@ -2911,16 +2926,24 @@ export const appRouter = router({
             ultimoDia: resumo.ultimoDia,
             porUnidade: [...resumo.porUnidade.entries()].map(([unidade, quantidade]) => ({ unidade, quantidade: Number(quantidade.toFixed(3)) })),
             pacotes: [...resumo.atividades.values()]
-              .map(pacote => ({
-                ...pacote,
-                quantidade: Number(pacote.quantidade.toFixed(3)),
-                percentual: pacote.planejado && pacote.planejado > 0
-                  ? Number(((pacote.quantidade / pacote.planejado) * 100).toFixed(1))
-                  : null,
-                // Fechado só quando as duas réguas concordam.
-                fechado: pacote.concluida && pacote.relatoConcluido !== false,
-                divergencia: pacote.relatoConcluido && !pacote.concluida,
-              }))
+              .map(pacote => {
+                const percentual = pacote.planejado && pacote.planejado > 0
+                  ? Number(((pacote.totalObra / pacote.planejado) * 100).toFixed(1))
+                  : null;
+                // Fechado: o serviço chegou ao planejado E o campo confirmou. O
+                // status do plano sozinho não basta (ele também vem do relato) e
+                // o relato sozinho também não.
+                const fechado = (pacote.concluida || pacote.relatoConcluido)
+                  && (percentual == null || percentual >= 99.5);
+                return {
+                  ...pacote,
+                  quantidade: Number(pacote.quantidade.toFixed(3)),
+                  totalObra: Number(pacote.totalObra.toFixed(3)),
+                  percentual,
+                  fechado,
+                  divergencia: !fechado && (pacote.concluida || pacote.relatoConcluido),
+                };
+              })
               .sort((a, b) => Number(b.fechado) - Number(a.fechado) || b.quantidade - a.quantidade),
           }))
           .sort((a, b) => b.lancamentos - a.lancamentos);

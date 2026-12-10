@@ -172,7 +172,7 @@ export function EquipesDaProducao({ projetoId }: { projetoId: number }) {
             <tbody>
               {lista.map(resumo => (
                 <tr key={resumo.equipeId}>
-                  <th className="xl-tabela-data" scope="row">
+                  <th className="xl-tabela-data eqp-equipe" scope="row">
                     {resumo.equipe}
                     {resumo.integrantes > 0 && <span className="xl-tabela-pct"> ({resumo.integrantes})</span>}
                   </th>
@@ -187,12 +187,15 @@ export function EquipesDaProducao({ projetoId }: { projetoId: number }) {
                           className={pacote.fechado ? "concluido" : pacote.divergencia ? "divergente" : undefined}
                         >
                           <strong>{pacote.codigo}</strong> {pacote.nome} —{" "}
-                          {quantidadeBr(pacote.quantidade)}{pacote.planejado != null ? ` de ${quantidadeBr(pacote.planejado)}` : ""}{" "}
-                          {pacote.unidade}
-                          {pacote.percentual != null ? ` (${pacote.percentual.toLocaleString("pt-BR")}%)` : ""}
+                          {quantidadeBr(pacote.quantidade)} de {pacote.planejado != null ? quantidadeBr(pacote.planejado) : "?"}{" "}
+                          {pacote.unidade} por esta equipe
+                          {pacote.percentual != null ? ` · serviço em ${pacote.percentual.toLocaleString("pt-BR")}%` : ""}
+                          {pacote.totalObra !== pacote.quantidade
+                            ? ` (${quantidadeBr(pacote.totalObra)} ${pacote.unidade} no total, outras equipes incluídas)`
+                            : ""}
                           {pacote.fechado ? " · fechado" : ""}
                           {pacote.divergencia
-                            ? " · relato diz concluído, mas falta quantidade"
+                            ? " · relato diz concluído, mas falta quantidade — não fecha"
                             : ""}
                         </li>
                       ))}

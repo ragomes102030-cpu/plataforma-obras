@@ -652,6 +652,10 @@
 .eqp-pacotes li.divergente { color: #a3541f; }
 .eqp-pacotes strong { font-weight: 650; color: #243944; }
 
+/* O nome da equipe é texto, não data: `xl-tabela-data` centraliza e quebrava
+   "Equipe de alvenaria A" em três linhas. */
+.eqp-equipe { text-align: left; white-space: normal; }
+
 /* --------------------------------------- dados de exemplo */
 
 .pl-exemplo-barra {

@@ -155,8 +155,50 @@ describe("produção por equipe", () => {
     });
   });
 
-  it("separa quem não informou equipe em vez de somar no pacote de alguém", async () => {
+  it("mede o percentual do SERVIÇO, não a fatia da equipe", async () => {
+    // Caso real (obra 26, 10/12/2026): o serviço já tinha 0,121 vb lançado sem
+    // equipe; a equipe fechou os 0,879 vb restantes. O percentual saía 87,9%
+    // (fatia da equipe ÷ planejado) ao lado de um pacote FECHADO — o painel
+    // contradizia a si mesmo.
     const equipe = await caller.production.createTeam({
+      projectId, name: "Equipe de apoio", trade: "apoio", memberCount: 3,
+    });
+    await caller.production.registrarDia({
+      projectId, activityId: atividadeId, data: dia(2), quantidade: 12, unidade: "m²",
+    });
+    await caller.production.registrarDia({
+      projectId, activityId: atividadeId, data: HOJE, quantidade: 84, unidade: "m²",
+      equipeId: equipe.id, status: "concluida",
+    });
+
+    const resumo = await caller.production.porEquipe({ projectId });
+    const [pacote] = resumo.equipes[0]!.pacotes;
+    expect(pacote).toMatchObject({
+      quantidade: 84,
+      totalObra: 96,
+      planejado: 96,
+      percentual: 100,
+      fechado: true,
+      divergencia: false,
+    });
+    expect(resumo.semEquipe).toEqual({ lancamentos: 1, atividades: 1 });
+  });
+
+  it("não fecha pacote com quantidade faltando, mesmo com relato de conclusão", async () => {
+    const equipe = await caller.production.createTeam({
+      projectId, name: "Equipe de alvenaria", trade: "alvenaria", memberCount: 6,
+    });
+    await caller.production.registrarDia({
+      projectId, activityId: atividadeId, data: HOJE, quantidade: 45, unidade: "m²",
+      equipeId: equipe.id, status: "concluida",
+    });
+
+    const resumo = await caller.production.porEquipe({ projectId });
+    const [pacote] = resumo.equipes[0]!.pacotes;
+    expect(pacote).toMatchObject({ percentual: 46.9, fechado: false, divergencia: true });
+  });
+
+  it("separa quem não informou equipe em vez de somar no pacote de alguém", async () => {    const equipe = await caller.production.createTeam({
       projectId, name: "Equipe de estrutura", trade: "estrutura", memberCount: 4,
     });
     await caller.production.registrarDia({
