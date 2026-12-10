@@ -36,6 +36,15 @@ export const registrarDiaInput = z.object({
   duracaoRestanteDias: z.number().int().positive().max(3650).nullable().optional(),
   motivoBloqueio: z.string().trim().max(2000).nullable().optional(),
   observacao: z.string().trim().max(2000).nullable().optional(),
+  /**
+   * EQUIPE QUE EXECUTOU (10/12/2026).
+   *
+   * O registro do dia respondia "quanto" e "como está" — nunca "quem fez".
+   * Sem isso não existe produtividade por equipe, não existe fechar pacote com
+   * os funcionários e não existe saber qual equipe liberar para outra frente.
+   * A coluna `production_entries.teamId` já existia; faltava a porta.
+   */
+  equipeId: z.number().int().positive().nullable().optional(),
 });
 
 export type RegistrarDiaInput = z.infer<typeof registrarDiaInput>;
@@ -54,6 +63,8 @@ export type LancamentoDoDia = {
   measurementUnit: string;
   notes: string | null;
   exemplo: number;
+  /** Equipe que executou o serviço no dia (opcional, mas é o que permite medir por equipe). */
+  equipeId: number | null;
 };
 
 export type RelatoDoDia = {
@@ -112,6 +123,7 @@ export function planejarRegistroDoDia(args: {
       measurementUnit: unidade,
       notes: input.observacao ?? null,
       exemplo: Number(atividade.exemplo ?? 0) === 1 ? 1 : 0,
+      equipeId: input.equipeId ?? null,
     };
   }
 

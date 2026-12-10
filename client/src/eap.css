@@ -629,6 +629,29 @@
   font-size: 11px;
 }
 
+/* --------------------------------------- equipes e pacotes */
+
+.eqp .rdd-form { margin-bottom: 10px; }
+
+/* A lista de pacotes fica DENTRO da célula da tabela: sem largura máxima, uma
+   equipe com 12 serviços esticava a coluna e espremia as outras até sumir. */
+.eqp-pacotes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 460px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #35505c;
+}
+
+.eqp-pacotes li.concluido { color: #2f6b4a; }
+.eqp-pacotes li.divergente { color: #a3541f; }
+.eqp-pacotes strong { font-weight: 650; color: #243944; }
+
 /* --------------------------------------- dados de exemplo */
 
 .pl-exemplo-barra {

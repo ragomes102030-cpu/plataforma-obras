@@ -2745,7 +2745,7 @@ export const appRouter = router({
         const [created] = await db
           .insert(productionTeams)
           .values({ ...input, active: 1 })
-          .returning({ id: productionTeams.id });
+          .returning({ id: productionTeams.id, name: productionTeams.name });
         return created;
       }),
     createUnit: protectedProcedure
@@ -2790,6 +2790,149 @@ export const appRouter = router({
           .from(productionTeams)
           .where(eq(productionTeams.projectId, input.projectId))
           .orderBy(productionTeams.name);
+      }),
+    /**
+     * PRODUÇÃO POR EQUIPE (10/12/2026).
+     *
+     * O registro do dia passou a dizer QUEM executou. Esta leitura fecha o
+     * ciclo: quantos dias a equipe trabalhou, quanto entregou, em quais serviços
+     * e até quando — é isso que fecha pacote com os funcionários (equipe ×
+     * serviço) e mostra quem já terminou e está livre.
+     *
+     * Só conta lançamento confirmado e não-exemplo, a mesma régua do avanço.
+     *
+     * "Fechado" tem DUAS réguas e elas divergem:
+     *  - o campo diz "concluí" (último relato de prazo);
+     *  - a conta diz se a quantidade chegou ao planejado.
+     * Quando o campo fecha e a quantidade não chegou, o pacote não é fechado:
+     * é divergência, e ela aparece na tela em vez de virar um total bonito.
+     */
+    porEquipe: protectedProcedure
+      .input(z.object({ projectId: z.number().int().positive() }))
+      .query(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) return { equipes: [], semEquipe: { lancamentos: 0, atividades: 0 } };
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const linhas = await db
+          .select({
+            equipeId: productionEntries.teamId,
+            equipe: productionTeams.name,
+            oficio: productionTeams.trade,
+            integrantes: productionTeams.memberCount,
+            activityId: productionEntries.activityId,
+            atividade: scheduleActivities.name,
+            wbsCode: scheduleActivities.wbsCode,
+            unidade: productionEntries.measurementUnit,
+            quantidade: productionEntries.quantity,
+            dia: productionEntries.productionDate,
+            statusAtividade: scheduleActivities.status,
+            planejado: scheduleActivities.plannedQuantity,
+          })
+          .from(productionEntries)
+          .leftJoin(productionTeams, eq(productionTeams.id, productionEntries.teamId))
+          .leftJoin(scheduleActivities, eq(scheduleActivities.id, productionEntries.activityId))
+          .where(and(
+            eq(productionEntries.projectId, input.projectId),
+            eq(productionEntries.status, "confirmada"),
+            eq(productionEntries.exemplo, 0),
+          ));
+
+        /**
+         * A data vem como `Date` de um driver e como texto ISO de outro.
+         * `String(new Date(...)).slice(0, 10)` devolve "Wed Dec 09": o dia vira
+         * o nome do dia da semana e "qual foi o último dia" passa a comparar
+         * letras. O teste pegou isso no resumo por equipe.
+         */
+        const diaIso = (valor: Date | string) =>
+          valor instanceof Date ? valor.toISOString().slice(0, 10) : String(valor).slice(0, 10);
+
+        // Último relato de prazo por atividade: é o que o mestre marcou no dia.
+        const relatos = await db          .select({
+            activityId: activityScheduleUpdates.activityId,
+            status: activityScheduleUpdates.status,
+            posicao: activityScheduleUpdates.positionDate,
+          })
+          .from(activityScheduleUpdates)
+          .where(eq(activityScheduleUpdates.projectId, input.projectId));
+        const ultimoRelato = new Map<number, { status: string; posicao: Date | string }>();
+        for (const relato of relatos) {
+          const anterior = ultimoRelato.get(relato.activityId);
+          if (!anterior || diaIso(relato.posicao) >= diaIso(anterior.posicao)) {
+            ultimoRelato.set(relato.activityId, { status: String(relato.status), posicao: relato.posicao });
+          }
+        }
+
+        type Pacote = {
+          nome: string; codigo: string; unidade: string; quantidade: number;
+          planejado: number | null; concluida: boolean; relatoConcluido: boolean;
+        };
+        type Resumo = {
+          equipeId: number | null; equipe: string; oficio: string | null; integrantes: number;
+          lancamentos: number; dias: Set<string>; atividades: Map<number, Pacote>;
+          porUnidade: Map<string, number>; ultimoDia: string;
+        };
+
+        const porEquipe = new Map<number | null, Resumo>();
+        for (const linha of linhas) {
+          const dia = diaIso(linha.dia);
+          const resumo = porEquipe.get(linha.equipeId) ?? {
+            equipeId: linha.equipeId,
+            equipe: linha.equipe ?? "sem equipe informada",
+            oficio: linha.oficio ?? null,
+            integrantes: Number(linha.integrantes ?? 0),
+            lancamentos: 0, dias: new Set<string>(), atividades: new Map(), porUnidade: new Map(), ultimoDia: dia,
+          };
+          resumo.lancamentos += 1;
+          resumo.dias.add(dia);
+          resumo.porUnidade.set(String(linha.unidade), (resumo.porUnidade.get(String(linha.unidade)) ?? 0) + Number(linha.quantidade));
+          const chave = Number(linha.activityId);
+          const atual = resumo.atividades.get(chave) ?? {
+            nome: String(linha.atividade ?? ""), codigo: String(linha.wbsCode ?? ""),
+            unidade: String(linha.unidade), quantidade: 0,
+            planejado: linha.planejado == null ? null : Number(linha.planejado),
+            concluida: String(linha.statusAtividade ?? "") === "Concluído",
+            relatoConcluido: ultimoRelato.get(chave)?.status === "concluida",
+          };
+          atual.quantidade += Number(linha.quantidade);
+          resumo.atividades.set(chave, atual);
+          if (dia > resumo.ultimoDia) resumo.ultimoDia = dia;
+          porEquipe.set(linha.equipeId, resumo);
+        }
+
+        const equipes = [...porEquipe.values()]
+          .filter(resumo => resumo.equipeId != null)
+          .map(resumo => ({
+            equipeId: resumo.equipeId as number,
+            equipe: resumo.equipe,
+            oficio: resumo.oficio,
+            integrantes: resumo.integrantes,
+            lancamentos: resumo.lancamentos,
+            diasTrabalhados: resumo.dias.size,
+            ultimoDia: resumo.ultimoDia,
+            porUnidade: [...resumo.porUnidade.entries()].map(([unidade, quantidade]) => ({ unidade, quantidade: Number(quantidade.toFixed(3)) })),
+            pacotes: [...resumo.atividades.values()]
+              .map(pacote => ({
+                ...pacote,
+                quantidade: Number(pacote.quantidade.toFixed(3)),
+                percentual: pacote.planejado && pacote.planejado > 0
+                  ? Number(((pacote.quantidade / pacote.planejado) * 100).toFixed(1))
+                  : null,
+                // Fechado só quando as duas réguas concordam.
+                fechado: pacote.concluida && pacote.relatoConcluido !== false,
+                divergencia: pacote.relatoConcluido && !pacote.concluida,
+              }))
+              .sort((a, b) => Number(b.fechado) - Number(a.fechado) || b.quantidade - a.quantidade),
+          }))
+          .sort((a, b) => b.lancamentos - a.lancamentos);
+
+        const semEquipe = porEquipe.get(null);
+        return {
+          equipes,
+          semEquipe: {
+            lancamentos: semEquipe?.lancamentos ?? 0,
+            atividades: semEquipe?.atividades.size ?? 0,
+          },
+        };
       }),
     units: protectedProcedure
       .input(z.object({ projectId: z.number().int().positive() }))
@@ -3138,9 +3281,20 @@ export const appRouter = router({
         const gravado = await db.transaction(async tx => {
           let lancamentoId: number | null = null;
           if (plano.lancamento) {
+            // A equipe é validada contra a obra: id de outra obra viraria
+            // produtividade de ninguém.
+            if (plano.lancamento.equipeId != null) {
+              const [equipe] = await tx
+                .select({ id: productionTeams.id })
+                .from(productionTeams)
+                .where(and(eq(productionTeams.id, plano.lancamento.equipeId), eq(productionTeams.projectId, input.projectId)))
+                .limit(1);
+              if (!equipe) throw badRequest("A equipe informada não pertence a esta obra.");
+            }
             const [linha] = await tx.insert(productionEntries).values({
               projectId: input.projectId,
               activityId: input.activityId,
+              teamId: plano.lancamento.equipeId,
               productionDate: dataCivilDaProducao(new Date(`${plano.lancamento.productionDate}T00:00:00Z`)),
               quantity: plano.lancamento.quantity.toFixed(3),
               measurementUnit: plano.lancamento.measurementUnit,
@@ -3179,6 +3333,7 @@ export const appRouter = router({
               data: input.data,
               quantidade: plano.lancamento?.quantity ?? null,
               unidade: plano.lancamento?.measurementUnit ?? null,
+              equipeId: plano.lancamento?.equipeId ?? null,
               status: plano.relato?.status ?? null,
               previsao: plano.relato?.forecastFinishDate ?? null,
               motivo: plano.relato?.blockerReason ?? null,

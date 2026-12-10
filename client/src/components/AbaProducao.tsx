@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { trpc } from "@/lib/trpc";
 import { ListaLancamentosProducao } from "./ListaLancamentosProducao";
+import { EquipesDaProducao } from "./EquipesDaProducao";
 import { EstadoCarregando } from "./EstadoCarregando";
 import { selectConfirmedProductionEntries } from "@shared/production-entries";
 import { temLancamentoRevinculavel } from "@shared/producao-vinculo";
@@ -21,12 +22,17 @@ import { calcularAvancoPonderadoDasAtividadesMedidas } from "./production-summar
  * backend (\`porAtividade\`), e a grade aqui só desenha: um \`reduce\` no
  * componente para formar a grade é o tipo de conta que diverge do motor.
  *
- * POR QUE EQUIPE E FRENTE NÃO ESTÃO AQUI
+ * POR QUE EQUIPE ENTRA AQUI (e frente não)
  *
  * A frente é \`activity.phase\`, que a aba ATIVIDADES já mostra. Criar uma
  * segunda dimensão de frente aqui seria o mesmo dado com dois nomes — que foi o
- * defeito da casca de abas. A equipe entra quando a Linha de Balanço precisar
- * balancear ritmo.
+ * defeito da casca de abas.
+ *
+ * Equipe é outra coisa: não é uma segunda frente, é a dimensão de QUEM. Desde
+ * 10/12/2026 o registro do dia pergunta qual equipe executou, e é isso que
+ * fecha pacote com os funcionários (equipe × serviço entregue) e mostra quem já
+ * terminou e está livre. Por isso o painel de equipes mora nesta aba, depois do
+ * livro-razão: primeiro o que foi lançado, depois por quem.
  */
 
 type Linha = {
@@ -312,6 +318,7 @@ export function AbaProducao({ projetoId, abrirAba }: { projetoId: number; abrirA
         </div>
       )}
       <ListaLancamentosProducao projetoId={projetoId} lancamentos={todosLancamentos} />
+      <EquipesDaProducao projetoId={projetoId} />
     </div>
   );
 }
