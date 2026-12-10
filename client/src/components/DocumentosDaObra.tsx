@@ -154,11 +154,20 @@ export function DocumentosDaObra({ projetoId }: { projetoId: number }) {
       <div className="eap-documentos-cabecalho">
         <div>
           <div className="eap-documentos-titulo">
-            <FileText size={14} /> Documentos da obra
+            <h2 style={{ margin: 0, font: "inherit", display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <FileText size={14} /> Documentos da obra
+            </h2>
           </div>
           <div className="eap-documentos-subtitulo">
-            Laudos, planilhas, contratos e imagens da obra. Ficam no banco da plataforma e disponíveis para consulta do Arquimedes.
-            A extração de texto ainda não existe: os documentos entram com análise pendente.
+            {"Laudos, planilhas, contratos, plantas e memoriais da obra. Ficam no banco da plataforma e disponíveis para consulta do Arquimedes. "}
+            {/*
+              O texto dizia "a extração de texto ainda não existe" — e ela existe:
+              o extrator lê DXF (camadas, blocos, áreas), planilha (serviços,
+              quantidades, prazos), CSL/TXT e recusa PDF e imagem com o motivo.
+              10/12/2026: uma tela que anuncia menos do que o sistema faz ensina o
+              engenheiro a não anexar o documento que resolveria a EAP dele.
+            */}
+            {"DXF, planilha (XLSX/CSV) e texto são lidos de verdade — camadas viram serviço, bloco vira contagem, coluna de quantidade vira medição. PDF e imagem são recusados com o motivo na tela."}
           </div>
         </div>
         <input
