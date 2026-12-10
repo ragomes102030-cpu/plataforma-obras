@@ -18,10 +18,34 @@ export type CpmActivity = {
   isMilestone?: boolean;
   /** Primeiro índice de dia permitido para iniciar, herdado do início planejado. */
   startOffsetDay?: number;
-  /** Índice do dia útil (CPM) em que a atividade DEVE começar no mais cedo. */
+  /**
+   * Início OBRIGATÓRIO em índice de dia útil.
+   *
+   * Não é "não antes de": é "começa aqui". A data declarada vence a rede, e
+   * quando ela contradiz as predecessoras a contradição é DEVOLVIDA em
+   * `constraintViolations` — o motor não escolhe entre obedecer e mentir.
+   */
   mustStartOn?: number;
   /** Índice do dia útil (CPM) mais tarde em que a atividade PODE terminar. */
   finishNoLaterThan?: number;
+};
+
+/**
+ * Uma restrição de início obrigatório que a rede não sustenta.
+ *
+ * `redeStart` é onde a atividade começaria se só a rede mandasse; `declarado` é
+ * a data que o planejador fixou. A diferença são os dias de lógica furada: ou a
+ * predecessora termina depois do início fixado, ou a data foi fixada antes de a
+ * frente existir.
+ */
+export type ViolacaoDeRestricao = {
+  id: string;
+  redeStart: number;
+  declarado: number;
+  /** `redeStart - declarado`: positivo = a rede empurraria para depois. */
+  diasDeConflito: number;
+  /** Predecessoras que exigem início mais tarde que o declarado. */
+  predecessoras: string[];
 };
 
 export type CpmResult = CpmActivity & {
@@ -43,6 +67,8 @@ export type ScheduleResult = {
   criticalPath: string[];
   /** Atividades cuja folga total ficou negativa por conflito de restrições. */
   infeasibleActivities: string[];
+  /** Inícios obrigatórios que a rede não sustenta. Vazio = planejamento coerente. */
+  constraintViolations: ViolacaoDeRestricao[];
 };
 
 /**
@@ -124,9 +150,14 @@ export function calculateCpm(
     throw new Error("A rede possui ciclo");
 
   const early = new Map<string, { start: number; finish: number }>();
+  const violations: ViolacaoDeRestricao[] = [];
   for (const id of order) {
     const activity = byId.get(id)!;
-    let start = Math.max(0, activity.startOffsetDay ?? 0);
+    const piso = Math.max(0, activity.startOffsetDay ?? 0);
+    // Cada predecessora propõe um início. Guardar quem propõe o quê é o que
+    // permite nomear a culpa quando o início obrigatório contradiz a rede —
+    // "12 dias de conflito" sem dizer de quem não serve para consertar.
+    const propostas: { id: string; start: number }[] = [];
     for (const dependency of dependencies.filter(
       item => item.successorId === id
     )) {
@@ -140,11 +171,37 @@ export function calculateCpm(
             : dependency.type === "FF"
               ? predecessor.finish + lag - activity.duration
               : predecessor.start + lag - activity.duration;
-      start = Math.max(start, candidate);
+      propostas.push({ id: dependency.predecessorId, start: candidate });
     }
-    // Constraint: mustStartOn é um piso no início mais cedo
+    const redeStart = propostas.reduce(
+      (maior, proposta) => Math.max(maior, proposta.start),
+      piso
+    );
+
+    /**
+     * INÍCIO OBRIGATÓRIO MANDA.
+     *
+     * Antes desta regra o campo era um piso (`Math.max`): servia para adiar,
+     * nunca para puxar. Uma atividade fixada em 09/12 continuava agendada em
+     * 2027 porque a predecessora "termina depois" — e o planejador via a data
+     * que digitou ser ignorada sem aviso. Agora a data declarada vence e a
+     * contradição sai em `constraintViolations`.
+     */
+    let start = redeStart;
     if (activity.mustStartOn !== undefined) {
-      start = Math.max(start, activity.mustStartOn);
+      start = activity.mustStartOn;
+      if (redeStart > activity.mustStartOn) {
+        violations.push({
+          id,
+          redeStart,
+          declarado: activity.mustStartOn,
+          diasDeConflito: redeStart - activity.mustStartOn,
+          predecessoras: propostas
+            .filter(proposta => proposta.start > activity.mustStartOn!)
+            .map(proposta => proposta.id)
+            .sort(),
+        });
+      }
     }
     early.set(id, { start, finish: start + activity.duration });
   }
@@ -277,6 +334,7 @@ export function calculateCpm(
     activities: results,
     projectDuration,
     criticalPath,
+    constraintViolations: violations.sort((a, b) => b.diasDeConflito - a.diasDeConflito || a.id.localeCompare(b.id)),
     infeasibleActivities: results
       .filter(activity => activity.infeasible)
       .sort((a, b) => a.earlyStart - b.earlyStart || a.id.localeCompare(b.id))

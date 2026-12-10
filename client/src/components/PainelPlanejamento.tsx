@@ -38,6 +38,7 @@ function quantityDoCampo(texto: string): number | null {
 type CampoEditavel =
   | "frente"
   | "pavimento"
+  | "inicio_obrigatorio"
   | "duracao"
   | "otimista"
   | "pessimista"
@@ -270,6 +271,16 @@ export function PainelPlanejamento({ projetoId }: Props) {
     if (key in edicoes) return edicoes[key];
     if (campo === "frente") return activity.phase ?? "";
     if (campo === "pavimento") return activity.pavimento ?? "";
+    // `mustStartOn` chega como Date serializada; o input type="date" só aceita
+    // "YYYY-MM-DD". Cortar a string evita o deslocamento de fuso que fazia a
+    // data aparecer um dia antes.
+    if (campo === "inicio_obrigatorio") {
+      if (!activity.mustStartOn) return "";
+      const iso = activity.mustStartOn instanceof Date
+        ? activity.mustStartOn.toISOString()
+        : String(activity.mustStartOn);
+      return iso.slice(0, 10);
+    }
     if (campo === "duracao") return String(activity.durationDays ?? "");
     if (campo === "otimista") return activity.durationOptimisticDays == null ? "" : String(activity.durationOptimisticDays);
     if (campo === "pessimista") return activity.durationPessimisticDays == null ? "" : String(activity.durationPessimisticDays);
@@ -678,6 +689,7 @@ export function PainelPlanejamento({ projetoId }: Props) {
               <th className="frente-col">Frente / disciplina</th>
               <th className="pavimento-col">Local físico</th>
               <th className="type-col">Tipo</th>
+              <th className="dur-col">Início obrig.</th>
               <th className="dur-col">Duração</th>
               <th className="unit-col">Unidade</th>
               <th className="prod-col">Produtividade</th>
@@ -709,6 +721,25 @@ export function PainelPlanejamento({ projetoId }: Props) {
                   {activity.wbsLocation&&!activity.wbsLocationIsProductionUnit&&<small className="pl-local-eap" title={activity.wbsLocation}>Escopo EAP: {activity.wbsLocation}</small>}
                 </td>
                 <td className="type-col"><span className="pl-atividade-tag">Task</span></td>
+                {/* Início obrigatório: a data aqui VENCE a rede. É o que faz
+                    "este serviço começa em 09/12" valer, em vez de o cronograma
+                    jogar a atividade para 2027 por causa da predecessora. */}
+                <td className="dur-col">
+                  <input
+                    className="pl-duracao-input"
+                    type="date"
+                    value={valorEdicao(activity, "inicio_obrigatorio")}
+                    onChange={event => setEdicoes(atual => ({ ...atual, [activity.id + "|inicio_obrigatorio"]: event.target.value }))}
+                    onBlur={() => salvarEdicao(activity.id, "inicio_obrigatorio")}
+                    aria-label={`Início obrigatório de ${activity.name}`}
+                    title="Data em que o serviço DEVE começar. Vence a rede; se a predecessora liberar depois, o CPM mantém a data e avisa o conflito."
+                  />
+                  {activity.mustStartOn && (
+                    <small className="pl-local-eap" title="Restrição ativa">
+                      obrigatório
+                    </small>
+                  )}
+                </td>
                 <td className="dur-col">
                   <input
                     className="pl-duracao-input"
