@@ -16,6 +16,7 @@ import {
 } from "@shared/operational-planning";
 import { LinhaBalancoEscadinha } from "./AuroraLinhaBalanco";
 import { LobDistribuicaoPainel } from "./LobDistribuicaoPainel";
+import { RitmoPorEquipe } from "./RitmoPorEquipe";
 import "./aurora-piloto.css";
 
 type Props = {
@@ -309,6 +310,7 @@ export function VisualizacaoPlanejamento({
               distribuicoesLob.error?.message??null}
             onSalvar={v=>salvarDistribuicaoLob.mutate({projectId:projetoId,...v})}
             onRemover={id=>removerDistribuicaoLob.mutate({projectId:projetoId,id})}/>
+          <RitmoPorEquipe projetoId={projetoId}/>
         </>
       )}
     </section>
