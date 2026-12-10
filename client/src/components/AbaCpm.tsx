@@ -6,6 +6,7 @@ import { avaliarCpmGantt } from "@shared/gantt-cpm-validade";
 import { selectOperationalPlanning } from "@shared/operational-planning";
 import { cpmResultadoAusente } from "@shared/posicao-no-plano";
 import { bloqueioAntesDoCpm } from "@shared/bloqueios-do-cpm";
+import { violacoesDeInicioObrigatorio } from "@shared/restricoes-de-inicio";
 import { PainelMonteCarlo } from "./PainelMonteCarlo";
 
 type Props = { projetoId: number };
@@ -38,6 +39,36 @@ export function AbaCpm({ projetoId }: Props) {
   );
   const activities = planejamentoOperacional.activities;
   const dependencies = planejamentoOperacional.dependencies;
+
+  /**
+   * Início obrigatório que a rede não sustenta, lido do resultado PERSISTIDO.
+   *
+   * A mutação também devolve a lista, mas ela morre com o recarregamento da
+   * tela. Aqui a conta é refeita a partir de `earlyStart`/`earlyFinish` gravados
+   * e dos vínculos — a mesma definição do motor, com teste que obriga os dois a
+   * concordarem (`shared/restricoes-de-inicio.test.ts`).
+   */
+  const conflitosDeInicio = useMemo(
+    () => violacoesDeInicioObrigatorio(
+      activities.map(atividade => ({
+        id: atividade.id,
+        wbsCode: atividade.wbsCode,
+        name: atividade.name,
+        durationDays: Number(atividade.durationDays ?? 0),
+        isMilestone: atividade.isMilestone,
+        mustStartOn: atividade.mustStartOn ?? null,
+        earlyStart: atividade.earlyStart == null ? null : Number(atividade.earlyStart),
+        earlyFinish: atividade.earlyFinish == null ? null : Number(atividade.earlyFinish),
+      })),
+      dependencies.map(dependencia => ({
+        predecessorId: Number(dependencia.predecessorId),
+        successorId: Number(dependencia.successorId),
+        type: dependencia.type as "FS" | "SS" | "FF" | "SF",
+        lag: dependencia.lag,
+      }))
+    ),
+    [activities, dependencies]
+  );
 
   const resumo = useMemo(() => {
     const validas = activities.filter(activity => Number(activity.durationDays) >= 1);
@@ -169,6 +200,39 @@ export function AbaCpm({ projetoId }: Props) {
             </div>
           </div>
           <p className="pl-planejamento-vazio">{problemaRede}</p>
+        </div>
+      )}
+
+      {conflitosDeInicio.length > 0 && (
+        <div className="pl-planejamento-box" role="alert">
+          <div className="pl-planejamento-box-head">
+            <div>
+              <strong><AlertTriangle size={13} /> Início obrigatório contra a rede</strong>
+              <span>
+                {conflitosDeInicio.length} atividade(s) têm data fixada que a sequência não sustenta.
+                O CPM manteve a data declarada — a lógica é que está furada.
+              </span>
+            </div>
+          </div>
+          <div className="pl-cpm-tabela">
+            <div className="pl-cpm-linha pl-cpm-cabecalho">
+              <span>Atividade</span><span>Declarado (D+)</span><span>Rede libera (D+)</span><span>Conflito</span><span>Predecessoras</span>
+            </div>
+            {conflitosDeInicio.map(conflito => (
+              <div key={conflito.activityId} className="pl-cpm-linha critica">
+                <span title={`${conflito.codigo} — ${conflito.nome}`}>{conflito.codigo} — {conflito.nome}</span>
+                <span>{conflito.declarado}</span>
+                <span>{conflito.liberadoPor}</span>
+                <span>{conflito.diasDeConflito}d</span>
+                <span>{conflito.predecessoras.join(", ")}</span>
+              </div>
+            ))}
+            <small>
+              Declarado = índice de dia útil fixado em ATIVIDADES · Rede libera = quando a predecessora
+              mais restritiva termina. Enquanto os dois números não baterem, a data fixada é uma
+              decisão do planejador, não uma consequência do plano.
+            </small>
+          </div>
         </div>
       )}
 

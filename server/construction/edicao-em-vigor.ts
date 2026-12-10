@@ -27,6 +27,7 @@ export type CampoDeAtividade =
   | "frente"
   | "pavimento"
   | "inicio"
+  | "inicio_obrigatorio"
   | "duracao"
   | "otimista"
   | "pessimista"
@@ -60,7 +61,7 @@ export const CAMPOS_DE_IDENTIFICACAO: readonly CampoDeAtividade[] = [
  * Campos de compromisso. Continuam sendo os que mexem no prazo de referência —
  * mas agora o efeito é AVISO (a baseline vai divergir), não criação de versão.
  */
-export const CAMPOS_DE_COMPROMISSO: readonly CampoDeAtividade[] = ["inicio", "marco"];
+export const CAMPOS_DE_COMPROMISSO: readonly CampoDeAtividade[] = ["inicio", "inicio_obrigatorio", "marco"];
 
 export type DecisaoDeEdicao = {
   /**
@@ -89,6 +90,7 @@ const ROTULO_DO_CAMPO: Record<CampoDeAtividade, string> = {
   frente: "A frente",
   pavimento: "O local",
   inicio: "O início declarado",
+  inicio_obrigatorio: "O início obrigatório",
   duracao: "A duração",
   otimista: "O prazo otimista",
   pessimista: "O prazo pessimista",

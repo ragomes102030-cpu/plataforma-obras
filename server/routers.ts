@@ -7292,7 +7292,7 @@ export const appRouter = router({
       .input(z.object({
         projectId: z.number().int().positive(),
         atividadeId: z.number().int().positive(),
-        campo: z.enum(["atividade","frente","pavimento","inicio","duracao","otimista","pessimista","quantidade","produtividade","unidade","peso_fisico","marco"]),
+        campo: z.enum(["atividade","frente","pavimento","inicio","inicio_obrigatorio","duracao","otimista","pessimista","quantidade","produtividade","unidade","peso_fisico","marco"]),
         valor: z.string().max(500),
         evidenciaPesoFisico: z.string().trim().max(2000).optional(),
       }))
@@ -7505,12 +7505,45 @@ export const appRouter = router({
           if (Number.isNaN(startDate.getTime())) throw badRequest("Data de início inválida.");
           patch.startOffset = Math.max(0, Math.floor((startDate.getTime() - project.plannedStart.getTime()) / 86400000));
         }
+        /**
+         * INÍCIO OBRIGATÓRIO (11/12/2026).
+         *
+         * A coluna `mustStartOn` existia desde o começo, o CPM já a lia — e não
+         * havia nenhuma porta para escrevê-la. Resultado: num serviço declarado
+         * para 09/12 o cronograma mostrava 2027 e ninguém conseguia dizer por
+         * quê, porque a data digitada era descartada.
+         *
+         * Vazio limpa a restrição (volta a valer só a rede). Data anterior ao
+         * início da obra é recusada: não é "começar antes", é data inválida.
+         */
+        if (input.campo === "inicio_obrigatorio") {
+          const texto = input.valor.trim();
+          if (!texto) {
+            patch.mustStartOn = null;
+          } else {
+            const [project] = await db.select({ plannedStart: projects.plannedStart }).from(projects).where(eq(projects.id, input.projectId)).limit(1);
+            if (!project?.plannedStart) throw badRequest("Defina o início planejado da obra antes de fixar um início obrigatório.");
+            const data = new Date(`${texto.slice(0, 10)}T00:00:00Z`);
+            if (Number.isNaN(data.getTime())) throw badRequest("Data de início obrigatório inválida.");
+            const diaCivil = texto.slice(0, 10);
+            const inicioCivil = localIso(project.plannedStart);
+            if (diaCivil < inicioCivil) {
+              throw badRequest(`O início obrigatório (${diaCivil}) é anterior ao início da obra (${inicioCivil}).`);
+            }
+            // Meia-noite LOCAL, não UTC: a leitura do CPM usa `localIso`
+            // (getFullYear/getMonth/getDate). Gravar 00:00Z e ler em UTC−3
+            // devolvia o dia anterior e a atividade começava um dia antes do
+            // que o planejador digitou — o teste pegou 19/10 para 20/10.
+            patch.mustStartOn = isoToLocalDate(diaCivil);
+          }
+        }
 
-        const invalidatesCpm = ["duracao", "inicio", "produtividade", "marco"].includes(input.campo) || quantityChangedDuration;
+        const invalidatesCpm = ["duracao", "inicio", "inicio_obrigatorio", "produtividade", "marco"].includes(input.campo) || quantityChangedDuration;
         const before = {
           name: activity.name,
           phase: activity.phase,
           startOffset: activity.startOffset,
+          mustStartOn: activity.mustStartOn,
           durationDays: activity.durationDays,
           durationOptimisticDays: activity.durationOptimisticDays,
           durationPessimisticDays: activity.durationPessimisticDays,
@@ -8530,6 +8563,7 @@ export const appRouter = router({
           issues: result.issues,
           infeasible: result.infeasible,
           persisted,
+          violacoesDeRestricao: result.schedule.constraintViolations,
           atividadesExemploExcluidas: planejamentoOperacional.excludedExampleActivities,
           dependenciasExemploExcluidas: planejamentoOperacional.excludedExampleDependencies,
         };
@@ -8552,6 +8586,9 @@ export const appRouter = router({
         if (!activities.length) {
           throw badRequest("Não é possível calcular o CPM: a versão atual não possui atividades operacionais.");
         }
+        // Id interno → código da EAP. O motor fala em id; a mensagem de aviso e a
+        // resposta falam em código, porque é o que existe na tela do engenheiro.
+        const atividadePorId = new Map(activities.map(activity => [String(activity.id), activity]));
         const [project] = await db.select({ plannedStart: projects.plannedStart }).from(projects).where(eq(projects.id,input.projectId)).limit(1);
         if (!project?.plannedStart) throw badRequest("Defina o início planejado da obra antes de calcular o CPM.");
         const inicioProjeto = project.plannedStart;
@@ -8574,14 +8611,15 @@ export const appRouter = router({
           };
         });
         const restricoesDeclaradas = enrichedActivities.filter(activity => activity.mustStartOnDay != null || activity.finishNoLaterThanDay != null).length;
-        const result = calculateDeterministicCpm(enrichedActivities, planejamentoOperacional.dependencies);
+        const rotularAtividade = (id: string) => atividadePorId.get(id)?.wbsCode ?? id;
+        const result = calculateDeterministicCpm(enrichedActivities, planejamentoOperacional.dependencies, { rotular: rotularAtividade });
         if (!result.valid || !result.schedule) {
           await db.transaction(async tx => {
             await tx.update(scheduleActivities).set({ critical: 0, earlyStart: null, earlyFinish: null, lateStart: null, lateFinish: null, totalFloat: null, freeFloat: null })
               .where(and(eq(scheduleActivities.projectId, input.projectId), versionScope));
             await tx.update(projects).set({ plannedFinish: null, updatedAt: new Date() }).where(eq(projects.id, input.projectId));
           });
-          return { valid:false as const, projectDuration:0, criticalPath:[], issues:result.issues, restricoes:{ declaradas:restricoesDeclaradas, aplicadas:0 }, atividadesExemploExcluidas:planejamentoOperacional.excludedExampleActivities, dependenciasExemploExcluidas:planejamentoOperacional.excludedExampleDependencies, calendario: { origem: calendarioObra.origem, nome: calendarioObra.nome, ano: calendarioObra.ano } };
+          return { valid:false as const, projectDuration:0, criticalPath:[], issues:result.issues, restricoes:{ declaradas:restricoesDeclaradas, aplicadas:0, violadas:[] }, atividadesExemploExcluidas:planejamentoOperacional.excludedExampleActivities, dependenciasExemploExcluidas:planejamentoOperacional.excludedExampleDependencies, calendario: { origem: calendarioObra.origem, nome: calendarioObra.nome, ano: calendarioObra.ano } };
         }
         const calculatedAt = new Date();
         const schedule = result.schedule;
@@ -8624,7 +8662,27 @@ export const appRouter = router({
             await tx.update(projects).set({ plannedFinish: isoToLocalDate(terminoPlanejado), updatedAt: calculatedAt }).where(eq(projects.id, input.projectId));
           });
         }
-        return {valid:true as const,projectDuration:schedule.projectDuration,criticalPath:schedule.criticalPath.map(Number),issues:result.issues,restricoes:{declaradas:restricoesDeclaradas,aplicadas:restricoesDeclaradas},atividadesExemploExcluidas:planejamentoOperacional.excludedExampleActivities,dependenciasExemploExcluidas:planejamentoOperacional.excludedExampleDependencies,calendario: { origem: calendarioObra.origem, nome: calendarioObra.nome, ano: calendarioObra.ano }};
+        /**
+         * Início obrigatório que a rede não sustenta, em DATA (não em índice de
+         * dia útil): o planejador digitou uma data e precisa reconhecer essa
+         * data na resposta. O motor já respeitou o declarado; aqui só se conta
+         * onde ele briga com a sequência.
+         */
+        const violacoesDeRestricao = schedule.constraintViolations.map(violacao => {
+          const atividade = atividadePorId.get(violacao.id);
+          return {
+            activityId: Number(violacao.id),
+            codigo: atividade?.wbsCode ?? violacao.id,
+            nome: atividade?.name ?? "",
+            inicioDeclarado: dateAt(calendarioCompleto.calendar, inicioCalendario, Math.max(0, violacao.declarado)),
+            inicioPelaRede: dateAt(calendarioCompleto.calendar, inicioCalendario, Math.max(0, violacao.redeStart)),
+            diasDeConflito: violacao.diasDeConflito,
+            // Código da EAP, não id de linha: o id muda a cada geração do plano e
+            // a resposta existe para o engenheiro achar a atividade na tela.
+            predecessoras: violacao.predecessoras.map(id => atividadePorId.get(id)?.wbsCode ?? id),
+          };
+        });
+        return {valid:true as const,projectDuration:schedule.projectDuration,criticalPath:schedule.criticalPath.map(Number),issues:result.issues,restricoes:{declaradas:restricoesDeclaradas,aplicadas:restricoesDeclaradas,violadas:violacoesDeRestricao},atividadesExemploExcluidas:planejamentoOperacional.excludedExampleActivities,dependenciasExemploExcluidas:planejamentoOperacional.excludedExampleDependencies,calendario: { origem: calendarioObra.origem, nome: calendarioObra.nome, ano: calendarioObra.ano }};
       }),
     /**
      * Risco de prazo (Monte Carlo).

@@ -121,6 +121,44 @@ describe("calculateCpm", () => {
   });
 
   // ---- mustStartOn constraint ----
+  it("mustStartOn PUXA a atividade para a data declarada, mesmo antes da rede", () => {
+    // O caso real (obra 26): o shaft foi declarado para 09/12, mas a
+    // predecessora só termina no dia 40. Com a semântica antiga (piso,
+    // `Math.max`) a data declarada era ignorada e a atividade ia para o dia 40.
+    const result = calculateCpm(
+      [
+        { id: "A", duration: 40 },
+        { id: "B", duration: 5, mustStartOn: 3 },
+      ],
+      [{ predecessorId: "A", successorId: "B", type: "FS" }]
+    );
+    const b = result.activities.find(item => item.id === "B")!;
+    expect(b.earlyStart).toBe(3);
+    expect(b.earlyFinish).toBe(8);
+
+    // E a contradição é declarada, com nome e dias.
+    expect(result.constraintViolations).toHaveLength(1);
+    expect(result.constraintViolations[0]).toMatchObject({
+      id: "B",
+      declarado: 3,
+      redeStart: 40,
+      diasDeConflito: 37,
+      predecessoras: ["A"],
+    });
+  });
+
+  it("sem conflito, não inventa violação", () => {
+    const result = calculateCpm(
+      [
+        { id: "A", duration: 2 },
+        { id: "B", duration: 3, mustStartOn: 7 },
+      ],
+      [{ predecessorId: "A", successorId: "B", type: "FS" }]
+    );
+    expect(result.activities.find(item => item.id === "B")!.earlyStart).toBe(7);
+    expect(result.constraintViolations).toEqual([]);
+  });
+
   it("mustStartOn força earlyStart = lateStart = mustStartOn", () => {
     const result = calculateCpm(
       [{ id: "A", duration: 3, mustStartOn: 5 }],
