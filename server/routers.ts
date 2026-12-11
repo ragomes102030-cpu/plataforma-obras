@@ -113,6 +113,8 @@ import { planejarRegistroDoDia, registrarDiaInput } from "./construction/registr
 import { validarQuantidadeDoDia } from "../shared/registro-quantidade";
 import { validarUnidadeDoPlano } from "../shared/unidade-do-plano";
 import { analisarRitmoDaEquipe } from "../shared/lob-ritmo";
+import { auditarIntegridadeDoPlano as avaliarIntegridade } from "../shared/integridade-do-plano";
+import { avaliarCpmGantt } from "../shared/gantt-cpm-validade";
 import { ehRecusa, extrairDeDocumento } from "./construction/extrator-documento";
 import { propostaDaExtracao } from "../shared/extracao-planta";
 import { duracaoProvisoria, produtividadeProvisoriaDoServico } from "../shared/produtividade-provisoria";
@@ -1607,6 +1609,27 @@ async function approvedSnapshotForMcpAudit(
     nodes, activities, dependencies, lobRows: lobRows.length,
     activitiesWithResourceAllocations: new Set(allocations.map(a=>a.activityId)).size,
   };
+}
+
+/**
+ * UNIDADE DA ATIVIDADE: normalizada na CRIAÇÃO, ou recusa com o nome da folha.
+ *
+ * A atividade herda a unidade da folha da EAP (`input.unit ?? node.unit`). Como
+ * a folha pode vir de catálogo/extração com a grafia do preço ("m2", "m3"), a
+ * atividade nascia com duas grafias possíveis da mesma unidade — 47 atividades da
+ * obra 26 ficaram assim. Aqui a porta fecha: entra a forma canônica do
+ * vocabulário ou nada entra.
+ */
+function normalizarUnidadeDaAtividade(
+  unidade: string | null | undefined,
+  folha: { code: string; name: string; unit: string | null },
+): string | null {
+  const escolhida = unidade !== undefined && unidade !== null ? unidade : folha.unit;
+  const validada = validarUnidadeDoPlano(escolhida);
+  if (validada.erro) {
+    throw badRequest(`Atividade de ${folha.code} "${folha.name}": ${validada.erro}`);
+  }
+  return validada.unidade;
 }
 
 export const appRouter = router({
@@ -7247,7 +7270,7 @@ export const appRouter = router({
           durationDays: Number(durationDays),
           plannedQuantity: input.plannedQuantity != null ? input.plannedQuantity.toFixed(3) : writableNode.plannedQuantity ?? null,
           productivity: input.productivity != null ? input.productivity.toFixed(3) : null,
-          unit: input.unit ?? writableNode.unit ?? null,
+          unit: normalizarUnidadeDaAtividade(input.unit, writableNode),
           sortOrder: writableNode.sortOrder * 1000 + writableNode.id,
           versionId: writable.id,
         };
@@ -9174,6 +9197,88 @@ export const appRouter = router({
      * R$ 4.137,19/m — R$ 1,45 milhao, 28% do orcamento. Passou por todas as
      * validacoes de forma porque e um dado valido. So nao e engenharia.
      */
+    /**
+     * O PLANO AUDITA A SI MESMO (11/12/2026).
+     *
+     * Sete defeitos que já aconteceram nesta plataforma e só foram descobertos
+     * por acidente: unidade fora do vocabulário, lançamento em unidade diferente
+     * da atividade (fica fora do avanço), medição acima do planejado, produção
+     * sem unidade, relato de prazo duplicado no mesmo dia, pesos fora de 100% e
+     * CPM inválido.
+     *
+     * Somente leitura: aponta o que está inconsistente, não corrige sozinho. A
+     * régua está em `shared/integridade-do-plano.ts`, com teste por caso.
+     */
+    integridade: protectedProcedure
+      .input(z.object({ projectId: z.number().int().positive() }))
+      .query(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) return { achados: [], total: 0, criticos: 0, resumo: null };
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const versao = await getCurrentPlanVersion(input.projectId);
+        const escopo = versao
+          ? eq(scheduleActivities.versionId, versao.id)
+          : isNull(scheduleActivities.versionId);
+
+        const [atividades, lancamentos, relatos] = await Promise.all([
+          db.select({
+            id: scheduleActivities.id,
+            wbsCode: scheduleActivities.wbsCode,
+            name: scheduleActivities.name,
+            unit: scheduleActivities.unit,
+            plannedQuantity: scheduleActivities.plannedQuantity,
+            physicalWeight: scheduleActivities.physicalWeight,
+            physicalWeightApprovedAt: scheduleActivities.physicalWeightApprovedAt,
+            exemplo: scheduleActivities.exemplo,
+            // CPM: o auditor checa se o resultado derivado existe e é posterior.
+            durationDays: scheduleActivities.durationDays,
+            cpmCalculatedAt: scheduleActivities.cpmCalculatedAt,
+            earlyStart: scheduleActivities.earlyStart,
+            earlyFinish: scheduleActivities.earlyFinish,
+          }).from(scheduleActivities).where(and(eq(scheduleActivities.projectId, input.projectId), escopo)),
+          db.select({
+            activityId: productionEntries.activityId,
+            measurementUnit: productionEntries.measurementUnit,
+            quantity: productionEntries.quantity,
+            status: productionEntries.status,
+            exemplo: productionEntries.exemplo,
+          }).from(productionEntries).where(eq(productionEntries.projectId, input.projectId)),
+          db.select({
+            id: activityScheduleUpdates.id,
+            activityId: activityScheduleUpdates.activityId,
+            positionDate: activityScheduleUpdates.positionDate,
+            status: activityScheduleUpdates.status,
+            supersedesId: activityScheduleUpdates.supersedesId,
+          }).from(activityScheduleUpdates).where(eq(activityScheduleUpdates.projectId, input.projectId)),
+        ]);
+
+        // Vigente = não foi invalidado e ninguém o corrigiu (nenhum outro relato
+        // aponta para ele em `supersedesId`).
+        const corrigidos = new Set(relatos.map(relato => relato.supersedesId).filter((id): id is number => id != null));
+        const vigentes = relatos
+          .filter(relato => relato.status !== "relato_invalidado" && !corrigidos.has(relato.id))
+          .map(relato => ({ activityId: relato.activityId, positionDate: relato.positionDate, vigente: true }));
+
+        const auditoria = avaliarIntegridade({
+          atividades: atividades.map(atividade => ({
+            ...atividade,
+            plannedQuantity: atividade.plannedQuantity == null ? null : Number(atividade.plannedQuantity),
+            physicalWeight: atividade.physicalWeight == null ? null : Number(atividade.physicalWeight),
+          })),
+          lancamentos: lancamentos.map(lancamento => ({
+            ...lancamento,
+            quantity: Number(lancamento.quantity),
+          })),
+          relatos: vigentes,
+          // A MESMA régua que o Gantt e o painel usam para dizer "CPM válido":
+          // resultado derivado presente e calculado depois da última alteração.
+          cpmValido: atividades.length > 0 && avaliarCpmGantt(atividades.filter(atividade =>
+            Number(atividade.exemplo ?? 0) !== 1,
+          )).valido,
+        });
+        return auditoria;
+      }),
+
     validateEngineeringCoherence: protectedProcedure.input(z.object({projectId:z.number().int().positive()})).query(async({ctx,input})=>{
       const db=await getDb();
       if(!db) return {valid:true,issues:[],resumo:RESUMO_COERENCIA_VAZIO};

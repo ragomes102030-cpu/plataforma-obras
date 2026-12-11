@@ -6,8 +6,28 @@ import { getDb } from "../db";
 import { validateAndNormalizeEapProposal, validateEap } from "./eap-validator";
 import { ensureWritablePlanVersion } from "./plan-versions";
 import { badRequest, conflict, forbidden } from "../_core/errors";
+import { validarUnidadeDoPlano } from "../../shared/unidade-do-plano";
 
 const EAP_MEASUREMENT_UNITS = ["m²", "m³", "ml", "un", "pt", "vb", "conj", "kg"] as const;
+
+/**
+ * Unidade da proposta → vocabulário canônico, ou recusa com o nome do item.
+ *
+ * O `z.object` acima já restringe ao vocabulário; esta função existe para o
+ * caminho que NÃO passa por ele (item montado em código, importação, teste) e
+ * para transformar a divergência em mensagem em vez de string estranha no banco.
+ */
+function unidadeDaProposta(
+  unidade: string | null | undefined,
+  codigo: string,
+  nome: string,
+): string | null {
+  const validada = validarUnidadeDoPlano(unidade);
+  if (validada.erro) {
+    throw badRequest(`${codigo} "${nome}": ${validada.erro}`);
+  }
+  return validada.unidade;
+}
 
 export const eapProposalInput = z.object({
   action: z.literal("propose_eap"),
@@ -171,7 +191,19 @@ export async function applyEapProposalToDraft(args: {
           name: item.name,
           level: code.split(".").length,
           nodeType: item.nodeType,
-          unit: item.unit ?? null,
+          /**
+           * A UNIDADE É NORMALIZADA AQUI (11/12/2026).
+           *
+           * `item.unit` vinha do catálogo/extração cru — "m2", "m3", "und" — e
+           * entrava assim na EAP, e da EAP para a atividade. Foi a origem das 47
+           * atividades da obra 26 com `m2` em vez de `m²`: a régua do avanço
+           * comparava (é tolerante), mas filtro, agrupamento por unidade e o
+           * seletor da tela ficavam com duas grafias da mesma unidade.
+           *
+           * Unidade que não é unidade (qualquer texto) RECUSA a aplicação com o
+           * nome do item: entrar em silêncio é o que estraga o dado depois.
+           */
+          unit: unidadeDaProposta(item.unit, code, item.name),
           plannedQuantity: item.plannedQuantity == null ? null : item.plannedQuantity.toFixed(3),
           plannedDurationDays: item.plannedDurationDays ?? null,
           decompositionBasis: item.decompositionBasis ?? null,
@@ -193,7 +225,7 @@ export async function applyEapProposalToDraft(args: {
         await tx.update(wbsNodes).set({
           name: item.name,
           nodeType: item.nodeType,
-          unit: item.unit !== undefined ? item.unit : existing.unit,
+          unit: item.unit !== undefined ? unidadeDaProposta(item.unit, existing.code, item.name) : existing.unit,
           plannedQuantity: item.plannedQuantity !== undefined ? item.plannedQuantity == null ? null : item.plannedQuantity.toFixed(3) : existing.plannedQuantity,
           description: item.description !== undefined ? item.description : existing.description,
           inclusions: item.inclusions !== undefined ? item.inclusions : existing.inclusions,
