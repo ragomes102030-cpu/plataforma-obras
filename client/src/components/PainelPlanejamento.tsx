@@ -55,6 +55,11 @@ export function PainelPlanejamento({ projetoId }: Props) {
     { projectId: projetoId },
     { enabled: projetoId > 0 }
   );
+  // O plano audita a si mesmo: unidades, medições, relatos, pesos e CPM.
+  const integridade = trpc.planning.integridade.useQuery(
+    { projectId: projetoId },
+    { enabled: projetoId > 0 }
+  );
 
   const [proposta, setProposta] = useState<ProposalItem[]>([]);
   const [propostaAprovada, setPropostaAprovada] = useState(false);
@@ -552,6 +557,25 @@ export function PainelPlanejamento({ projetoId }: Props) {
           não produtividade: para acompanhar ritmo e avanço físico, troque a unidade na coluna
           <em> Unidade</em> (m², m³, m, un, pt ou kg) e informe a quantidade correspondente.
         </p>
+      )}
+
+      {/* Integridade do plano: o sistema aponta o que hoje faria o número mentir.
+          Só aparece quando há achado — plano limpo não ganha banner. */}
+      {integridade.data?.resumo && (
+        <div className="pl-integridade" role="status">
+          <strong>Integridade do plano: {integridade.data.resumo}</strong>
+          <ul>
+            {integridade.data.achados.map(achado => (
+              <li key={achado.tipo} className={achado.severidade === "critico" ? "critico" : "atencao"}>
+                <span className="pl-integridade-tipo">{achado.severidade === "critico" ? "CRÍTICO" : "ATENÇÃO"}</span>
+                {achado.mensagem}
+                {achado.codigos.length > 0 && (
+                  <em> ({achado.codigos.join(", ")}{achado.total > achado.codigos.length ? "…" : ""})</em>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {/* Local de execução: obra de unidade única tem UM local para todos os
