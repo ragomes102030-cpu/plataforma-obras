@@ -3821,7 +3821,43 @@ export const appRouter = router({
         if (!entry) throw notFound("Medição não encontrada nesta obra.");
         if (entry.status === "confirmada")
           throw conflict("Esta medição já foi confirmada. Desfaça a confirmação para excluir.");
-        await db.delete(productionEntries).where(eq(productionEntries.id, input.entryId));
+        /**
+         * EXCLUIR MEDIÇÃO DEIXA RASTRO (11/12/2026).
+         *
+         * O `delete` era puro: apagava a linha e recalculava o avanço, sem
+         * registrar NADA. Numa conversão de unidades eu apaguei uma medição da
+         * obra 7, a regravação foi recusada por saldo — e a data, a equipe e a
+         * observação desapareceram com ela, sem como reconstruir. Registro de
+         * obra não pode sumir assim: o relato de prazo tem invalidação com
+         * histórico, a medição tinha DELETE.
+         *
+         * Agora o conteúdo vai para a auditoria na MESMA transação da exclusão:
+         * ou some o dado e fica o rastro, ou não acontece nada.
+         */
+        await db.transaction(async tx => {
+          await tx.insert(projectAuditEvents).values({
+            projectId: input.projectId,
+            userId: ctx.user.id,
+            action: "production_entry_deleted",
+            payload: {
+              entryId: entry.id,
+              activityId: entry.activityId,
+              productionDate: entry.productionDate instanceof Date
+                ? entry.productionDate.toISOString().slice(0, 10)
+                : entry.productionDate,
+              quantity: entry.quantity,
+              measurementUnit: entry.measurementUnit,
+              teamId: entry.teamId,
+              frontId: entry.frontId,
+              unitId: entry.unitId,
+              status: entry.status,
+              exemplo: entry.exemplo,
+              notes: entry.notes,
+              at: new Date().toISOString(),
+            },
+          });
+          await tx.delete(productionEntries).where(eq(productionEntries.id, input.entryId));
+        });
         await recalcularAvancoReal(db, input.projectId);
         await recomputeProjectProgress(db, input.projectId);
         return { deleted: true as const };
