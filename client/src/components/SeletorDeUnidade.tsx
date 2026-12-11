@@ -1,4 +1,5 @@
 import { OPCOES_DE_UNIDADE, descricaoDaUnidade, unidadeMedeQuantidadeFisica } from "@shared/unidade-do-plano";
+import { normalizarUnidade } from "@shared/extracao-planta";
 
 /**
  * SELETOR DE UNIDADE — lista fechada, com significado.
@@ -38,12 +39,20 @@ export function SeletorDeUnidade({
   const fisica = unidadeMedeQuantidadeFisica(valor);
   const dica = descricaoDaUnidade(valor)
     ?? "Escolha a unidade de medida do serviço. Verba e conjunto não medem produtividade.";
+  /**
+   * O banco tem as duas formas: o catálogo e a extração gravaram "m2", a
+   * validação da API grava "m²". Comparar já é tolerante (`unitsCompatible`
+   * normaliza), mas o `<select>` compara valor LITERAL — sem normalizar aqui,
+   * metade do plano aparecia como "fora do vocabulário" no próprio campo que
+   * existe para escolher a unidade.
+   */
+  const canonica = normalizarUnidade(valor) ?? String(valor ?? "");
   return (
     <>
       <select
         id={id}
         className={className}
-        value={valor ?? ""}
+        value={canonica}
         aria-label={rotulo}
         title={dica}
         data-testid={testId}
@@ -61,8 +70,8 @@ export function SeletorDeUnidade({
         ))}
         {/* Unidade fora do vocabulário que já esteja no dado (histórico) continua
             visível: esconder faria a tela mentir sobre o que está gravado. */}
-        {valor && !OPCOES_DE_UNIDADE.some(opcao => opcao.valor === valor) && (
-          <option value={valor}>{valor} · fora do vocabulário</option>
+        {canonica && !OPCOES_DE_UNIDADE.some(opcao => opcao.valor === canonica) && (
+          <option value={canonica}>{valor} · fora do vocabulário</option>
         )}
       </select>
       {fisica === false && (

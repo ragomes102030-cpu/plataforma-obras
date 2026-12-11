@@ -77,4 +77,18 @@ describe("lista de unidades da tela", () => {
     expect(descricaoDaUnidade("verba")).toContain("verba");
     expect(descricaoDaUnidade("banana")).toBeNull();
   });
+
+  /**
+   * O banco tem as duas formas: o catálogo/extração gravaram "m2"; a validação
+   * da API grava "m²". O `<select>` compara valor literal — sem normalizar,
+   * metade da obra 26 aparecia como "fora do vocabulário" no próprio campo que
+   * existe para escolher a unidade.
+   */
+  it("a forma antiga é reconhecida como a canônica", () => {
+    expect(validarUnidadeDoPlano("m2").unidade).toBe("m²");
+    expect(validarUnidadeDoPlano("m3").unidade).toBe("m³");
+    expect(validarUnidadeDoPlano("und").unidade).toBe("un");
+    expect(unidadeMedeQuantidadeFisica("m2")).toBe(true);
+    expect(descricaoDaUnidade("m2")).toBe(descricaoDaUnidade("m²"));
+  });
 });
