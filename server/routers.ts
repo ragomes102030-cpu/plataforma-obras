@@ -9255,8 +9255,18 @@ export const appRouter = router({
         // Vigente = não foi invalidado e ninguém o corrigiu (nenhum outro relato
         // aponta para ele em `supersedesId`).
         const corrigidos = new Set(relatos.map(relato => relato.supersedesId).filter((id): id is number => id != null));
+        /**
+         * SÓ O PLANO EM VIGOR ENTRA NA AUDITORIA.
+         *
+         * Relato de atividade de versão histórica não muda o que a obra vê hoje:
+         * ele é histórico de consulta e a API nem permite invalidá-lo. A primeira
+         * rodada acusou dois dias duplicados na obra 35 que eram exatamente isso —
+         * achado que o engenheiro não teria como resolver, e por isso ruído.
+         */
+        const idsEmVigor = new Set(atividades.map(atividade => atividade.id));
         const vigentes = relatos
           .filter(relato => relato.status !== "relato_invalidado" && !corrigidos.has(relato.id))
+          .filter(relato => idsEmVigor.has(relato.activityId))
           .map(relato => ({ activityId: relato.activityId, positionDate: relato.positionDate, vigente: true }));
 
         const auditoria = avaliarIntegridade({
