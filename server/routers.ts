@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { createHash, randomUUID } from "node:crypto";
 import { indexarAtividadesPorCodigo, mapearIdsPorCodigo, resolverAtividadeDaProducao } from "../shared/producao-vinculo";
@@ -11522,7 +11522,15 @@ export const appRouter = router({
           throw badRequest("Informe o motivo de não ter cumprido o compromisso.");
 
         const [anterior] = await db
-          .select({ status: weeklyCommitments.status })
+          .select({
+            id: weeklyCommitments.id,
+            status: weeklyCommitments.status,
+            activityId: weeklyCommitments.activityId,
+            teamId: weeklyCommitments.teamId,
+            frontId: weeklyCommitments.frontId,
+            weekStart: weeklyCommitments.weekStart,
+            plannedQuantity: weeklyCommitments.plannedQuantity,
+          })
           .from(weeklyCommitments)
           .where(
             and(
@@ -11542,6 +11550,39 @@ export const appRouter = router({
             "Compromisso já avaliado. Não é possível reabrir para planejado; registre a correção como nova avaliação."
           );
 
+        // O PPC de quantidade só existe se a avaliação trouxer o executado.
+        // O fluxo rápido ("marcar como não cumprido") não tem o número na mão:
+        // calcula da produção confirmada da semana, para não gravar nulo e
+        // esconder o avanço do PPC. A correção explícita continua valendo.
+        const inicioSemana = anterior.weekStart instanceof Date
+          ? new Date(anterior.weekStart)
+          : new Date(`${anterior.weekStart}T00:00:00Z`);
+        const fimSemana = new Date(inicioSemana);
+        fimSemana.setUTCDate(fimSemana.getUTCDate() + 6);
+        fimSemana.setUTCHours(23, 59, 59, 999);
+        const conds = [
+          eq(productionEntries.projectId, input.projectId),
+          eq(productionEntries.activityId, anterior.activityId),
+          eq(productionEntries.status, "confirmada"),
+          eq(productionEntries.exemplo, 0),
+          gte(productionEntries.productionDate, inicioSemana),
+          lte(productionEntries.productionDate, fimSemana),
+        ];
+        if (anterior.teamId) conds.push(eq(productionEntries.teamId, anterior.teamId));
+        if (anterior.frontId) conds.push(eq(productionEntries.frontId, anterior.frontId));
+        const [executadoRow] = await db
+          .select({ total: sql<string>`coalesce(sum(${productionEntries.quantity}), 0)` })
+          .from(productionEntries)
+          .where(and(...conds));
+        const executado = input.executedQuantity == null
+          ? Number(executadoRow?.total ?? 0)
+          : input.executedQuantity;
+        const planejado = Number(anterior.plannedQuantity ?? 0);
+        if (input.status === "concluido" && executado + 0.0001 < planejado)
+          throw badRequest(
+            `Executado (${executado}) está abaixo do planejado (${planejado}); avalie como não cumprido com motivo.`
+          );
+
         const [linha] = await db
           .update(weeklyCommitments)
           .set({
@@ -11549,10 +11590,7 @@ export const appRouter = router({
             // Motivo só existe em não conformidade. Guardar um motivo antigo
             // num compromisso cumprido contaminaria a leitura das causas.
             reason: input.status === "nao_concluido" ? (input.reason ?? null) : null,
-            executedQuantity:
-              input.executedQuantity == null
-                ? null
-                : input.executedQuantity.toFixed(3),
+            executedQuantity: executado.toFixed(3),
             updatedAt: new Date(),
           })
           .where(
