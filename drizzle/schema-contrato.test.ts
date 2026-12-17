@@ -65,6 +65,7 @@ const CONTRATO: Record<string, string[]> = {
     "supplier",
     "updatedAt",
   ],
+  daily_operations: ["assinatura", "activityId", "createdAt", "id", "operationDate", "operationId", "projectId", "productionEntryId", "scheduleUpdateId"],
   error_events: ["commitSha", "codigo", "createdAt", "fingerprint", "id", "mensagem", "metodo", "origem", "rota", "stack", "status", "userId"],
   lob_activity_locations: ["activityId", "createdAt", "finishDate", "id", "plannedQuantity", "projectId", "startDate", "unitId", "updatedAt", "versionId"],
   llm_provider_settings: ["createdAt", "encryptedConfig", "id", "updatedAt", "updatedBy"],
@@ -93,7 +94,7 @@ const CONTRATO: Record<string, string[]> = {
   service_compositions: ["code", "createdAt", "createdBy", "description", "id", "referencePeriod", "sourceCatalogId", "status", "unit", "updatedAt"],
   users: ["createdAt", "email", "id", "lastSignedIn", "loginMethod", "name", "openId", "role", "updatedAt"],
   wbs_nodes: ["acceptanceCriteria", "code", "createdAt", "decompositionBasis", "description", "exclusions", "externalId", "externalUid", "id", "inclusions", "level", "location", "name", "nodeType", "parentId", "plannedDurationDays", "plannedQuantity", "projectId", "responsible", "scopeStatus", "sortOrder", "unit", "updatedAt", "versionId"],
-  weekly_commitments: ["activityId", "createdAt", "createdBy", "executedQuantity", "id", "notes", "plannedQuantity", "projectId", "reason", "responsible", "status", "updatedAt", "weekStart"],
+  weekly_commitments: ["activityId", "createdAt", "createdBy", "executedQuantity", "frontId", "id", "notes", "plannedQuantity", "projectId", "reason", "responsible", "status", "teamId", "updatedAt", "weekStart"],
   work_calendars: ["createdAt", "id", "name", "projectId", "updatedAt", "weekPattern"],
 };
 
@@ -130,7 +131,7 @@ describe("contrato do schema", () => {
     expect(schema.projects.plannedFinish.notNull).toBe(false);
   });
 
-  it("tem as 45 tabelas do contrato", () => {
+  it("tem as 46 tabelas do contrato", () => {
     const nomes = Object.keys(superficie()).sort();
     expect(nomes).toEqual(Object.keys(CONTRATO).sort());
   });
@@ -169,7 +170,9 @@ describe("contrato do schema", () => {
     // 464 -> 488 na medição (measurements + measurement_items).
     // 488 -> 489 no marco do cronograma (is_milestone em schedule_activities).
     // 499 -> 511 no registro persistente de riscos; 513 com pesos físicos; 515 com origem do quantitativo; 516 com vínculo a serviço oficial direto; 517 com evidência dos pesos; 533 com atualizações temporais por atividade; 534 com o prazo lido no documento da obra; 535 com a base do peso físico (hh ou duração).
+    // 535 -> 544 com a operação de dia idempotente (daily_operations: 9 colunas).
+    // 544 -> 546 com equipe/frente no compromisso semanal (2 colunas).
     const total = Object.values(superficie()).reduce((s, c) => s + c.length, 0);
-    expect(total).toBe(535);
+    expect(total).toBe(546);
   });
 });

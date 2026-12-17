@@ -45,6 +45,12 @@ export const registrarDiaInput = z.object({
    * A coluna `production_entries.teamId` já existia; faltava a porta.
    */
   equipeId: z.number().int().positive().nullable().optional(),
+  /**
+   * Idempotência (17/12/2026). O cliente gera a chave antes de enviar e a
+   * reaproveita em retry. Se o servidor já gravou a mesma chave, retorna o
+   * resultado em vez de criar um segundo dia.
+   */
+  operationId: z.string().trim().min(8).max(128).optional(),
 });
 
 export type RegistrarDiaInput = z.infer<typeof registrarDiaInput>;
@@ -81,6 +87,29 @@ export type RelatoDoDia = {
 export type PlanoDoDia =
   | { ok: false; erro: string }
   | { ok: true; lancamento: LancamentoDoDia | null; relato: RelatoDoDia | null };
+
+/**
+ * Assinatura do conteúdo de um registro do dia (17/12/2026).
+ *
+ * A operationId é a chave de idempotência; a assinatura garante que a mesma
+ * chave não possa ser reusada com outro conteúdo. Sem isso, um retry com campo
+ * alterado poderia devolver o registro antigo como se fosse o novo.
+ */
+export function assinaturaRegistroDoDia(input: RegistrarDiaInput): string {
+  return JSON.stringify({
+    projectId: input.projectId,
+    activityId: input.activityId,
+    data: input.data,
+    quantidade: input.quantidade ?? null,
+    unidade: input.unidade ?? null,
+    status: input.status ?? null,
+    previsaoTermino: input.previsaoTermino ?? null,
+    duracaoRestanteDias: input.duracaoRestanteDias ?? null,
+    motivoBloqueio: input.motivoBloqueio ?? null,
+    observacao: input.observacao ?? null,
+    equipeId: input.equipeId ?? null,
+  });
+}
 
 /**
  * Monta os dois registros do dia. `inicioReal` é o primeiro dia com produção

@@ -48,7 +48,7 @@ describe("as migrations constroem um schema utilizavel", () => {
     }
   });
 
-  it("cria as 45 tabelas e os 39 tipos de enum", async () => {
+  it("cria as 46 tabelas e os 39 tipos de enum", async () => {
     const pg = await PGlite.create();
     try {
       for (const sql of migrationsEmDisco()) await aplicarMigrations(pg, sql);
@@ -57,10 +57,10 @@ describe("as migrations constroem um schema utilizavel", () => {
         "SELECT COUNT(*)::int AS n FROM information_schema.tables" +
           " WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
       );
-      // 45, e nao 46. A tabela `__drizzle_migrations` NAO vem de migration: e o
+      // 46, e não 47. A tabela `__drizzle_migrations` não vem de migration: é o
       // migrador que a cria, para registrar o que ja aplicou. Contar ela aqui
       // seria esperar que o arquivo criasse a propria ficha de controle.
-      expect(tabelas.rows[0]!.n).toBe(45);
+      expect(tabelas.rows[0]!.n).toBe(46);
 
       const enums = await pg.query<{ n: number }>(
         "SELECT COUNT(*)::int AS n FROM pg_type t" +

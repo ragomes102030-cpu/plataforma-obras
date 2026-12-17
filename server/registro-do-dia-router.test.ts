@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activityScheduleUpdates, productionEntries, projectAuditEvents, projects, projectPlanVersions, scheduleActivities, users, wbsNodes } from "../drizzle/schema";
+import { activityScheduleUpdates, dailyOperations, productionEntries, productionFronts, productionTeams, projectAuditEvents, projects, projectPlanVersions, scheduleActivities, users, wbsNodes } from "../drizzle/schema";
 import type { TrpcContext } from "./_core/context";
 import { pgliteComSchema } from "./test-helpers/pglite";
 import { hojeNoBrasil } from "./construction/calendario-obra";
@@ -135,5 +135,135 @@ describe("production.registrarDia", () => {
     await expect(caller.production.registrarDia({
       projectId: outraObra!.id, activityId: atividadeId, data: HOJE, quantidade: 1, unidade: "m²",
     })).rejects.toThrow();
+  });
+
+  it("retry com a mesma operationId não duplica produção nem relato", async () => {
+    const entrada = {
+      projectId,
+      activityId: atividadeId,
+      data: HOJE,
+      quantidade: 12,
+      unidade: "m²",
+      status: "em_andamento" as const,
+      previsaoTermino: HOJE,
+      operationId: "op-e2e-0001",
+    };
+
+    const primeiro = await caller.production.registrarDia(entrada);
+    const segundo = await caller.production.registrarDia(entrada);
+
+    expect(segundo.idempotente).toBe(true);
+    expect(segundo.lancamentoId).toBe(primeiro.lancamentoId);
+    expect(segundo.relatoId).toBe(primeiro.relatoId);
+
+    const db = drizzlePglite(pg);
+    const operacoes = await db.select().from(dailyOperations).where(eq(dailyOperations.operationId, "op-e2e-0001"));
+    expect(operacoes).toHaveLength(1);
+    expect(operacoes[0]?.productionEntryId).toBe(primeiro.lancamentoId);
+    expect(operacoes[0]?.scheduleUpdateId).toBe(primeiro.relatoId);
+
+    const producao = await db.select().from(productionEntries).where(eq(productionEntries.projectId, projectId));
+    expect(producao).toHaveLength(1);
+    const relatos = await db.select().from(activityScheduleUpdates).where(eq(activityScheduleUpdates.projectId, projectId));
+    expect(relatos).toHaveLength(1);
+  });
+
+  it("recusa reutilizar operationId com outro conteúdo", async () => {
+    const base = {
+      projectId,
+      activityId: atividadeId,
+      data: HOJE,
+      quantidade: 12,
+      unidade: "m²",
+      status: "em_andamento" as const,
+      previsaoTermino: HOJE,
+      operationId: "op-e2e-conflito",
+    };
+
+    await caller.production.registrarDia(base);
+    await expect(
+      caller.production.registrarDia({ ...base, quantidade: 13, observacao: "conteudo diferente" }),
+    ).rejects.toThrow(/outro conte/);
+  });
+
+  it("dá compromisso próprio por equipe/frente e o PPC conta cada linha", async () => {
+    const db = drizzlePglite(pg);
+    const [equipeA] = await db
+      .insert(productionTeams)
+      .values({ projectId, name: "Pedreiros A", trade: "construção", memberCount: 4 })
+      .returning({ id: productionTeams.id });
+    const [equipeB] = await db
+      .insert(productionTeams)
+      .values({ projectId, name: "Pedreiros B", trade: "construção", memberCount: 3 })
+      .returning({ id: productionTeams.id });
+    const [frente] = await db
+      .insert(productionFronts)
+      .values({ projectId, code: "F1", name: "Frente 1" })
+      .returning({ id: productionFronts.id });
+
+    const primeira = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 50,
+      teamId: equipeA!.id,
+      frontId: frente!.id,
+    });
+    const segunda = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 50,
+      teamId: equipeB!.id,
+    });
+
+    // Editar o mesmo compromisso (mesma atividade/equipe/frente/semana) atualiza
+    // a linha, não cria uma segunda.
+    const atualizada = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 60,
+      teamId: equipeA!.id,
+      frontId: frente!.id,
+    });
+    expect(atualizada.id).toBe(primeira.id);
+
+    await caller.planning.avaliarCompromisso({
+      projectId,
+      commitmentId: primeira.id,
+      status: "concluido",
+      executedQuantity: 50,
+    });
+    await caller.planning.avaliarCompromisso({
+      projectId,
+      commitmentId: segunda.id,
+      status: "nao_concluido",
+      reason: "material",
+      executedQuantity: 10,
+    });
+
+    // Avaliação feita não volta para planejado: o PPC não pode refazer a semana.
+    await expect(
+      caller.planning.avaliarCompromisso({
+        projectId,
+        commitmentId: primeira.id,
+        status: "planejado",
+      }),
+    ).rejects.toThrow(/reabrir/);
+
+    const lookahead = await caller.planning.lookahead({
+      projectId,
+      semanaBase: "2026-10-19",
+      hoje: "2026-10-21",
+    });
+    const semana = lookahead.semanas.find(item => item.inicio === "2026-10-19")!;
+    expect(semana.compromissos).toHaveLength(2);
+    expect(semana.compromissos.map(item => item.teamId)).toEqual(
+      expect.arrayContaining([equipeA!.id, equipeB!.id]),
+    );
+    expect(semana.concluidos).toBe(1);
+    expect(semana.naoConcluidos).toBe(1);
+    expect(semana.ppc).toBe(50);
   });
 });

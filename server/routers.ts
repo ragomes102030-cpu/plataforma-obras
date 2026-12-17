@@ -30,6 +30,7 @@ import {
   agentMemories,
   scheduleActivities,
   activityScheduleUpdates,
+  dailyOperations,
   scheduleDependencies,
   wbsNodes,
   budgetVersions,
@@ -109,7 +110,7 @@ import { sameEapContent } from "./construction/eap-content";
 import { buildInitialEapProposal, preencherQuantidadesDaProposta } from "./construction/eap-proposal";
 import { semearEapDoCatalogo } from "./construction/eap-seeder";
 import { applyEapProposalToDraft, eapProposalInput } from "./construction/eap-proposal-apply";
-import { planejarRegistroDoDia, registrarDiaInput } from "./construction/registro-do-dia";
+import { planejarRegistroDoDia, registrarDiaInput, assinaturaRegistroDoDia } from "./construction/registro-do-dia";
 import { validarQuantidadeDoDia } from "../shared/registro-quantidade";
 import { validarUnidadeDoPlano } from "../shared/unidade-do-plano";
 import { analisarRitmoDaEquipe } from "../shared/lob-ritmo";
@@ -3488,7 +3489,77 @@ export const appRouter = router({
         });
         if (erroDeQuantidade) throw badRequest(erroDeQuantidade);
 
+        const operationId = input.operationId ?? null;
+        const assinatura = operationId ? assinaturaRegistroDoDia(input) : null;
+
+        // Retry do mesmo envio: a chave já existe, o conteúdo é o mesmo e o
+        // servidor devolve o que já gravou. Sem isso, uma resposta perdida em
+        // volta cria um segundo lançamento/relato para o mesmo dia.
+        if (operationId && assinatura) {
+          const [existente] = await db
+            .select({
+              id: dailyOperations.id,
+              assinatura: dailyOperations.assinatura,
+              productionEntryId: dailyOperations.productionEntryId,
+              scheduleUpdateId: dailyOperations.scheduleUpdateId,
+            })
+            .from(dailyOperations)
+            .where(eq(dailyOperations.operationId, operationId))
+            .limit(1);
+          if (existente) {
+            if (existente.assinatura !== assinatura) {
+              throw conflict("Esta operação já foi registrada com outro conteúdo. Use um novo registro.");
+            }
+            return {
+              lancamentoId: existente.productionEntryId,
+              relatoId: existente.scheduleUpdateId,
+              quantidade: plano.lancamento?.quantity ?? null,
+              status: plano.relato?.status ?? null,
+              idempotente: true,
+            };
+          }
+        }
+
         const gravado = await db.transaction(async tx => {
+          let operacaoId: number | null = null;
+          if (operationId && assinatura) {
+            const [operacao] = await tx
+              .insert(dailyOperations)
+              .values({
+                operationId,
+                projectId: input.projectId,
+                activityId: input.activityId,
+                operationDate: input.data,
+                assinatura,
+              })
+              .onConflictDoNothing()
+              .returning({ id: dailyOperations.id });
+            if (operacao) {
+              operacaoId = operacao.id;
+            } else {
+              // Corrida: outro request criou a chave primeiro. Releia e confira.
+              const [existente] = await tx
+                .select({
+                  id: dailyOperations.id,
+                  assinatura: dailyOperations.assinatura,
+                  productionEntryId: dailyOperations.productionEntryId,
+                  scheduleUpdateId: dailyOperations.scheduleUpdateId,
+                })
+                .from(dailyOperations)
+                .where(eq(dailyOperations.operationId, operationId))
+                .limit(1);
+              if (!existente) throw conflict("Não foi possível confirmar a operação de dia.");
+              if (existente.assinatura !== assinatura) {
+                throw conflict("Esta operação já foi registrada com outro conteúdo. Use um novo registro.");
+              }
+              return {
+                lancamentoId: existente.productionEntryId,
+                relatoId: existente.scheduleUpdateId,
+                idempotente: true,
+              };
+            }
+          }
+
           let lancamentoId: number | null = null;
           if (plano.lancamento) {
             // A equipe é validada contra a obra: id de outra obra viraria
@@ -3533,6 +3604,12 @@ export const appRouter = router({
             }).returning({ id: activityScheduleUpdates.id });
             relatoId = linha.id;
           }
+          if (operacaoId != null) {
+            await tx
+              .update(dailyOperations)
+              .set({ productionEntryId: lancamentoId, scheduleUpdateId: relatoId })
+              .where(eq(dailyOperations.id, operacaoId));
+          }
           await tx.insert(projectAuditEvents).values({
             projectId: input.projectId,
             userId: ctx.user.id,
@@ -3549,10 +3626,11 @@ export const appRouter = router({
               motivo: plano.relato?.blockerReason ?? null,
               lancamentoId,
               relatoId,
+              operationId: operationId ?? null,
               at: new Date().toISOString(),
             },
           });
-          return { lancamentoId, relatoId };
+          return { lancamentoId, relatoId, idempotente: Boolean(operationId) };
         });
 
         if (gravado.lancamentoId != null) {
@@ -3564,6 +3642,7 @@ export const appRouter = router({
           relatoId: gravado.relatoId,
           quantidade: plano.lancamento?.quantity ?? null,
           status: plano.relato?.status ?? null,
+          idempotente: gravado.idempotente,
         };
       }),
     createEntries: protectedProcedure      .input(
@@ -11262,6 +11341,10 @@ export const appRouter = router({
           weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data no formato AAAA-MM-DD."),
           plannedQuantity: z.number().min(0).max(1_000_000_000).nullish(),
           responsible: z.string().trim().max(160).nullish(),
+          /** Equipe que assumiu o compromisso. Opcional; lotes antigos podem vir sem. */
+          teamId: z.number().int().positive().nullish(),
+          /** Frente que assumiu o compromisso. Opcional. */
+          frontId: z.number().int().positive().nullish(),
         })
       )
       .mutation(async ({ ctx, input }) => {
@@ -11289,19 +11372,51 @@ export const appRouter = router({
           .limit(1);
         if (!atividade) throw badRequest("Atividade não pertence a esta obra.");
 
+        if (input.teamId != null) {
+          const [equipe] = await db
+            .select({ id: productionTeams.id })
+            .from(productionTeams)
+            .where(
+              and(
+                eq(productionTeams.id, input.teamId),
+                eq(productionTeams.projectId, input.projectId)
+              )
+            )
+            .limit(1);
+          if (!equipe) throw badRequest("A equipe informada não pertence a esta obra.");
+        }
+        if (input.frontId != null) {
+          const [frente] = await db
+            .select({ id: productionFronts.id })
+            .from(productionFronts)
+            .where(
+              and(
+                eq(productionFronts.id, input.frontId),
+                eq(productionFronts.projectId, input.projectId)
+              )
+            )
+            .limit(1);
+          if (!frente) throw badRequest("A frente informada não pertence a esta obra.");
+        }
+
         const weekStart = new Date(`${input.weekStart}T00:00:00Z`);
+        const condicoes = [
+          eq(weeklyCommitments.activityId, input.activityId),
+          eq(weeklyCommitments.weekStart, weekStart),
+          input.teamId == null
+            ? isNull(weeklyCommitments.teamId)
+            : eq(weeklyCommitments.teamId, input.teamId),
+          input.frontId == null
+            ? isNull(weeklyCommitments.frontId)
+            : eq(weeklyCommitments.frontId, input.frontId),
+        ];
         const [existente] = await db
           .select({
             id: weeklyCommitments.id,
             status: weeklyCommitments.status,
           })
           .from(weeklyCommitments)
-          .where(
-            and(
-              eq(weeklyCommitments.activityId, input.activityId),
-              eq(weeklyCommitments.weekStart, weekStart)
-            )
-          )
+          .where(and(...condicoes))
           .limit(1);
 
         if (existente && ["concluido", "nao_concluido"].includes(existente.status))
@@ -11318,21 +11433,33 @@ export const appRouter = router({
             plannedQuantity:
               input.plannedQuantity == null ? null : input.plannedQuantity.toFixed(3),
             responsible: input.responsible ?? null,
+            teamId: input.teamId ?? null,
+            frontId: input.frontId ?? null,
             createdBy: ctx.user.id,
           })
-          .onConflictDoUpdate({
-            target: [weeklyCommitments.activityId, weeklyCommitments.weekStart],
-            set: {
+          .onConflictDoNothing()
+          .returning({ id: weeklyCommitments.id });
+
+        const salvoId = salvo?.id ?? existente?.id;
+        if (!salvoId) throw conflict("Não foi possível salvar o compromisso.");
+
+        if (!salvo) {
+          // Corrida: a chave única ganhou outra requisição. Atualiza a linha existente.
+          await db
+            .update(weeklyCommitments)
+            .set({
               plannedQuantity:
                 input.plannedQuantity == null ? null : input.plannedQuantity.toFixed(3),
               responsible: input.responsible ?? null,
+              teamId: input.teamId ?? null,
+              frontId: input.frontId ?? null,
               status: "planejado",
               reason: null,
               executedQuantity: null,
               updatedAt: new Date(),
-            },
-          })
-          .returning({ id: weeklyCommitments.id });
+            })
+            .where(eq(weeklyCommitments.id, salvoId));
+        }
 
         await db.insert(projectAuditEvents).values({
           projectId: input.projectId,
@@ -11341,14 +11468,16 @@ export const appRouter = router({
             ? "weekly_commitment_updated"
             : "weekly_commitment_created",
           payload: {
-            commitmentId: salvo.id,
+            commitmentId: salvoId,
             activityId: input.activityId,
             weekStart: input.weekStart,
+            teamId: input.teamId ?? null,
+            frontId: input.frontId ?? null,
             at: new Date().toISOString(),
           },
         });
 
-        return { id: salvo.id };
+        return { id: salvoId };
       }),
 
     /**
@@ -11403,6 +11532,15 @@ export const appRouter = router({
           )
           .limit(1);
         if (!anterior) throw notFound("Compromisso não encontrado.");
+
+        // Avaliação feita não volta para "planejado": isso apagaria o histórico
+        // do que não deu e deixaria o PPC refazer a semana sem base. Correção
+        // de resultado (concluído/não cumprido) continua permitida, com auditoria
+        // do `from` para o `to`.
+        if (anterior.status !== "planejado" && input.status === "planejado")
+          throw conflict(
+            "Compromisso já avaliado. Não é possível reabrir para planejado; registre a correção como nova avaliação."
+          );
 
         const [linha] = await db
           .update(weeklyCommitments)

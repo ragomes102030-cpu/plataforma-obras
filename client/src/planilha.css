@@ -5410,6 +5410,32 @@ tr:hover .xl-codigo {
   background:#d9a441;
   border-radius:999px;
 }
+.pl-look-controlo{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 14px;
+  align-items:flex-end;
+  padding:8px 0 10px;
+  border-bottom:1px solid #eef1f4;
+  margin-bottom:6px;
+}
+.pl-look-controlo label{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  font-size:9px;
+  color:#7b8ea0;
+}
+.pl-look-controlo select,
+.pl-look-controlo input{
+  min-width:150px;
+  padding:5px 7px;
+  border:1px solid #d8dee5;
+  border-radius:4px;
+  font-size:12px;
+  background:#fff;
+  color:#334155;
+}
 .pl-look-tabela{
   overflow-x:auto;
   margin-bottom:10px;
@@ -5438,6 +5464,12 @@ tr:hover .xl-codigo {
   text-align:right;
   font-variant-numeric:tabular-nums;
   white-space:nowrap;
+}
+.pl-look-equipe{
+  display:block;
+  color:#465b70;
+  font-size:8px;
+  line-height:1.25;
 }
 .pl-look-vazio{
   padding:14px 8px;

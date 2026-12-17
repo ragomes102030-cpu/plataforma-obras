@@ -101,6 +101,11 @@ export type LookaheadCommitment = {
   plannedQuantity: number | null;
   executedQuantity: number | null;
   responsible: string | null;
+  /** Equipe/frente que assumiram o compromisso (opcional em lotes antigos). */
+  teamId: number | null;
+  frontId: number | null;
+  teamName: string | null;
+  frontName: string | null;
 };
 
 export type LookaheadInput = {
@@ -136,6 +141,10 @@ export type CompromissoNaSemana = {
   plannedQuantity: number | null;
   executedQuantity: number | null;
   responsible: string | null;
+  teamId: number | null;
+  frontId: number | null;
+  teamName: string | null;
+  frontName: string | null;
   avaliado: boolean;
 };
 
@@ -266,6 +275,10 @@ export function computeLookahead(input: LookaheadInput): LookaheadResult {
         plannedQuantity: compromisso.plannedQuantity,
         executedQuantity: compromisso.executedQuantity,
         responsible: compromisso.responsible,
+        teamId: compromisso.teamId,
+        frontId: compromisso.frontId,
+        teamName: compromisso.teamName,
+        frontName: compromisso.frontName,
         avaliado:
           compromisso.status === "concluido" ||
           compromisso.status === "nao_concluido",

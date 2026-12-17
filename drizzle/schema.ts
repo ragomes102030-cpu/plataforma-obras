@@ -618,6 +618,27 @@ export const activityScheduleUpdates = pgTable(
   ]
 );
 
+export const dailyOperations = pgTable(
+  "daily_operations",
+  {
+    id: integer("id").generatedByDefaultAsIdentity().primaryKey(),
+    /** Chave gerada no cliente; impede retry/duplo toque de criar dois dias. */
+    operationId: varchar("operationId", { length: 128 }).notNull(),
+    projectId: integer("projectId").notNull().references(() => projects.id),
+    activityId: integer("activityId").notNull().references(() => scheduleActivities.id),
+    operationDate: date("operationDate", { mode: "string" }).notNull(),
+    /** Assinatura do conteúdo; o mesmo operationId com outra data é erro, não nova entrada. */
+    assinatura: varchar("assinatura", { length: 512 }).notNull(),
+    productionEntryId: integer("productionEntryId").references(() => productionEntries.id),
+    scheduleUpdateId: integer("scheduleUpdateId").references(() => activityScheduleUpdates.id),
+    createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
+  },
+  table => [
+    uniqueIndex("daily_operations_operation_id_uq").on(table.operationId),
+    index("daily_operations_project_date_idx").on(table.projectId, table.operationDate),
+  ]
+);
+
 export const wbsNodes = pgTable(
   "wbs_nodes",
   {
@@ -1113,6 +1134,10 @@ export const weeklyCommitments = pgTable(
     activityId: integer("activityId")
       .notNull()
       .references(() => scheduleActivities.id),
+    /** Equipe que assumiu o compromisso. Opcional para compatibilidade com lotes antigos. */
+    teamId: integer("teamId").references(() => productionTeams.id),
+    /** Frente que assumiu o compromisso. Opcional, para o mesmo motivo. */
+    frontId: integer("frontId").references(() => productionFronts.id),
     weekStart: timestamp("weekStart", { withTimezone: true }).notNull(),
     /** Quanto se comprometeu entregar, na unidade da atividade. Opcional. */
     plannedQuantity: numeric("plannedQuantity", { precision: 14, scale: 3 }),
@@ -1129,12 +1154,15 @@ export const weeklyCommitments = pgTable(
   table => [
     index("weekly_commitments_project_week_idx").on(table.projectId, table.weekStart),
     index("weekly_commitments_activity_idx").on(table.activityId),
-    // A mesma atividade é comprometida uma vez por semana. Duas linhas seriam
-    // dois votos no PPC.
-    uniqueIndex("weekly_commitments_activity_week_uq").on(
-      table.activityId,
-      table.weekStart
-    ),
+    // A mesma atividade/equipe/frente é comprometida uma vez por semana.
+    // Sem equipe/frente, a chave usa 0 e não gera dois votos no PPC.
+    uniqueIndex("weekly_commitments_scope_uq")
+      .on(
+        table.activityId,
+        table.weekStart,
+        drizzleSql`coalesce(${table.teamId}, 0)`,
+        drizzleSql`coalesce(${table.frontId}, 0)`
+      ),
     check(
       "weekly_commitments_week_starts_monday",
       // `at time zone 'UTC'` é obrigatório: `extract` sobre `timestamptz` usa o

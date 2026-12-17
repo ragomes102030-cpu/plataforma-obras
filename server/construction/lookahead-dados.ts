@@ -2,6 +2,8 @@ import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import {
   planningConstraints,
   productionEntries,
+  productionFronts,
+  productionTeams,
   projects,
   scheduleActivities,
   weeklyCommitments,
@@ -203,24 +205,42 @@ export async function coletarDadosLookahead(
   // semana ENCERRADA. Carregando só da semana corrente em diante, a média do
   // PPC nunca tinha o que medir.
   const compromissos = await db
-    .select({
-      id: weeklyCommitments.id,
-      activityId: weeklyCommitments.activityId,
-      weekStart: weeklyCommitments.weekStart,
-      status: weeklyCommitments.status,
-      reason: weeklyCommitments.reason,
-      plannedQuantity: weeklyCommitments.plannedQuantity,
-      executedQuantity: weeklyCommitments.executedQuantity,
-      responsible: weeklyCommitments.responsible,
-    })
-    .from(weeklyCommitments)
-    .where(
-      and(
-        eq(weeklyCommitments.projectId, projectId),
-        gte(weeklyCommitments.weekStart, new Date(`${somarDias(base, -84)}T00:00:00Z`)),
-        lte(weeklyCommitments.weekStart, new Date(`${somarDias(base, 27)}T00:00:00Z`))
+      .select({
+        id: weeklyCommitments.id,
+        activityId: weeklyCommitments.activityId,
+        weekStart: weeklyCommitments.weekStart,
+        status: weeklyCommitments.status,
+        reason: weeklyCommitments.reason,
+        plannedQuantity: weeklyCommitments.plannedQuantity,
+        executedQuantity: weeklyCommitments.executedQuantity,
+        responsible: weeklyCommitments.responsible,
+        teamId: weeklyCommitments.teamId,
+        frontId: weeklyCommitments.frontId,
+        teamName: productionTeams.name,
+        frontName: productionFronts.name,
+      })
+      .from(weeklyCommitments)
+      .leftJoin(
+        productionTeams,
+        and(
+          eq(productionTeams.id, weeklyCommitments.teamId),
+          eq(productionTeams.projectId, projectId),
+        ),
       )
-    );
+      .leftJoin(
+        productionFronts,
+        and(
+          eq(productionFronts.id, weeklyCommitments.frontId),
+          eq(productionFronts.projectId, projectId),
+        ),
+      )
+      .where(
+        and(
+          eq(weeklyCommitments.projectId, projectId),
+          gte(weeklyCommitments.weekStart, new Date(`${somarDias(base, -84)}T00:00:00Z`)),
+          lte(weeklyCommitments.weekStart, new Date(`${somarDias(base, 27)}T00:00:00Z`)),
+        ),
+      );
 
   // Compromisso nasce preso a um id de atividade. Quando o plano é reaberto as
   // atividades ganham ids novos e o compromisso antigo deixa de casar — foi o
@@ -263,6 +283,10 @@ export async function coletarDadosLookahead(
     executedQuantity:
       compromisso.executedQuantity === null ? null : Number(compromisso.executedQuantity),
     responsible: compromisso.responsible,
+    teamId: compromisso.teamId ?? null,
+    frontId: compromisso.frontId ?? null,
+    teamName: compromisso.teamName ?? null,
+    frontName: compromisso.frontName ?? null,
     }));
 
   return {
