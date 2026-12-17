@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activityScheduleUpdates, dailyOperations, productionEntries, productionFronts, productionTeams, projectAuditEvents, projects, projectPlanVersions, scheduleActivities, users, wbsNodes } from "../drizzle/schema";
+import { activityScheduleUpdates, dailyOperations, productionEntries, productionFronts, productionTeams, projectAuditEvents, projects, projectPlanVersions, scheduleActivities, users, wbsNodes, weeklyCommitments } from "../drizzle/schema";
 import type { TrpcContext } from "./_core/context";
 import { pgliteComSchema } from "./test-helpers/pglite";
 import { hojeNoBrasil } from "./construction/calendario-obra";
@@ -232,15 +232,15 @@ describe("production.registrarDia", () => {
     await caller.planning.avaliarCompromisso({
       projectId,
       commitmentId: primeira.id,
-      status: "concluido",
+      status: "nao_concluido",
+      reason: "material",
       executedQuantity: 50,
     });
     await caller.planning.avaliarCompromisso({
       projectId,
       commitmentId: segunda.id,
-      status: "nao_concluido",
-      reason: "material",
-      executedQuantity: 10,
+      status: "concluido",
+      executedQuantity: 50,
     });
 
     // Avaliação feita não volta para planejado: o PPC não pode refazer a semana.
@@ -265,5 +265,64 @@ describe("production.registrarDia", () => {
     expect(semana.concluidos).toBe(1);
     expect(semana.naoConcluidos).toBe(1);
     expect(semana.ppc).toBe(50);
+  });
+
+  it("preenche o executado pelo lançamento da semana e recusa concluir abaixo do planejado", async () => {
+    const db = drizzlePglite(pg);
+    const [equipeA] = await db.insert(productionTeams)
+      .values({ projectId, name: "Pedreiros Exec A", trade: "construção", memberCount: 3 })
+      .returning({ id: productionTeams.id });
+    const [equipeB] = await db.insert(productionTeams)
+      .values({ projectId, name: "Pedreiros Exec B", trade: "construção", memberCount: 2 })
+      .returning({ id: productionTeams.id });
+    const [frente] = await db.insert(productionFronts)
+      .values({ projectId, code: "F9", name: "Frente 9" })
+      .returning({ id: productionFronts.id });
+
+    await db.insert(productionEntries).values({
+      projectId,
+      activityId: atividadeId,
+      teamId: equipeA!.id,
+      frontId: frente!.id,
+      productionDate: new Date("2026-10-20T12:00:00Z"),
+      quantity: "10.000",
+      measurementUnit: "m²",
+      status: "confirmada",
+      exemplo: 0,
+    });
+
+    const comExecucao = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 50,
+      teamId: equipeA!.id,
+      frontId: frente!.id,
+    });
+    await caller.planning.avaliarCompromisso({
+      projectId,
+      commitmentId: comExecucao.id,
+      status: "nao_concluido",
+      reason: "material",
+    });
+
+    const [salvo] = await db.select().from(weeklyCommitments).where(eq(weeklyCommitments.id, comExecucao.id));
+    expect(Number(salvo.executedQuantity)).toBe(10);
+
+    const semExecucao = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 50,
+      teamId: equipeB!.id,
+      frontId: frente!.id,
+    });
+    await expect(
+      caller.planning.avaliarCompromisso({
+        projectId,
+        commitmentId: semExecucao.id,
+        status: "concluido",
+      }),
+    ).rejects.toThrow(/abaixo do planejado/);
   });
 });
