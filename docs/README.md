@@ -41,6 +41,7 @@
 | [GUIA-PLANEJAMENTO-POR-SERVICOS.md](GUIA-PLANEJAMENTO-POR-SERVICOS.md) | Primeiro uso: organizar serviços, calcular prazo e acompanhar a execução sem orçamento |
 | [CPM-NATIVO.md](CPM-NATIVO.md) | Caminho crítico nativo |
 | [LOOKAHEAD-PPC.md](LOOKAHEAD-PPC.md) | Lookahead de 4 semanas, restrições e PPC (Last Planner) |
+| [PLAN-FINALIZACAO-ACOMPANHAMENTO-DIARIO.md](PLAN-FINALIZACAO-ACOMPANHAMENTO-DIARIO.md) | Plano de fechamento para acompanhamento diário confiável de uma obra real |
 | [MEDICAO-FATURAMENTO.md](MEDICAO-FATURAMENTO.md) | Medição, faturamento e curva de desembolso (ciclo planeja → executa → mede → recebe) |
 | [BUSINESS_RULES.md](BUSINESS_RULES.md) | Regras de negócio da obra |
 | [EAP-POLITICA-DECOMPOSICAO.md](EAP-POLITICA-DECOMPOSICAO.md) | Política de decomposição da EAP |

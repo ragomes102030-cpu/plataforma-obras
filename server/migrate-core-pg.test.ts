@@ -236,7 +236,7 @@ describe("as MIGRATIONS REAIS sao reconhecidas", () => {
         if (alvo && alvo.tipo in conta) conta[alvo.tipo as keyof typeof conta] += 1;
       }
     }
-    expect(conta).toEqual({ table: 45, type: 39, trigger: 31 });
+    expect(conta).toEqual({ table: 46, type: 39, trigger: 31 });
   });
 });
 
@@ -323,8 +323,8 @@ describe("aplicarMigracoes num banco vazio", () => {
         "SELECT COUNT(*)::int AS n FROM information_schema.tables" +
           " WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
       );
-      // 45 tabelas do schema + a de registro.
-      expect(tabelas.rows[0]!.n).toBe(46);
+      // 46 tabelas do schema + a de registro.
+      expect(tabelas.rows[0]!.n).toBe(47);
     } finally {
       await pg.close();
     }

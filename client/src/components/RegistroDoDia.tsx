@@ -23,6 +23,66 @@ const dataBr = (iso: string | null | undefined) =>
 const formatarQuantidade = (valor: number) =>
   valor.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 
+type OperacaoGuardada = { id: string; assinatura: string };
+
+const chaveOperacao = (projetoId: number, atividadeId: number | null, data: string) =>
+  `arq:operacao-dia:${projetoId}:${atividadeId ?? "nenhuma"}:${data}`;
+
+function lerOperacao(chave: string): OperacaoGuardada | null {
+  try {
+    const bruto = sessionStorage.getItem(chave);
+    if (!bruto) return null;
+    const valor = JSON.parse(bruto) as Partial<OperacaoGuardada>;
+    if (typeof valor.id === "string" && typeof valor.assinatura === "string") return valor as OperacaoGuardada;
+  } catch {
+    // sessionStorage indisponível (modo privado, cookie bloqueado): segue sem memória.
+  }
+  return null;
+}
+
+function gravarOperacao(chave: string, operacao: OperacaoGuardada) {
+  try {
+    sessionStorage.setItem(chave, JSON.stringify(operacao));
+  } catch {
+    // Não bloqueia o registro; o retry pode gerar nova chave.
+  }
+}
+
+function limparOperacao(chave: string) {
+  try {
+    sessionStorage.removeItem(chave);
+  } catch {
+    // ignorar
+  }
+}
+
+function assinaturaRegistroCliente(dados: {
+  projectId: number;
+  activityId: number;
+  data: string;
+  quantidade: number | null;
+  unidade: string | null;
+  status: string | null;
+  previsaoTermino: string | null;
+  motivoBloqueio: string | null;
+  observacao: string | null;
+  equipeId: number | null;
+}): string {
+  return JSON.stringify({
+    projectId: dados.projectId,
+    activityId: dados.activityId,
+    data: dados.data,
+    quantidade: dados.quantidade,
+    unidade: dados.unidade,
+    status: dados.status,
+    previsaoTermino: dados.previsaoTermino,
+    duracaoRestanteDias: null,
+    motivoBloqueio: dados.motivoBloqueio,
+    observacao: dados.observacao,
+    equipeId: dados.equipeId,
+  });
+}
+
 const ESTADOS = [
   { valor: "em_andamento", rotulo: "Em andamento", dica: "Precisa da previsão de término" },
   { valor: "concluida", rotulo: "Concluí", dica: "Fecha o serviço no dia do registro" },
@@ -135,6 +195,7 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
           (atual ?? []).map(item =>
             item.id === idProvisorio ? ({ ...item, id: idReal, provisorio: false } as LancamentoDaLista) : item));
       }
+      limparOperacao(chaveOperacao(projetoId, _entrada.activityId, _entrada.data));
       const partes: string[] = [];
       if (resultado.lancamentoId != null) partes.push("produção registrada");
       if (resultado.relatoId != null) partes.push("relato de prazo registrado");
@@ -198,6 +259,24 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
   // Erro derivado da data corrente: aparece ao digitar data futura e some
   // sozinho quando a data é corrigida, sem precisar enviar.
   const erroDataFutura = data > hoje;
+  // Duplicata óbvia: mesmo serviço, mesmo dia, mesma equipe e mesma quantidade
+  // já lançada. Avisa, mas não trava: às vezes duas equipes com o mesmo nome e
+  // a mesma rama executam a mesma rama no mesmo dia; quem sabe a obra é o
+  // campo de equipe/frente, e ele está visível para conferir.
+  const quantidadeDigitada = quantidade.trim() ? Number(quantidade.replace(",", ".")) : null;
+  const duplicata = Boolean(
+    selecionada
+    && quantidadeDigitada != null
+    && (lancamentos.data ?? []).some(lancamento => {
+      if (lancamento.status !== "confirmada") return false;
+      if (Number(lancamento.exemplo ?? 0) === 1) return false;
+      if (Number(lancamento.id) < 0) return false;
+      if (Number(lancamento.activityId) !== selecionada.id) return false;
+      if (new Date(lancamento.productionDate).toISOString().slice(0, 10) !== data) return false;
+      if ((lancamento.teamId ?? null) !== (equipeId ?? null)) return false;
+      return Math.abs(Number(lancamento.quantity) - quantidadeDigitada) < 0.001;
+    })
+  );
   const podeEnviar = Boolean(
     selecionada
     && !semUnidade
@@ -370,23 +449,47 @@ export function RegistroDoDia({ projetoId }: { projetoId: number }) {
           disabled={!podeEnviar}
           onClick={() => {
             if (!selecionada) return;
-            registrar.mutate({
+            const quantidadeNumerica = quantidade.trim() ? Number(quantidade.replace(",", ".")) : null;
+            const payload = {
               projectId: projetoId,
               activityId: selecionada.id,
               data,
-              quantidade: quantidade.trim() ? Number(quantidade.replace(",", ".")) : null,
+              quantidade: quantidadeNumerica,
               unidade: selecionada.unidade || null,
               status: estado || null,
               previsaoTermino: estado === "em_andamento" ? previsao || null : null,
               motivoBloqueio: estado === "bloqueada" ? motivo || null : null,
               observacao: observacao.trim() || null,
               equipeId,
-            });
+            };
+            const assinatura = assinaturaRegistroCliente(payload);
+            const chave = chaveOperacao(projetoId, selecionada.id, data);
+            const guardada = lerOperacao(chave);
+            const operationId =
+              guardada && guardada.assinatura === assinatura
+                ? guardada.id
+                : (() => {
+                    const nova: OperacaoGuardada = {
+                      id:
+                        globalThis.crypto?.randomUUID?.() ??
+                        `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                      assinatura,
+                    };
+                    gravarOperacao(chave, nova);
+                    return nova.id;
+                  })();
+            registrar.mutate({ ...payload, operationId });
           }}
         >
           <ClipboardCheck size={14} aria-hidden="true" />
           {registrar.isPending ? "Registrando…" : "Registrar o dia"}
         </button>
+        {duplicata && (
+          <p className="rdd-feedback rdd-feedback-aviso" role="alert">
+            Já existe um lançamento confirmado do mesmo serviço, dia e equipe com
+            a mesma quantidade. Confira se não é duplicata antes de registrar.
+          </p>
+        )}
       </div>
 
       {semUnidade && (

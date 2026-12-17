@@ -185,6 +185,49 @@ describe("PPC — o número que não pode mentir", () => {
     expect(resultado.alertas.some(a => a.includes("ainda sem avaliação"))).toBe(true);
   });
 
+  it("conta compromissos separados da mesma atividade por equipe e frente", () => {
+    const resultado = computeLookahead(
+      entrada({
+        compromissos: [
+          compromisso({
+            id: 1,
+            activityId: 1,
+            weekStartIso: "2026-10-19",
+            status: "concluido",
+            teamId: 10,
+            frontId: 20,
+          }),
+          compromisso({
+            id: 2,
+            activityId: 1,
+            weekStartIso: "2026-10-19",
+            status: "nao_concluido",
+            reason: "material",
+            teamId: 11,
+            frontId: null,
+          }),
+          compromisso({
+            id: 3,
+            activityId: 1,
+            weekStartIso: "2026-10-19",
+            status: "nao_concluido",
+            reason: "mao_de_obra",
+            teamId: null,
+            frontId: 21,
+          }),
+        ],
+      })
+    );
+
+    const corrente = resultado.semanas[2]!;
+    expect(corrente.compromissos).toHaveLength(3);
+    expect(corrente.concluidos).toBe(1);
+    expect(corrente.naoConcluidos).toBe(2);
+    expect(corrente.ppc).toBe(33.3);
+    // Três votos, um cumprido: 33,3%. Se a atividade fosse um único voto, o
+    // resultado seria 100% ou 0% dependendo do que sobrasse.
+  });
+
   it("não conta compromisso cancelado como falha nem como sucesso", () => {
     const resultado = computeLookahead(
       entrada({

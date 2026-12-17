@@ -86,6 +86,12 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
   const [restricaoDescricao, setRestricaoDescricao] = useState("");
   const [restricaoResponsavel, setRestricaoResponsavel] = useState("");
   const [restricaoPrazo, setRestricaoPrazo] = useState("");
+  const [equipeId, setEquipeId] = useState<number | null>(null);
+  const [frenteId, setFrenteId] = useState<number | null>(null);
+  const [quantidadeCompromisso, setQuantidadeCompromisso] = useState("");
+
+  const equipes = trpc.production.teams.useQuery({ projectId: projetoId });
+  const frontes = trpc.production.fronts.useQuery({ projectId: projetoId });
 
   // `hoje` vai no fuso do navegador: no servidor (Render) é UTC, e às 22h daqui
   // já seria "amanhã" lá — a semana corrente mudaria de lugar.
@@ -158,12 +164,25 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
 
   const comprometer = (activityId: number) => {
     if (!semana) return;
+    if (!equipeId && !frenteId) {
+      setMensagem("Informe a equipe ou a frente que vai assumir o compromisso.");
+      return;
+    }
+    const quantidade = quantidadeCompromisso.trim()
+      ? Number(quantidadeCompromisso.replace(",", "."))
+      : null;
+    if (quantidade != null && (!Number.isFinite(quantidade) || quantidade < 0)) {
+      setMensagem("Quantidade do compromisso inválida.");
+      return;
+    }
     salvarCompromisso.mutate({
       projectId: projetoId,
       activityId,
       weekStart: semana.inicio,
-      plannedQuantity: null,
+      plannedQuantity: quantidade,
       responsible: null,
+      teamId: equipeId,
+      frontId: frenteId,
     });
   };
 
@@ -263,6 +282,11 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
               alerta={semana.naoConcluidos > 0}
             />
             <Kpi
+              titulo="Avaliados"
+              valor={String(semana.concluidos + semana.naoConcluidos)}
+              alerta={semana.concluidos + semana.naoConcluidos < 10}
+            />
+            <Kpi
               titulo="Sem avaliação"
               valor={String(semana.pendentes)}
               alerta={semana.pendentes > 0}
@@ -301,6 +325,48 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
           )}
 
           <div className="pl-look-tabela">
+            <div className="pl-look-controlo">
+              <label>
+                Equipe
+                <select
+                  value={equipeId ?? ""}
+                  onChange={evento => setEquipeId(evento.target.value ? Number(evento.target.value) : null)}
+                >
+                  <option value="">— escolher —</option>
+                  {(equipes.data ?? []).map(equipe => (
+                    <option key={equipe.id} value={equipe.id}>
+                      {equipe.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Frente
+                <select
+                  value={frenteId ?? ""}
+                  onChange={evento => setFrenteId(evento.target.value ? Number(evento.target.value) : null)}
+                >
+                  <option value="">— escolher —</option>
+                  {(frontes.data ?? []).map(frente => (
+                    <option key={frente.id} value={frente.id}>
+                      {frente.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Quantidade
+                <input
+                  inputMode="decimal"
+                  value={quantidadeCompromisso}
+                  onChange={evento => setQuantidadeCompromisso(evento.target.value)}
+                  placeholder="opcional"
+                />
+              </label>
+              <span className="pl-look-mini">
+                Compromisso por equipe/frente e semana. Use “—” quando não houver uma das duas.
+              </span>
+            </div>
             <table>
               <thead>
                 <tr>
@@ -343,18 +409,15 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                       )}
                     </td>
                     <td>
-                      {atividade.comprometida ? (
-                        <span className="pl-look-mini">comprometida</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="pl-look-link"
-                          onClick={() => comprometer(atividade.id)}
-                          disabled={salvarCompromisso.isPending}
-                        >
-                          <Plus size={12} /> comprometer
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="pl-look-link"
+                        onClick={() => comprometer(atividade.id)}
+                        disabled={salvarCompromisso.isPending}
+                      >
+                        <Plus size={12} />{" "}
+                        {atividade.comprometida ? "comprometer nova" : "comprometer"}
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -392,7 +455,15 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                         {atividade?.wbsCode ? `${atividade.wbsCode} — ` : ""}
                         {atividade?.name ?? `Atividade ${compromisso.activityId}`}
                       </td>
-                      <td>{compromisso.responsible ?? "—"}</td>
+                      <td>
+                        {compromisso.teamName || compromisso.frontName ? (
+                          <span className="pl-look-equipe">
+                            {compromisso.teamName ?? "—"} · {compromisso.frontName ?? "—"}
+                          </span>
+                        ) : (
+                          compromisso.responsible ?? "—"
+                        )}
+                      </td>
                       <td className="pl-look-num">{compromisso.plannedQuantity ?? "—"}</td>
                       <td className="pl-look-num">{compromisso.executedQuantity ?? "—"}</td>
                       <td>

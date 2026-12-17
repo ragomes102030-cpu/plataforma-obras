@@ -66,6 +66,16 @@ export const CONSULTA_POR_TIPO = {
       " WHERE schemaname = current_schema() AND tablename = $1 AND indexname = $2",
     params: alvo => [alvo.tabela, alvo.nome],
   },
+  index_absent: {
+    // DROP INDEX não informa a tabela: confere se o nome não existe em nenhuma
+    // tabela do schema. Nomes de índice são únicos por schema na prática, e a
+    // migration 0033 troca a chave única do compromisso sem deixar a antiga
+    // sendo exigida de volta pela verificação.
+    sql:
+      "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM pg_indexes" +
+      " WHERE schemaname = current_schema() AND indexname = $1)",
+    params: alvo => [alvo.nome],
+  },
   type: {
     // Alvo novo desta porta. `CREATE TYPE` cria um tipo nomeado no schema, e a
     // coluna que o usa só existe se o tipo existir. Sem esta conferência, um
@@ -145,9 +155,26 @@ export async function verificarSeDdlEstaNoBanco({ conn, migrations, jaAplicado }
   const marcadas = migrations.filter(m => m.folderMillis <= jaAplicado);
   const pendentes = [];
 
+  // O mesmo índice pode ser DROPado numa migration posterior e recriado com
+  // outra definição (0006 troca a definição; 0033 troca a chave única). A
+  // migration antiga não deve cobrar o objeto que a posterior substituiu:
+  // só a última declaração de cada nome é conferida contra o banco.
+  const ultimaAlteracaoIndice = new Map();
+  for (const m of marcadas) {
+    for (const stmt of m.sql) {
+      const limpo = semComentarios(stmt);
+      if (!limpo) continue;
+      const alvo = alvoDoStatement(limpo);
+      if (!alvo) continue;
+      if (alvo.tipo === "index" || alvo.tipo === "index_absent")
+        ultimaAlteracaoIndice.set(alvo.nome, m.folderMillis);
+    }
+  }
+
   for (const m of marcadas) {
     const faltando = [];
-    const alvos = [];
+    const alvosNaoIndice = [];
+    const indicesFinais = new Map();
     const indiceDeConstraint = new Map();
 
     for (const stmt of m.sql) {
@@ -177,21 +204,34 @@ export async function verificarSeDdlEstaNoBanco({ conn, migrations, jaAplicado }
       // estado FINAL do objeto, não exigir simultaneamente que ele esteja
       // ausente (DROP) e presente (ADD). Na execução, cada statement continua
       // usando seu próprio alvo para que retries sejam seguros.
-      if (alvo.tipo === "constraint" || alvo.tipo === "constraint_absent") {
+      if (alvo.tipo === "index" || alvo.tipo === "index_absent") {
+        // Se uma migration posterior trocou esse índice, ela é que responde pelo
+        // estado final; a antiga não deve cobrar o objeto substituído.
+        if (ultimaAlteracaoIndice.get(alvo.nome) !== m.folderMillis) continue;
+        indicesFinais.set(alvo.nome, alvo.tipo === "index"
+          ? { tipo: "index", tabela: alvo.tabela, nome: alvo.nome }
+          : { tipo: "index_absent", nome: alvo.nome });
+      } else if (alvo.tipo === "constraint" || alvo.tipo === "constraint_absent") {
         const chave = `${alvo.tabela}:${alvo.nome}`;
         const indiceExistente = indiceDeConstraint.get(chave);
         if (indiceExistente === undefined) {
-          indiceDeConstraint.set(chave, alvos.length);
-          alvos.push(alvo);
+          indiceDeConstraint.set(chave, alvosNaoIndice.length);
+          alvosNaoIndice.push(alvo);
         } else {
-          alvos[indiceExistente] = alvo;
+          alvosNaoIndice[indiceExistente] = alvo;
         }
       } else {
-        alvos.push(alvo);
+        alvosNaoIndice.push(alvo);
       }
     }
 
-    for (const alvo of alvos) if (!(await jaExiste(alvo))) faltando.push(alvo);
+    const alvos = [...alvosNaoIndice, ...indicesFinais.values()];
+
+    for (const alvo of alvos) {
+      // `index_absent` usa a mesma convenção: a query devolve uma linha quando
+      // o índice NÃO existe, que é o estado desejado da migration 0033.
+      if (!(await jaExiste(alvo))) faltando.push(alvo);
+    }
 
     if (faltando.length > 0) pendentes.push({ folderMillis: m.folderMillis, faltando });
   }
@@ -246,6 +286,15 @@ export function alvoDoStatement(stmt) {
   );
   if (dropConstraint)
     return { tipo: "constraint_absent", tabela: dropConstraint[1] ?? dropConstraint[2], nome: dropConstraint[3] };
+
+  // `DROP INDEX` precisa ser conferido como alvo ausente. Sem isso a
+  // migration 0033 (que troca a chave única do compromisso) parecia faltar o
+  // índice antigo e o deploy tentava recriá-lo.
+  const dropIndex = stmt.match(
+    /^\s*DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))\s*;/i
+  );
+  if (dropIndex)
+    return { tipo: "index_absent", nome: dropIndex[1] ?? dropIndex[2] };
 
   const criarIndex = stmt.match(
     /^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+|IF\s+NOT\s+EXISTS\s+)?"([^"]+)"\s+ON\s+(?:ONLY\s+)?"([^"]+)"/i

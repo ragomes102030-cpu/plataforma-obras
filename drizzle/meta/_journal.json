@@ -223,6 +223,20 @@
       "when": 1796661477627,
       "tag": "0031_activity_physical_weight_basis",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797509514513,
+      "tag": "0032_daily_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0033_commitments_team_front",
+      "breakpoints": true
     }
   ],
   "version": "7",
