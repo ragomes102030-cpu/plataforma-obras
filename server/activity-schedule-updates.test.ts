@@ -224,3 +224,31 @@ describe("acompanhamento temporal por atividade", () => {
     expect((await caller.planning.readiness({ projectId: project.id })).dominios.linhaDeBalanco.bloqueios.map(item => item.codigo)).toContain("LOB_ATIVIDADES_SEM_UNIDADE");
   });
 });
+
+describe("auditor de integridade e versão do plano", () => {
+  it("ignora relato duplicado de atividade em versão substituída", async () => {
+    const { db, owner, project, oldActivity, caller } = await preparar();
+    await db.insert(activityScheduleUpdates).values([
+      { projectId: project.id, activityId: oldActivity.id, versionId: oldActivity.versionId, positionDate: "2026-12-04", status: "em_andamento", authorUserId: owner.id },
+      { projectId: project.id, activityId: oldActivity.id, versionId: oldActivity.versionId, positionDate: "2026-12-04", status: "nao_iniciada", authorUserId: owner.id },
+    ]);
+
+    const auditoria = await caller.planning.integridade({ projectId: project.id });
+    expect(auditoria.achados.find(achado => achado.tipo === "relato_duplicado")).toBeUndefined();
+  });
+
+  it("acusa relato duplicado em atividade da versão atual", async () => {
+    const { db, owner, project, oldActivity, currentActivity, caller } = await preparar();
+    await db.insert(activityScheduleUpdates).values([
+      { projectId: project.id, activityId: oldActivity.id, versionId: oldActivity.versionId, positionDate: "2026-12-04", status: "em_andamento", authorUserId: owner.id },
+      { projectId: project.id, activityId: oldActivity.id, versionId: oldActivity.versionId, positionDate: "2026-12-04", status: "nao_iniciada", authorUserId: owner.id },
+      { projectId: project.id, activityId: currentActivity.id, versionId: currentActivity.versionId, positionDate: "2026-12-04", status: "em_andamento", authorUserId: owner.id },
+      { projectId: project.id, activityId: currentActivity.id, versionId: currentActivity.versionId, positionDate: "2026-12-04", status: "nao_iniciada", authorUserId: owner.id },
+    ]);
+
+    const auditoria = await caller.planning.integridade({ projectId: project.id });
+    const duplicado = auditoria.achados.find(achado => achado.tipo === "relato_duplicado");
+    expect(duplicado).toBeDefined();
+    expect(duplicado.total).toBe(1);
+  });
+});
