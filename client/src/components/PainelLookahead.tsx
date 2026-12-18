@@ -1,4 +1,12 @@
-import { CalendarRange, Check, LockKeyhole, Plus, TriangleAlert, X } from "lucide-react";
+import {
+  CalendarRange,
+  Check,
+  LockKeyhole,
+  Plus,
+  RefreshCw,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 
@@ -79,6 +87,68 @@ type FechamentoSemana = {
   por: number | null;
 };
 
+const TIPOS_REPLANEJAMENTO = [
+  "nova_previsao",
+  "quantidade",
+  "restricao",
+  "duracao",
+  "reordenacao",
+] as const;
+
+type TipoReplanejamento = (typeof TIPOS_REPLANEJAMENTO)[number];
+
+type ReplanejamentoItem = {
+  proposalId: string;
+  tipo: TipoReplanejamento;
+  commitmentId: number | null;
+  activityId: number | null;
+  motivo: string;
+  proposta: unknown;
+  impacto: unknown;
+  status: "sugerida" | "aplicada" | "rejeitada";
+  sugeridaEm: string;
+  aplicadaEm: string | null;
+  rejeitadaEm: string | null;
+  por: number | null;
+};
+
+const ROTULO_TIPO_REPLANEJAMENTO: Record<TipoReplanejamento, string> = {
+  nova_previsao: "Nova previsão",
+  quantidade: "Quantidade",
+  restricao: "Restrição",
+  duracao: "Duração",
+  reordenacao: "Reordenação",
+};
+
+const proximaSegunda = (inicio: string): string => {
+  const data = new Date(`${inicio}T00:00:00Z`);
+  data.setUTCDate(data.getUTCDate() + 7);
+  return data.toISOString().slice(0, 10);
+};
+
+const descreverImpacto = (impacto: unknown): string => {
+  if (!impacto || typeof impacto !== "object") return "Proposta registrada.";
+  const item = impacto as Record<string, any>;
+  switch (item.tipo) {
+    case "nova_previsao":
+      return `Semana ${item.semanaAlvo ?? "—"}: compromissos ${item.compromissosAntes ?? "—"} → ${item.compromissosDepois ?? "—"} · pendentes ${item.pendentesAntes ?? "—"} → ${item.pendentesDepois ?? "—"}${
+        item.foraDaJanela ? " · fora da janela de 4 semanas" : ""
+      }.`;
+    case "quantidade":
+      return `Planejado ${item.planoAnterior ?? "—"} → ${item.planoDepois ?? "—"} · executado ${item.executado ?? "—"} · PPC quantidade ${percentual(item.ppcQuantidadeAnterior)} → ${percentual(
+        item.ppcQuantidadeDepois
+      )}.`;
+    case "restricao":
+      return `Restrições da atividade ${item.restricoesAntes ?? "—"} → ${item.restricoesDepois ?? "—"} · semanas afetadas ${item.semanasAfetadas ?? "—"} · bloqueadas ${item.bloqueadasAntes ?? "—"} → ${item.bloqueadasDepois ?? "—"}.`;
+    case "duracao":
+      return `Duração ${item.duracaoAnterior ?? "—"} → ${item.duracaoDepois ?? "—"} dia(s) · início offset ${item.startOffsetAnterior ?? "—"} → ${item.startOffsetDepois ?? "—"} · CPM desatualizado.`;
+    case "reordenacao":
+      return `Início offset ${item.startOffsetAnterior ?? "—"} → ${item.startOffsetDepois ?? "—"} · duração ${item.duracaoAnterior ?? "—"} → ${item.duracaoDepois ?? "—"} dia(s) · CPM desatualizado.`;
+    default:
+      return "Proposta registrada.";
+  }
+};
+
 const percentual = (valor: number | null | undefined): string =>
   valor == null ? "—" : `${valor.toFixed(1).replace(".", ",")}%`;
 
@@ -111,6 +181,33 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [motivoPorCompromisso, setMotivoPorCompromisso] = useState<Record<number, Motivo>>({});
   const [confirmarRessalva, setConfirmarRessalva] = useState(false);
+  const [alvoReplanejamento, setAlvoReplanejamento] = useState<{
+    compromisso: {
+      id: number;
+      activityId: number;
+      status: "planejado" | "concluido" | "nao_concluido" | "cancelado";
+      plannedQuantity: number | null;
+      reason: string | null;
+    };
+    atividade: {
+      id: number;
+      wbsCode: string | null;
+      name: string;
+      durationDays?: number | null;
+      startOffset?: number | null;
+    } | null;
+  } | null>(null);
+  const [tipoReplanejamento, setTipoReplanejamento] = useState<TipoReplanejamento>("nova_previsao");
+  const [semanaAlvo, setSemanaAlvo] = useState("");
+  const [quantidadeProposta, setQuantidadeProposta] = useState("");
+  const [duracaoProposta, setDuracaoProposta] = useState("");
+  const [startOffsetProposta, setStartOffsetProposta] = useState("");
+  const [restricaoTipoReplan, setRestricaoTipoReplan] = useState<TipoRestricao>("material");
+  const [restricaoDescricaoReplan, setRestricaoDescricaoReplan] = useState("");
+  const [restricaoResponsavelReplan, setRestricaoResponsavelReplan] = useState("");
+  const [restricaoPrazoReplan, setRestricaoPrazoReplan] = useState("");
+  const [motivoReplanejamento, setMotivoReplanejamento] = useState("");
+  const [propostaAtual, setPropostaAtual] = useState<{ proposalId: string; impacto: unknown } | null>(null);
 
   const [restricaoAtividade, setRestricaoAtividade] = useState("");
   const [restricaoTipo, setRestricaoTipo] = useState<TipoRestricao>("material");
@@ -133,6 +230,9 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
     incluirResolvidas: false,
   });
   const planejamento = trpc.planning.list.useQuery({ projectId: projetoId });
+  const replanejamentosQuery = trpc.planning.replanejamentos.useQuery({
+    projectId: projetoId,
+  });
 
   const atividades = useMemo(
     () => planejamento.data?.activities ?? [],
@@ -144,6 +244,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
       utils.planning.lookahead.invalidate(),
       utils.planning.restricoes.invalidate(),
       utils.planning.fechamentoSemana.invalidate(),
+      utils.planning.replanejamentos.invalidate(),
     ]);
   };
 
@@ -187,6 +288,34 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
   const fecharSemana = trpc.planning.fecharSemana.useMutation({
     onSuccess: async data => {
       setMensagem(data.jaFechada ? "Semana já estava fechada." : "Semana fechada com resumo.");
+      await invalidar();
+    },
+    onError: aoFalhar,
+  });
+
+  const sugerirReplanejamento = trpc.planning.sugerirReplanejamento.useMutation({
+    onSuccess: data => {
+      setPropostaAtual({ proposalId: data.proposalId, impacto: data.impacto });
+      setMensagem("Proposta registrada. Revise o impacto e aplique para aprovar.");
+    },
+    onError: aoFalhar,
+  });
+
+  const aplicarReplanejamento = trpc.planning.aplicarReplanejamento.useMutation({
+    onSuccess: async () => {
+      setMensagem("Replanejamento aplicado e registrado na auditoria.");
+      setAlvoReplanejamento(null);
+      setPropostaAtual(null);
+      await invalidar();
+    },
+    onError: aoFalhar,
+  });
+
+  const rejeitarReplanejamento = trpc.planning.rejeitarReplanejamento.useMutation({
+    onSuccess: async () => {
+      setMensagem("Sugestão rejeitada.");
+      setAlvoReplanejamento(null);
+      setPropostaAtual(null);
       await invalidar();
     },
     onError: aoFalhar,
@@ -282,6 +411,135 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
       description: restricaoDescricao.trim(),
       responsible: restricaoResponsavel.trim() || null,
       neededBy: restricaoPrazo || null,
+    });
+  };
+
+  const fecharModalReplanejamento = () => {
+    setAlvoReplanejamento(null);
+    setPropostaAtual(null);
+  };
+
+  const abrirReplanejamento = (compromisso: {
+    id: number;
+    activityId: number;
+    status: "planejado" | "concluido" | "nao_concluido" | "cancelado";
+    plannedQuantity: number | null;
+    reason: string | null;
+  }) => {
+    const atividade = atividades.find(
+      item => item.id === compromisso.activityId
+    ) as
+      | {
+          id: number;
+          wbsCode: string | null;
+          name: string;
+          durationDays?: number | null;
+          startOffset?: number | null;
+        }
+      | undefined;
+    setAlvoReplanejamento({ compromisso, atividade: atividade ?? null });
+    setTipoReplanejamento(
+      compromisso.status === "nao_concluido" ? "nova_previsao" : "quantidade"
+    );
+    setSemanaAlvo(proximaSegunda(semana?.inicio ?? hojeLocalIso()));
+    setQuantidadeProposta(
+      compromisso.plannedQuantity != null ? String(compromisso.plannedQuantity) : ""
+    );
+    setDuracaoProposta(
+      atividade?.durationDays != null ? String(atividade.durationDays) : ""
+    );
+    setStartOffsetProposta(
+      atividade?.startOffset != null ? String(atividade.startOffset) : ""
+    );
+    setRestricaoTipoReplan("material");
+    setRestricaoDescricaoReplan("");
+    setRestricaoResponsavelReplan("");
+    setRestricaoPrazoReplan("");
+    setMotivoReplanejamento("Não cumprimento registrado no lookahead.");
+    setPropostaAtual(null);
+  };
+
+  const iniciarSugestao = () => {
+    if (!alvoReplanejamento) return;
+    if (motivoReplanejamento.trim().length < 3) {
+      setMensagem("Informe o motivo da replanejamento (mínimo 3 caracteres).");
+      return;
+    }
+    let proposta: Record<string, unknown>;
+    if (tipoReplanejamento === "nova_previsao") {
+      if (!semanaAlvo) {
+        setMensagem("Informe a semana da nova previsão.");
+        return;
+      }
+      const quantidade = Number(quantidadeProposta.replace(",", "."));
+      if (!Number.isFinite(quantidade) || quantidade <= 0) {
+        setMensagem("Informe a quantidade da nova previsão (maior que zero).");
+        return;
+      }
+      proposta = { semanaAlvo, plannedQuantity: quantidade };
+    } else if (tipoReplanejamento === "quantidade") {
+      if (alvoReplanejamento.compromisso.status === "nao_concluido") {
+        setMensagem("Compromisso avaliado não volta para planejado. Use nova previsão.");
+        return;
+      }
+      const quantidade = Number(quantidadeProposta.replace(",", "."));
+      if (!Number.isFinite(quantidade) || quantidade <= 0) {
+        setMensagem("Informe a nova quantidade (maior que zero).");
+        return;
+      }
+      proposta = { plannedQuantity: quantidade };
+    } else if (tipoReplanejamento === "restricao") {
+      if (restricaoDescricaoReplan.trim().length < 3) {
+        setMensagem("Descreva a restrição (mínimo 3 caracteres).");
+        return;
+      }
+      proposta = {
+        constraint: {
+          type: restricaoTipoReplan,
+          description: restricaoDescricaoReplan.trim(),
+          responsible: restricaoResponsavelReplan.trim() || null,
+          neededBy: restricaoPrazoReplan || null,
+        },
+      };
+    } else if (tipoReplanejamento === "duracao") {
+      const duracao = Number(duracaoProposta.replace(",", "."));
+      if (!Number.isFinite(duracao) || duracao < 1 || !Number.isInteger(duracao)) {
+        setMensagem("Informe a nova duração em dias inteiros (mínimo 1).");
+        return;
+      }
+      proposta = { durationDays: duracao };
+    } else {
+      const startOffset = Number(startOffsetProposta.replace(",", "."));
+      if (!Number.isFinite(startOffset) || startOffset < 0 || !Number.isInteger(startOffset)) {
+        setMensagem("Informe o novo início em dias úteis inteiros (maior ou igual a zero).");
+        return;
+      }
+      proposta = { startOffset };
+    }
+    sugerirReplanejamento.mutate({
+      projectId: projetoId,
+      proposalId: crypto.randomUUID(),
+      tipo: tipoReplanejamento,
+      commitmentId: alvoReplanejamento.compromisso.id,
+      activityId: alvoReplanejamento.compromisso.activityId,
+      proposta,
+      motivo: motivoReplanejamento.trim(),
+    });
+  };
+
+  const aplicarProposta = () => {
+    if (!propostaAtual) return;
+    aplicarReplanejamento.mutate({
+      projectId: projetoId,
+      proposalId: propostaAtual.proposalId,
+    });
+  };
+
+  const rejeitarProposta = () => {
+    if (!propostaAtual) return;
+    rejeitarReplanejamento.mutate({
+      projectId: projetoId,
+      proposalId: propostaAtual.proposalId,
     });
   };
 
@@ -702,6 +960,18 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                         >
                           <X size={12} />
                         </button>
+                        <button
+                          type="button"
+                          className="pl-look-link"
+                          title="Sugerir e aplicar um replanejamento"
+                          onClick={() => abrirReplanejamento(compromisso)}
+                          disabled={
+                            compromisso.status === "concluido" ||
+                            compromisso.status === "cancelado"
+                          }
+                        >
+                          <RefreshCw size={12} /> Replanejar
+                        </button>
                       </td>
                     </tr>
                   );
@@ -828,6 +1098,311 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
           </tbody>
         </table>
       </div>
+
+      <div className="pl-look-tabela">
+        <div className="pl-look-controlo">
+          <label>Ações de replanejamento</label>
+          <span className="pl-look-mini">
+            {replanejamentosQuery.data?.itens.length ?? 0}
+          </span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Ação</th>
+              <th>Atividade</th>
+              <th>Motivo</th>
+              <th>Impacto</th>
+              <th>Aplicada em</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(replanejamentosQuery.data?.itens ?? []).length === 0 && (
+              <tr>
+                <td colSpan={6} className="pl-look-vazio">
+                  Nenhuma ação de replanejamento ainda. Use “Replanejar” em um
+                  compromisso não cumprido para criar uma proposta e aplicar.
+                </td>
+              </tr>
+            )}
+            {(replanejamentosQuery.data?.itens ?? []).map(item => {
+              const atividade = atividades.find(
+                atividadeItem => atividadeItem.id === item.activityId
+              ) as
+                | { id: number; wbsCode: string | null; name: string }
+                | undefined;
+              return (
+                <tr key={item.proposalId}>
+                  <td>
+                    {item.status === "aplicada" && (
+                      <span className="pl-look-ok">aplicada</span>
+                    )}
+                    {item.status === "sugerida" && (
+                      <span className="pl-look-mini">sugerida</span>
+                    )}
+                    {item.status === "rejeitada" && (
+                      <span className="pl-look-bloqueio">rejeitada</span>
+                    )}
+                  </td>
+                  <td>{ROTULO_TIPO_REPLANEJAMENTO[item.tipo]}</td>
+                  <td>
+                    {atividade?.wbsCode ? `${atividade.wbsCode} — ` : ""}
+                    {atividade?.name ?? `Atividade ${item.activityId ?? "—"}`}
+                  </td>
+                  <td>{item.motivo}</td>
+                  <td>{descreverImpacto(item.impacto)}</td>
+                  <td>
+                    {item.aplicadaEm ? dataCurta(String(item.aplicadaEm)) : "—"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {alvoReplanejamento && (
+        <div
+          className="pl-look-modal-fundo"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Replanejar compromisso"
+        >
+          <div className="pl-look-modal">
+            <header className="pl-look-modal-topo">
+              <div>
+                <strong>Replanejar compromisso</strong>
+                <span>
+                  {alvoReplanejamento.atividade?.wbsCode
+                    ? `${alvoReplanejamento.atividade.wbsCode} — `
+                    : ""}
+                  {alvoReplanejamento.atividade?.name ??
+                    `Atividade ${alvoReplanejamento.compromisso.activityId}`}{" "}
+                  · {alvoReplanejamento.compromisso.status === "nao_concluido"
+                    ? "não cumprido"
+                    : alvoReplanejamento.compromisso.status === "planejado"
+                      ? "sem avaliação"
+                      : alvoReplanejamento.compromisso.status}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="pl-look-link"
+                onClick={fecharModalReplanejamento}
+                aria-label="Fechar replanejamento"
+              >
+                <X size={14} />
+              </button>
+            </header>
+
+            {!propostaAtual ? (
+              <>
+                {alvoReplanejamento.compromisso.status === "nao_concluido" && (
+                  <p className="pl-look-aviso">
+                    Compromisso avaliado. A avaliação não volta para planejado; a
+                    ação correta é uma nova previsão para o não cumprimento.
+                  </p>
+                )}
+                <div className="pl-look-replanejamento-tipos">
+                  {TIPOS_REPLANEJAMENTO.map(tipo => (
+                    <button
+                      key={tipo}
+                      type="button"
+                      className={`pl-look-replanejamento-tipo${
+                        tipoReplanejamento === tipo ? " pl-look-ativo" : ""
+                      }`}
+                      onClick={() => setTipoReplanejamento(tipo)}
+                      disabled={
+                        tipo === "quantidade" &&
+                        alvoReplanejamento.compromisso.status === "nao_concluido"
+                      }
+                    >
+                      {ROTULO_TIPO_REPLANEJAMENTO[tipo]}
+                    </button>
+                  ))}
+                </div>
+
+                {tipoReplanejamento === "nova_previsao" && (
+                  <div className="pl-look-replanejamento-campos">
+                    <label>
+                      Semana da nova previsão
+                      <input
+                        type="date"
+                        value={semanaAlvo}
+                        onChange={evento => setSemanaAlvo(evento.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Quantidade
+                      <input
+                        inputMode="decimal"
+                        value={quantidadeProposta}
+                        onChange={evento => setQuantidadeProposta(evento.target.value)}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {tipoReplanejamento === "quantidade" && (
+                  <div className="pl-look-replanejamento-campos">
+                    <label>
+                      Nova quantidade
+                      <input
+                        inputMode="decimal"
+                        value={quantidadeProposta}
+                        onChange={evento => setQuantidadeProposta(evento.target.value)}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {tipoReplanejamento === "restricao" && (
+                  <div className="pl-look-replanejamento-campos">
+                    <label>
+                      Tipo
+                      <select
+                        value={restricaoTipoReplan}
+                        onChange={evento =>
+                          setRestricaoTipoReplan(evento.target.value as TipoRestricao)
+                        }
+                      >
+                        {TIPOS_RESTRICAO.map(item => (
+                          <option key={item.valor} value={item.valor}>
+                            {item.rotulo}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="pl-look-largo">
+                      O que falta
+                      <input
+                        value={restricaoDescricaoReplan}
+                        onChange={evento =>
+                          setRestricaoDescricaoReplan(evento.target.value)
+                        }
+                        placeholder="Ex.: aço CA-50 do 3º lote não chegou"
+                        maxLength={400}
+                      />
+                    </label>
+                    <label>
+                      Quem resolve
+                      <input
+                        value={restricaoResponsavelReplan}
+                        onChange={evento =>
+                          setRestricaoResponsavelReplan(evento.target.value)
+                        }
+                        maxLength={160}
+                      />
+                    </label>
+                    <label>
+                      Precisa estar resolvida até
+                      <input
+                        type="date"
+                        value={restricaoPrazoReplan}
+                        onChange={evento =>
+                          setRestricaoPrazoReplan(evento.target.value)
+                        }
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {tipoReplanejamento === "duracao" && (
+                  <div className="pl-look-replanejamento-campos">
+                    <label>
+                      Nova duração (dias)
+                      <input
+                        inputMode="numeric"
+                        value={duracaoProposta}
+                        onChange={evento => setDuracaoProposta(evento.target.value)}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {tipoReplanejamento === "reordenacao" && (
+                  <div className="pl-look-replanejamento-campos">
+                    <label>
+                      Novo início (dias úteis desde o início da obra)
+                      <input
+                        inputMode="numeric"
+                        value={startOffsetProposta}
+                        onChange={evento => setStartOffsetProposta(evento.target.value)}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {(tipoReplanejamento === "duracao" ||
+                  tipoReplanejamento === "reordenacao") && (
+                  <p className="pl-look-aviso">
+                    A duração/início altera a atividade e marca o CPM como
+                    desatualizado. Recalcule o cronograma para atualizar sucessores,
+                    folga e caminho crítico.
+                  </p>
+                )}
+
+                <label className="pl-look-largo">
+                  Motivo da replanejamento
+                  <input
+                    value={motivoReplanejamento}
+                    onChange={evento => setMotivoReplanejamento(evento.target.value)}
+                    maxLength={400}
+                  />
+                </label>
+
+                <div className="pl-look-modal-acoes">
+                  <button
+                    type="button"
+                    className="pl-look-botao"
+                    onClick={iniciarSugestao}
+                    disabled={sugerirReplanejamento.isPending}
+                  >
+                    <RefreshCw size={14} />{" "}
+                    {sugerirReplanejamento.isPending ? "Registrando…" : "Sugerir ação"}
+                  </button>
+                  <button
+                    type="button"
+                    className="pl-look-link"
+                    onClick={fecharModalReplanejamento}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="pl-look-replanejamento-resultado">
+                <strong>Proposta registrada</strong>
+                <p>{descreverImpacto(propostaAtual.impacto)}</p>
+                <p className="pl-look-mini">
+                  A aplicação altera o plano e registra auditoria. Não reabre a
+                  avaliação do compromisso.
+                </p>
+                <div className="pl-look-modal-acoes">
+                  <button
+                    type="button"
+                    className="pl-look-botao"
+                    onClick={aplicarProposta}
+                    disabled={aplicarReplanejamento.isPending}
+                  >
+                    <Check size={14} />{" "}
+                    {aplicarReplanejamento.isPending ? "Aplicando…" : "Aplicar (aprovar)"}
+                  </button>
+                  <button
+                    type="button"
+                    className="pl-look-link"
+                    onClick={rejeitarProposta}
+                    disabled={rejeitarReplanejamento.isPending}
+                  >
+                    Rejeitar
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }
