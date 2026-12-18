@@ -194,15 +194,16 @@ Se confirmado, o próximo passo é transformar os IDs em tarefas e começar por 
 - **W3 — base do PPC:** KPI “Avaliados” acende base curta (<10); contagem e quantidade já existiam; semana sem avaliação permanece “sem medição”, não 0%.
 - **Migração/verificador:** 0033 aplica do zero; o verificador de DDL reconhece `DROP INDEX` e não cobra índice substituído por migration posterior. Testes de migração e de banco vazio passam.
 
-**Validação desta rodada:** `pnpm check` OK; `pnpm build` OK; suíte completa 269 arquivos / 2.153 testes aprovados / 8 ignorados. E2E autenticado em produção executado em 17/12/2026 (seção abaixo).
+**Validação desta rodada:** `pnpm check` OK; `pnpm build` OK; suíte completa 269 arquivos / 2.154 testes aprovados / 8 ignorados. E2E autenticado em produção executado em 17–18/12/2026 (seção abaixo).
 
-**Pendente:** R1/R2/R3 (replanejamento e “o que muda”), M1/M2 (revisão mensal/export), fechamento semanal guiado, fila offline se a obra não tiver internet e papel de campo explícito.
+**Pendente:** R1/R2/R3 (replanejamento e “o que muda”), M1/M2 (revisão mensal/export), fila offline se a obra não tiver internet e papel de campo explícito.
 
-### E2E ao vivo (17/12/2026, produção 7dbed45)
+### E2E ao vivo (17–18/12/2026, produção f1a97ab; fix 7dbed45)
 
 - **Diário:** 3 apontamentos confirmados em 17/12 (1.1 10 m² sem equipe, 1.2 50 m², 1.1 10 m² Equipe E2E A). O aviso de duplicata apareceu antes de salvar (“Já existe um lançamento confirmado do mesmo serviço, dia e equipe com a mesma quantidade”); o lote repetido foi desfeito para rascunho e ficou fora do avanço.
 - **W1:** dois compromissos na mesma atividade/semana por equipes diferentes (1.1 Equipe E2E A 100 e 1.1 Equipe E2E B 200); PPC de contagem 0,0% com 2 avaliações.
 - **W2:** avaliação com motivo “Material” persistiu; reabrir o compromisso avaliado para `planejado` retornou 409 CONFLICT com a mensagem de bloqueio.
 - **W3:** com o fix #552, a avaliação rápida passou a gravar o executado calculado da produção; PPC em quantidade ficou 10,0% e as linhas mostraram 20/100 e 10/200.
-- **Fix #552 (7dbed45):** `avaliarCompromisso` calcula o executado da produção quando o envio não traz o número e recusa `concluido` abaixo do planejado. Suíte 2.153 passou; deploy em produção com commit 7dbed45.
-- **Pendente:** R1/R2/R3 (replanejamento e “o que muda”), M1/M2 (revisão mensal/export), fechamento semanal guiado, fila offline se a obra não tiver internet, papel de campo explícito e piloto real de 4–6 semanas.
+- **W4:** fechamento guiado ao vivo em 18/12/2026 na obra E2E: “Semana fechada”, resumo 2 compromissos / 0 cumpridos / 2 não cumpridos / 0 pendentes, PPC 0,0% e 10,0% em quantidade, causas Material 2 (100%) e 2 ações. O fechamento foi feito sem confirmação porque não havia pendentes/bloqueios; recarregou-se a página e o resumo permaneceu (persistido no log de auditoria). O caminho com pendente/bloqueio foi coberto por teste: recusa sem confirmação e fecha com `confirmarPendentes`.
+- **Fix #552 (7dbed45):** `avaliarCompromisso` calcula o executado da produção quando o envio não traz o número e recusa `concluido` abaixo do planejado. Suíte 2.154 passou; deploy em produção com commit 7dbed45.
+- **Pendente:** R1/R2/R3 (replanejamento e “o que muda”), M1/M2 (revisão mensal/export), fila offline se a obra não tiver internet, papel de campo explícito e piloto real de 4–6 semanas.
