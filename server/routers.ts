@@ -11158,6 +11158,187 @@ export const appRouter = router({
         };
       }),
 
+    fechamentoSemana: protectedProcedure
+      .input(
+        z.object({
+          projectId: z.number().int().positive(),
+          semanaBase: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/, "Data no formato AAAA-MM-DD."),
+        }),
+      )
+      .query(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) return { fechada: false as const, closing: null };
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const semanaBase = segundaFeira(input.semanaBase);
+        const eventos = await db
+          .select({
+            id: projectAuditEvents.id,
+            payload: projectAuditEvents.payload,
+            createdAt: projectAuditEvents.createdAt,
+            userId: projectAuditEvents.userId,
+          })
+          .from(projectAuditEvents)
+          .where(
+            and(
+              eq(projectAuditEvents.projectId, input.projectId),
+              eq(projectAuditEvents.action, "weekly_closing"),
+            ),
+          )
+          .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id))
+          .limit(20);
+        const evento = eventos.find(item => {
+          const payload = item.payload as { weekStart?: string } | null;
+          return payload?.weekStart === semanaBase;
+        });
+        if (!evento) return { fechada: false as const, closing: null };
+        return {
+          fechada: true as const,
+          closing: {
+            id: evento.id,
+            weekStart: semanaBase,
+            resumo: (evento.payload as { resumo?: unknown }).resumo ?? evento.payload,
+            fechadoEm: evento.createdAt,
+            por: evento.userId,
+          },
+        };
+      }),
+
+    fecharSemana: protectedProcedure
+      .input(
+        z.object({
+          projectId: z.number().int().positive(),
+          semanaBase: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/, "Data no formato AAAA-MM-DD."),
+          confirmarPendentes: z.boolean().default(false),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const [project] = await db
+          .select({ plannedStart: projects.plannedStart })
+          .from(projects)
+          .where(eq(projects.id, input.projectId))
+          .limit(1);
+        if (!project?.plannedStart) {
+          throw badRequest("Defina o início planejado da obra para usar o lookahead.");
+        }
+        const semanaBase = segundaFeira(input.semanaBase);
+        const hojeIso = hojeNoBrasil();
+        const currentPlanVersionId = await getCurrentPlanVersionId(db, input.projectId);
+        const dados = await coletarDadosLookahead(
+          db,
+          input.projectId,
+          semanaBase,
+          hojeIso,
+          currentPlanVersionId,
+        );
+        const lookahead = computeLookahead(dados.input);
+        const semana = lookahead.semanas.find(item => item.inicio === semanaBase);
+        if (!semana) throw badRequest("Semana não encontrada no lookahead.");
+        if (semana.situacao === "futura") {
+          throw badRequest("Só é possível fechar a semana corrente ou já encerrada.");
+        }
+
+        const eventos = await db
+          .select({
+            id: projectAuditEvents.id,
+            payload: projectAuditEvents.payload,
+            createdAt: projectAuditEvents.createdAt,
+            userId: projectAuditEvents.userId,
+          })
+          .from(projectAuditEvents)
+          .where(
+            and(
+              eq(projectAuditEvents.projectId, input.projectId),
+              eq(projectAuditEvents.action, "weekly_closing"),
+            ),
+          )
+          .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id))
+          .limit(20);
+        const existente = eventos.find(item => {
+          const payload = item.payload as { weekStart?: string } | null;
+          return payload?.weekStart === semanaBase;
+        });
+        if (existente) {
+          return {
+            jaFechada: true as const,
+            closing: {
+              id: existente.id,
+              weekStart: semanaBase,
+              resumo: (existente.payload as { resumo?: unknown }).resumo ?? existente.payload,
+              fechadoEm: existente.createdAt,
+              por: existente.userId,
+            },
+          };
+        }
+
+        if ((semana.pendentes > 0 || semana.bloqueadas > 0) && !input.confirmarPendentes) {
+          throw badRequest(
+            `A semana tem ${semana.pendentes} compromisso(s) pendente(s) e ${semana.bloqueadas} atividade(s) bloqueada(s). Confirme para fechar com ressalva.`,
+          );
+        }
+
+        const atividadePorId = new Map(semana.atividades.map(item => [item.id, item]));
+        const resumo = {
+          compromissos: semana.compromissos.length,
+          concluidos: semana.concluidos,
+          naoConcluidos: semana.naoConcluidos,
+          pendentes: semana.pendentes,
+          ppc: semana.ppc,
+          ppcQuantidade: semana.ppcQuantidade,
+          bloqueadas: semana.bloqueadas,
+          causas: semana.causas,
+          acoes: semana.compromissos
+            .filter(item => item.status === "nao_concluido")
+            .map(item => {
+              const atividade = atividadePorId.get(item.activityId);
+              return {
+                id: item.id,
+                activityId: item.activityId,
+                wbsCode: atividade?.wbsCode ?? "",
+                activityName: atividade?.name ?? `Atividade ${item.activityId}`,
+                reason: item.reason,
+                plannedQuantity: item.plannedQuantity,
+                executedQuantity: item.executedQuantity,
+                teamName: item.teamName,
+                frontName: item.frontName,
+              };
+            }),
+        };
+        const payload = {
+          weekStart: semanaBase,
+          weekEnd: semana.fim,
+          situacao: semana.situacao,
+          resumo,
+          at: new Date().toISOString(),
+        };
+        const [evento] = await db
+          .insert(projectAuditEvents)
+          .values({
+            projectId: input.projectId,
+            userId: ctx.user.id,
+            action: "weekly_closing",
+            payload,
+          })
+          .returning({ id: projectAuditEvents.id });
+        if (!evento) throw badRequest("Não foi possível registrar o fechamento.");
+        return {
+          jaFechada: false as const,
+          closing: {
+            id: evento.id,
+            weekStart: semanaBase,
+            resumo: payload.resumo,
+            fechadoEm: new Date(),
+            por: ctx.user.id,
+          },
+        };
+      }),
+
     restricoes: protectedProcedure
       .input(
         z.object({

@@ -267,6 +267,61 @@ describe("production.registrarDia", () => {
     expect(semana.ppc).toBe(50);
   });
 
+  it("fecha a semana com resumo e é idempotente", async () => {
+    const db = drizzlePglite(pg);
+    await db.update(projects)
+      .set({ plannedStart: new Date("2026-10-01T00:00:00Z") })
+      .where(eq(projects.id, projectId));
+    const [equipe] = await db.insert(productionTeams)
+      .values({ projectId, name: "Fechamento A", trade: "construção", memberCount: 3 })
+      .returning({ id: productionTeams.id });
+    const [equipeB] = await db.insert(productionTeams)
+      .values({ projectId, name: "Fechamento B", trade: "construção", memberCount: 2 })
+      .returning({ id: productionTeams.id });
+    const compromisso = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 10,
+      teamId: equipe!.id,
+    });
+    await caller.planning.avaliarCompromisso({
+      projectId,
+      commitmentId: compromisso.id,
+      status: "nao_concluido",
+      reason: "material",
+    });
+    await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 5,
+      teamId: equipeB!.id,
+    });
+
+    await expect(
+      caller.planning.fecharSemana({ projectId, semanaBase: "2026-10-19" }),
+    ).rejects.toThrow(/confirme/i);
+
+    const fechamento = await caller.planning.fecharSemana({
+      projectId,
+      semanaBase: "2026-10-19",
+      confirmarPendentes: true,
+    });
+    expect(fechamento.jaFechada).toBe(false);
+    expect(fechamento.closing.resumo.naoConcluidos).toBe(1);
+    expect(fechamento.closing.resumo.pendentes).toBe(1);
+    expect(fechamento.closing.resumo.acoes).toHaveLength(1);
+    expect(fechamento.closing.resumo.acoes[0].activityName).toBeTruthy();
+
+    const deNovo = await caller.planning.fecharSemana({
+      projectId,
+      semanaBase: "2026-10-19",
+    });
+    expect(deNovo.jaFechada).toBe(true);
+    expect(deNovo.closing.id).toBe(fechamento.closing.id);
+  });
+
   it("preenche o executado pelo lançamento da semana e recusa concluir abaixo do planejado", async () => {
     const db = drizzlePglite(pg);
     const [equipeA] = await db.insert(productionTeams)

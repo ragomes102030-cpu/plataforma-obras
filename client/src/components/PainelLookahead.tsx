@@ -49,6 +49,36 @@ const MOTIVOS = [
 type TipoRestricao = (typeof TIPOS_RESTRICAO)[number]["valor"];
 type Motivo = (typeof MOTIVOS)[number]["valor"];
 
+type ResumoFechamento = {
+  compromissos: number;
+  concluidos: number;
+  naoConcluidos: number;
+  pendentes: number;
+  ppc: number | null;
+  ppcQuantidade: number | null;
+  bloqueadas: number;
+  causas: { reason: string; quantidade: number; participacao: number }[];
+  acoes: {
+    id: number;
+    activityId: number;
+    wbsCode: string;
+    activityName: string;
+    reason: string | null;
+    plannedQuantity: number | null;
+    executedQuantity: number | null;
+    teamName: string | null;
+    frontName: string | null;
+  }[];
+};
+
+type FechamentoSemana = {
+  id: number;
+  weekStart: string;
+  resumo: ResumoFechamento;
+  fechadoEm: string | Date;
+  por: number | null;
+};
+
 const percentual = (valor: number | null | undefined): string =>
   valor == null ? "—" : `${valor.toFixed(1).replace(".", ",")}%`;
 
@@ -80,6 +110,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
   const [semanaEscolhida, setSemanaEscolhida] = useState<number | null>(null);
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [motivoPorCompromisso, setMotivoPorCompromisso] = useState<Record<number, Motivo>>({});
+  const [confirmarRessalva, setConfirmarRessalva] = useState(false);
 
   const [restricaoAtividade, setRestricaoAtividade] = useState("");
   const [restricaoTipo, setRestricaoTipo] = useState<TipoRestricao>("material");
@@ -112,6 +143,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
     await Promise.all([
       utils.planning.lookahead.invalidate(),
       utils.planning.restricoes.invalidate(),
+      utils.planning.fechamentoSemana.invalidate(),
     ]);
   };
 
@@ -152,6 +184,14 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
     onError: aoFalhar,
   });
 
+  const fecharSemana = trpc.planning.fecharSemana.useMutation({
+    onSuccess: async data => {
+      setMensagem(data.jaFechada ? "Semana já estava fechada." : "Semana fechada com resumo.");
+      await invalidar();
+    },
+    onError: aoFalhar,
+  });
+
   const dados = look.data;
   const semanas = dados?.semanas ?? [];
   const indiceCorrente = semanas.findIndex(semana => semana.situacao === "corrente");
@@ -161,6 +201,46 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
     semanaEscolhida ?? (indiceCorrente >= 0 ? indiceCorrente : indiceUltimaEncerrada >= 0 ? indiceUltimaEncerrada : 0);
   const semana = semanas[indiceAtivo];
   const abertas = restricoes.data?.itens ?? [];
+
+  const fechamentoQuery = trpc.planning.fechamentoSemana.useQuery(
+    { projectId: projetoId, semanaBase: semana?.inicio ?? "" },
+    { enabled: Boolean(semana?.inicio) },
+  );
+  const fechamento = (fechamentoQuery.data?.closing ??
+    (fecharSemana.data &&
+    !fecharSemana.data.jaFechada &&
+    fecharSemana.data.closing.weekStart === semana?.inicio
+      ? fecharSemana.data.closing
+      : null)) as FechamentoSemana | null;
+  const resumo = fechamento?.resumo;
+
+  const escolherSemana = (indice: number) => {
+    setSemanaEscolhida(indice);
+    setConfirmarRessalva(false);
+  };
+
+  const abrirFechamento = () => {
+    if (!semana) return;
+    if (semana.pendentes > 0 || semana.bloqueadas > 0) {
+      setConfirmarRessalva(true);
+      return;
+    }
+    fecharSemana.mutate({
+      projectId: projetoId,
+      semanaBase: semana.inicio,
+      confirmarPendentes: true,
+    });
+  };
+
+  const confirmarFechamento = () => {
+    if (!semana) return;
+    setConfirmarRessalva(false);
+    fecharSemana.mutate({
+      projectId: projetoId,
+      semanaBase: semana.inicio,
+      confirmarPendentes: true,
+    });
+  };
 
   const comprometer = (activityId: number) => {
     if (!semana) return;
@@ -258,7 +338,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
             key={item.inicio}
             type="button"
             className={`pl-look-semana${indice === indiceAtivo ? " pl-look-ativa" : ""}`}
-            onClick={() => setSemanaEscolhida(indice)}
+            onClick={() => escolherSemana(indice)}
           >
             <strong>
               {dataCurta(item.inicio)} – {dataCurta(item.fim)}
@@ -303,6 +383,102 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
               alerta={semana.bloqueadas > 0}
             />
           </div>
+
+          {semana && (
+            <>
+              <div className="pl-look-fechamento">
+                <div className="pl-look-fechamento-texto">
+                  <strong>{fechamento ? "Semana fechada" : "Fechamento semanal"}</strong>
+                  <span>
+                    {fechamento
+                      ? `${resumo?.compromissos ?? 0} compromissos · ${resumo?.concluidos ?? 0} cumpridos · ${resumo?.naoConcluidos ?? 0} não cumpridos · ${resumo?.pendentes ?? 0} pendentes`
+                      : `${semana.pendentes} pendente(s) · ${semana.bloqueadas} bloqueada(s)`}
+                  </span>
+                </div>
+                {fechamento ? (
+                  <span className="pl-look-mini">Resumo na auditoria</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="pl-look-botao"
+                    onClick={abrirFechamento}
+                    disabled={fecharSemana.isPending || semana.situacao === "futura"}
+                  >
+                    <Check size={14} /> {fecharSemana.isPending ? "Fechando…" : "Fechar semana"}
+                  </button>
+                )}
+              </div>
+              {!fechamento && confirmarRessalva && (semana.pendentes > 0 || semana.bloqueadas > 0) && (
+                <div className="pl-look-fechamento-ressalva">
+                  <strong>Fechar com ressalva?</strong>
+                  <p>
+                    {semana.pendentes} compromisso(s) sem avaliação e {semana.bloqueadas}{" "}
+                    atividade(s) bloqueada(s) ficarão visíveis no resumo. O fechamento não
+                    altera compromissos, produção nem baseline.
+                  </p>
+                  <div className="pl-look-fechamento-acoes">
+                    <button
+                      type="button"
+                      className="pl-look-botao"
+                      onClick={confirmarFechamento}
+                      disabled={fecharSemana.isPending}
+                    >
+                      {fecharSemana.isPending ? "Fechando…" : "Confirmar fechamento"}
+                    </button>
+                    <button
+                      type="button"
+                      className="pl-look-link"
+                      onClick={() => setConfirmarRessalva(false)}
+                    >
+                      Voltar
+                    </button>
+                  </div>
+                </div>
+              )}
+              {fechamento && (
+                <div className="pl-look-causas">
+                  <span className="pl-look-sub">
+                    Resumo do fechamento {dataCurta(fechamento.weekStart)} ·{" "}
+                    {dataCurta(new Date(fechamento.fechadoEm).toISOString())}
+                  </span>
+                  <div>
+                    Compromissos: {resumo?.compromissos ?? 0} · cumpridos:{" "}
+                    {resumo?.concluidos ?? 0} · não cumpridos:{" "}
+                    {resumo?.naoConcluidos ?? 0} · pendentes: {resumo?.pendentes ?? 0}
+                  </div>
+                  <div>
+                    PPC: {percentual(resumo?.ppc)} · quantidade:{" "}
+                    {percentual(resumo?.ppcQuantidade)} · bloqueadas:{" "}
+                    {resumo?.bloqueadas ?? 0}
+                  </div>
+                  {(resumo?.causas.length ?? 0) > 0 && (
+                    <div>
+                      Causas:{" "}
+                      {resumo!.causas
+                        .map(
+                          causa =>
+                            `${ROTULO_MOTIVO(causa.reason)} ${causa.quantidade} (${percentual(causa.participacao)})`,
+                        )
+                        .join(" · ")}
+                    </div>
+                  )}
+                  {(resumo?.acoes.length ?? 0) > 0 && (
+                    <div>
+                      Ações:{" "}
+                      {resumo!.acoes
+                        .map(acao => `${acao.activityName} — ${ROTULO_MOTIVO(acao.reason ?? "")}`)
+                        .join(" · ")}
+                    </div>
+                  )}
+                  <div className="pl-look-mini">
+                    Fechado por usuário {fechamento.por} em{" "}
+                    {dataCurta(new Date(fechamento.fechadoEm).toISOString())}. O fechamento não
+                    altera compromissos, produção nem baseline.
+                  </div>
+                </div>
+              )}
+            </>
+          )}
 
           {semana.causas.length > 0 && (
             <div className="pl-look-causas">
