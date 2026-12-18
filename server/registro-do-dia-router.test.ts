@@ -389,7 +389,11 @@ describe("production.registrarDia", () => {
 
     const lista = await caller.planning.replanejamentos({ projectId });
     expect(lista.itens).toHaveLength(1);
-    expect(lista.itens[0]?.status).toBe("aplicada");
+    const item = lista.itens[0];
+    expect(item?.status).toBe("aplicada");
+    expect(item?.motivo).toBe("Material faltou; nova previsão na próxima semana.");
+    expect(item?.impacto).toMatchObject({ semanaAlvo: "2026-12-21" });
+    expect(item?.aplicadaEm).toBeInstanceOf(Date);
   });
 
   it("registra restrição por replanejamento e não duplica na aplicação", async () => {
