@@ -5622,7 +5622,116 @@ tr:hover .xl-codigo {
   gap:10px;
   flex-wrap:wrap;
 }
+.pl-look-replanejamento-tipos{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin:8px 0 10px;
+}
+.pl-look-replanejamento-tipo{
+  padding:5px 9px;
+  border:1px solid #d8e0e8;
+  border-radius:3px;
+  background:#fff;
+  color:#3d4c5b;
+  font:inherit;
+  font-size:9.5px;
+  cursor:pointer;
+}
+.pl-look-replanejamento-tipo:hover:not(:disabled){
+  border-color:#9fc3e8;
+  background:#f4f9ff;
+}
+.pl-look-replanejamento-tipo:disabled{
+  opacity:.45;
+  cursor:default;
+}
+.pl-look-replanejamento-tipo.pl-look-ativo{
+  border-color:#2f7d5b;
+  background:#eaf4ee;
+  color:#245c40;
+  font-weight:600;
+}
+.pl-look-replanejamento-campos{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px 12px;
+  margin:8px 0 10px;
+}
+.pl-look-replanejamento-resultado{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding:10px 12px;
+  border:1px solid #cfe3d8;
+  border-radius:4px;
+  background:#f5faf7;
+}
+.pl-look-replanejamento-resultado strong{
+  font-size:11px;
+  color:#245c40;
+}
+.pl-look-replanejamento-resultado p{
+  margin:0;
+  font-size:10px;
+  line-height:1.45;
+  color:#3d4c5b;
+}
+.pl-look-modal-fundo{
+  position:fixed;
+  inset:0;
+  z-index:60;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:16px;
+  background:rgba(23,34,45,.45);
+}
+.pl-look-modal{
+  width:min(620px,100%);
+  max-height:90vh;
+  overflow:auto;
+  padding:14px 16px 16px;
+  border:1px solid #d8e0e8;
+  border-radius:6px;
+  background:#fff;
+  box-shadow:0 18px 50px rgba(23,34,45,.25);
+}
+.pl-look-modal-topo{
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-start;
+  gap:12px;
+  margin-bottom:10px;
+}
+.pl-look-modal-topo > div{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  min-width:0;
+}
+.pl-look-modal-topo strong{
+  font-size:13px;
+  color:#2c3a47;
+}
+.pl-look-modal-topo span{
+  font-size:10px;
+  color:#7b8ea0;
+}
+.pl-look-modal-acoes{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  margin-top:10px;
+}
 @media (max-width:600px){
+  .pl-look-replanejamento-campos{
+    grid-template-columns:1fr;
+  }
+  .pl-look-modal{
+    padding:12px;
+  }
   .pl-look-topo{
     flex-direction:column;
     align-items:flex-start;

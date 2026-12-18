@@ -99,6 +99,16 @@ Prioridade: **P0** para o piloto, **P1** depois do piloto ou se a premissa exigi
 | ID | Tarefa | Aceite mínimo | Prioridade | Esforço |
 | --- | --- | --- | --- | --- |
 | R1 | Gatilho e ação de replanejamento | Não cumprimento/restrição abre sugestão de ação (nova previsão, duração, quantidade, restrição, reordenação); aprovar e aplicar; auditar; atualizar lookahead/previsão | P1 | L |
+
+**R1 — estado da implementação (18/12/2026):**
+- Servidor: `sugerirReplanejamento` (append-only em `projectAuditEvents`, idempotente por `proposalId`), `aplicarReplanejamento` (transação, auditada, recusa reaplicar, recusa reabrir avaliado, `conflict` em quantidade que mudou) e `replanejamentos` (lista derivada dos eventos, estados `sugerida/aplicada/rejeitada`).
+- Tipos aceitos: `nova_previsao` (semana + quantidade), `quantidade` (só compromisso `planejado`), `restricao` (tipo/descrição/responsável/prazo), `duracao` e `reordenacao` (alteram atividade e marcam CPM desatualizado).
+- UI: botão “Replanejar” em cada compromisso; modal com os cinco tipos, impacto proposto e aprovação explícita; histórico de ações por obra. Não reabre avaliação nem move baseline.
+- Testes em `server/registro-do-dia-router.test.ts`: nova previsão aplicada + idempotência, restrição aplicada + não duplicação, quantidade em avaliado recusada. **12/12** no arquivo; `pnpm check` verde.
+- E2E ao vivo e merge/deploy: pendentes nesta rodada (serão registrados após a publicação).
+
+| ID | Tarefa | Aceite mínimo | Prioridade | Esforço |
+| --- | --- | --- | --- | --- |
 | R2 | “O que muda” antes de salvar | Mostrar impacto em prazo/folga/caminho crítico/atividades afetadas/baseline; comparar com original; não mover baseline sem aprovação | P1 | M |
 | R3 | Validação e auditoria de mudanças | Rejeitar mudança inválida com mensagem; preservar histórico; nenhuma edição silenciosa | P1 | M |
 

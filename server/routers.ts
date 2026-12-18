@@ -330,7 +330,7 @@ function cacheClearPrefix(prefix: string): void {
 }
 
 async function markCpmStaleForVersion(
-  db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
+  db: any,
   projectId: number,
   versionId: number
 ) {
@@ -356,6 +356,345 @@ async function markCpmStaleForVersion(
       )
     );
   await db.update(projects).set({ plannedFinish: null, updatedAt: new Date() }).where(eq(projects.id, projectId));
+}
+
+const TIPOS_REPLANEJAMENTO = [
+  "nova_previsao",
+  "quantidade",
+  "restricao",
+  "duracao",
+  "reordenacao",
+] as const;
+
+type TipoReplanejamento = (typeof TIPOS_REPLANEJAMENTO)[number];
+
+type ContextoReplanejamento = {
+  commitment: {
+    id: number;
+    activityId: number;
+    weekStart: Date;
+    plannedQuantity: string | null;
+    executedQuantity: string | null;
+    status: "planejado" | "concluido" | "nao_concluido" | "cancelado";
+    reason: string | null;
+    teamId: number | null;
+    frontId: number | null;
+    responsible: string | null;
+  } | null;
+  activity: {
+    id: number;
+    wbsCode: string | null;
+    name: string;
+    durationDays: number | null;
+    startOffset: number | null;
+    earlyStart: number | null;
+    earlyFinish: number | null;
+    plannedQuantity: string | null;
+    exemplo: number | null;
+  } | null;
+};
+
+type PropostaReplanejamentoNormalizada =
+  | { tipo: "nova_previsao"; semanaAlvo: string; plannedQuantity: number }
+  | { tipo: "quantidade"; plannedQuantity: number }
+  | {
+      tipo: "restricao";
+      constraint: {
+        type: string;
+        description: string;
+        responsible: string | null;
+        neededBy: string | null;
+      };
+    }
+  | { tipo: "duracao"; durationDays: number }
+  | { tipo: "reordenacao"; startOffset: number; durationDays?: number };
+
+function isoDia(valor: Date | null | undefined): string | null {
+  return valor ? new Date(valor).toISOString().slice(0, 10) : null;
+}
+
+function numeroObrigatorio(valor: unknown, campo: string, min = 0): number {
+  const numero = typeof valor === "number" ? valor : Number(valor);
+  if (!Number.isFinite(numero) || numero < min) {
+    throw badRequest(`Informe ${campo} com um número maior ou igual a ${min}.`);
+  }
+  return numero;
+}
+
+function inteiroObrigatorio(valor: unknown, campo: string, min: number, max: number): number {
+  const numero = typeof valor === "number" ? valor : Number(valor);
+  if (!Number.isInteger(numero) || numero < min || numero > max) {
+    throw badRequest(`${campo} deve ser um inteiro entre ${min} e ${max}.`);
+  }
+  return numero;
+}
+
+function normalizarPropostaReplanejamento(
+  tipo: TipoReplanejamento,
+  proposta: Record<string, unknown>,
+  commitment: ContextoReplanejamento["commitment"],
+  activity: ContextoReplanejamento["activity"]
+): PropostaReplanejamentoNormalizada {
+  if (tipo === "nova_previsao") {
+    const semanaAlvo = segundaFeira(String(proposta.semanaAlvo ?? ""));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(semanaAlvo)) {
+      throw badRequest("Informe a semana da nova previsão em AAAA-MM-DD.");
+    }
+    const plannedQuantity = numeroObrigatorio(proposta.plannedQuantity, "quantidade da nova previsão", 0.001);
+    return { tipo, semanaAlvo, plannedQuantity: Number(plannedQuantity.toFixed(3)) };
+  }
+
+  if (tipo === "quantidade") {
+    if (!commitment) throw badRequest("Informe o compromisso a replanejar.");
+    const plannedQuantity = numeroObrigatorio(proposta.plannedQuantity, "nova quantidade", 0.001);
+    return { tipo, plannedQuantity: Number(plannedQuantity.toFixed(3)) };
+  }
+
+  if (tipo === "restricao") {
+    const bruto = proposta.constraint;
+    if (!bruto || typeof bruto !== "object") {
+      throw badRequest("Informe a restrição (tipo, descrição e responsável).");
+    }
+    const constraint = bruto as Record<string, unknown>;
+    const type = String(constraint.type ?? "material");
+    if (
+      ![
+        "material",
+        "mao_de_obra",
+        "equipamento",
+        "projeto",
+        "permissao",
+        "frente_trabalho",
+        "seguranca",
+        "outro",
+      ].includes(type)
+    ) {
+      throw badRequest("Tipo de restrição inválido.");
+    }
+    const description = String(constraint.description ?? "").trim();
+    if (description.length < 3 || description.length > 400) {
+      throw badRequest("Descreva a restrição com entre 3 e 400 caracteres.");
+    }
+    const responsible = constraint.responsible == null ? null : String(constraint.responsible).trim().slice(0, 160) || null;
+    const neededBy = constraint.neededBy == null ? null : String(constraint.neededBy);
+    if (neededBy && !/^\d{4}-\d{2}-\d{2}$/.test(neededBy)) {
+      throw badRequest("Prazo da restrição em AAAA-MM-DD.");
+    }
+    return {
+      tipo,
+      constraint: { type, description, responsible, neededBy },
+    };
+  }
+
+  if (tipo === "duracao") {
+    if (!activity) throw badRequest("Informe a atividade a replanejar.");
+    const durationDays = inteiroObrigatorio(proposta.durationDays, "nova duração", 1, 3650);
+    return { tipo, durationDays };
+  }
+
+  // reordenacao
+  if (!activity) throw badRequest("Informe a atividade a replanejar.");
+  const startOffset = inteiroObrigatorio(proposta.startOffset, "novo início (offset em dias úteis)", 0, 36500);
+  const durationDays =
+    proposta.durationDays == null
+      ? undefined
+      : inteiroObrigatorio(proposta.durationDays, "nova duração", 1, 3650);
+  return { tipo, startOffset, durationDays };
+}
+
+async function carregarContextoReplanejamento(
+  db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
+  projectId: number,
+  commitmentId: number | undefined,
+  activityId: number | undefined
+): Promise<ContextoReplanejamento> {
+  let commitment = null;
+  if (commitmentId != null) {
+    const [linha] = await db
+      .select({
+        id: weeklyCommitments.id,
+        activityId: weeklyCommitments.activityId,
+        weekStart: weeklyCommitments.weekStart,
+        plannedQuantity: weeklyCommitments.plannedQuantity,
+        executedQuantity: weeklyCommitments.executedQuantity,
+        status: weeklyCommitments.status,
+        reason: weeklyCommitments.reason,
+        teamId: weeklyCommitments.teamId,
+        frontId: weeklyCommitments.frontId,
+        responsible: weeklyCommitments.responsible,
+      })
+      .from(weeklyCommitments)
+      .where(and(eq(weeklyCommitments.id, commitmentId), eq(weeklyCommitments.projectId, projectId)))
+      .limit(1);
+    if (!linha) throw notFound("Compromisso não encontrado.");
+    commitment = linha;
+    activityId = linha.activityId;
+  }
+  if (activityId == null) throw badRequest("Informe o compromisso ou a atividade a replanejar.");
+  const [atividade] = await db
+    .select({
+      id: scheduleActivities.id,
+      wbsCode: scheduleActivities.wbsCode,
+      name: scheduleActivities.name,
+      durationDays: scheduleActivities.durationDays,
+      startOffset: scheduleActivities.startOffset,
+      earlyStart: scheduleActivities.earlyStart,
+      earlyFinish: scheduleActivities.earlyFinish,
+      plannedQuantity: scheduleActivities.plannedQuantity,
+      exemplo: scheduleActivities.exemplo,
+    })
+    .from(scheduleActivities)
+    .where(and(eq(scheduleActivities.id, activityId), eq(scheduleActivities.projectId, projectId)))
+    .limit(1);
+  if (!atividade) throw badRequest("Atividade não pertence a esta obra.");
+  if (Number(atividade.exemplo ?? 0) === 1) {
+    throw badRequest("Atividade de demonstração não pode ser replanejada.");
+  }
+  return { commitment, activity: atividade };
+}
+
+function baseReplanejamento(contexto: ContextoReplanejamento) {
+  return {
+    commitment: contexto.commitment
+      ? {
+          id: contexto.commitment.id,
+          activityId: contexto.commitment.activityId,
+          weekStart: isoDia(contexto.commitment.weekStart),
+          plannedQuantity: contexto.commitment.plannedQuantity
+            ? Number(contexto.commitment.plannedQuantity)
+            : null,
+          executedQuantity: contexto.commitment.executedQuantity
+            ? Number(contexto.commitment.executedQuantity)
+            : null,
+          status: contexto.commitment.status,
+          reason: contexto.commitment.reason,
+          teamId: contexto.commitment.teamId,
+          frontId: contexto.commitment.frontId,
+          responsible: contexto.commitment.responsible,
+        }
+      : null,
+    activity: contexto.activity
+      ? {
+          id: contexto.activity.id,
+          wbsCode: contexto.activity.wbsCode,
+          name: contexto.activity.name,
+          durationDays: contexto.activity.durationDays,
+          startOffset: contexto.activity.startOffset,
+          plannedQuantity: contexto.activity.plannedQuantity
+            ? Number(contexto.activity.plannedQuantity)
+            : null,
+        }
+      : null,
+  };
+}
+
+async function preverReplanejamento(
+  db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
+  projectId: number,
+  contexto: ContextoReplanejamento,
+  proposta: PropostaReplanejamentoNormalizada
+): Promise<Record<string, unknown>> {
+  const hoje = hojeNoBrasil();
+  const versionId = await getCurrentPlanVersionId(db, projectId);
+  const dados = await coletarDadosLookahead(db, projectId, hoje, hoje, versionId);
+  const lookahead = computeLookahead(dados.input);
+  const compromissoNaSemana = contexto.commitment
+    ? lookahead.semanas
+        .flatMap(semana => semana.compromissos.map(c => ({ semana, c })))
+        .find(item => item.c.id === contexto.commitment?.id) ?? null
+    : null;
+
+  switch (proposta.tipo) {
+    case "nova_previsao": {
+      const alvo = lookahead.semanas.find(semana => semana.inicio === proposta.semanaAlvo);
+      return {
+        tipo: proposta.tipo,
+        semanaAlvo: proposta.semanaAlvo,
+        compromissosAntes: alvo?.compromissos.length ?? null,
+        compromissosDepois: alvo ? alvo.compromissos.length + 1 : null,
+        pendentesAntes: alvo?.pendentes ?? null,
+        pendentesDepois: alvo ? alvo.pendentes + 1 : null,
+        ppcAnterior: alvo?.ppc ?? null,
+        ppcDepois: alvo?.ppc ?? null,
+        foraDaJanela: !alvo,
+        nota: "Nova previsão cria um novo compromisso na semana alvo; a semana avaliada não é reaberta.",
+      };
+    }
+    case "quantidade": {
+      if (!compromissoNaSemana) {
+        return { tipo: proposta.tipo, foraDaJanela: true, nota: "Compromisso fora da janela de 4 semanas." };
+      }
+      const { semana, c } = compromissoNaSemana;
+      const planejadaAntes = semana.compromissos.reduce(
+        (soma, item) => soma + (item.plannedQuantity ?? 0),
+        0
+      );
+      const executada = semana.compromissos.reduce(
+        (soma, item) => soma + (item.executedQuantity ?? 0),
+        0
+      );
+      const planejadaDepois =
+        planejadaAntes - (c.plannedQuantity ?? 0) + proposta.plannedQuantity;
+      const ppcDepois =
+        planejadaDepois > 0 ? Math.round((executada / planejadaDepois) * 1000) / 10 : null;
+      return {
+        tipo: proposta.tipo,
+        planoAnterior: c.plannedQuantity,
+        planoDepois: proposta.plannedQuantity,
+        executado: c.executedQuantity,
+        ppcQuantidadeAnterior: semana.ppcQuantidade,
+        ppcQuantidadeDepois: ppcDepois,
+        semana: semana.inicio,
+      };
+    }
+    case "restricao": {
+      if (!contexto.activity) throw badRequest("Atividade não encontrada.");
+      const restricoesAntes = dados.restricoesAbertas.filter(
+        item => item.activityId === contexto.activity!.id
+      ).length;
+      const semanasAfetadas = lookahead.semanas.filter(semana =>
+        semana.atividades.some(item => item.id === contexto.activity!.id)
+      ).length;
+      return {
+        tipo: proposta.tipo,
+        atividade: {
+          id: contexto.activity.id,
+          wbsCode: contexto.activity.wbsCode,
+          name: contexto.activity.name,
+        },
+        restricoesAntes,
+        restricoesDepois: restricoesAntes + 1,
+        semanasAfetadas,
+        bloqueadasAntes: lookahead.totalBloqueadas,
+        bloqueadasDepois: lookahead.totalBloqueadas + semanasAfetadas,
+        nota: "A restrição bloqueia a atividade nas semanas em que ela aparece.",
+      };
+    }
+    case "duracao":
+    case "reordenacao": {
+      if (!contexto.activity) throw badRequest("Atividade não encontrada.");
+      return {
+        tipo: proposta.tipo,
+        atividade: {
+          id: contexto.activity.id,
+          wbsCode: contexto.activity.wbsCode,
+          name: contexto.activity.name,
+        },
+        duracaoAnterior: contexto.activity.durationDays,
+        duracaoDepois:
+          proposta.tipo === "duracao"
+            ? proposta.durationDays
+            : contexto.activity.durationDays,
+        startOffsetAnterior: contexto.activity.startOffset,
+        startOffsetDepois:
+          proposta.tipo === "reordenacao"
+            ? proposta.startOffset
+            : contexto.activity.startOffset,
+        cpmDesatualizado: true,
+        nota: "Duração/início alteram a atividade; o CPM precisa ser recalculado para sucessores, folga e caminho crítico.",
+      };
+    }
+  }
 }
 
 const demoProjects = [
@@ -11336,6 +11675,647 @@ export const appRouter = router({
             fechadoEm: new Date(),
             por: ctx.user.id,
           },
+        };
+      }),
+
+    /**
+     * Replanejamento a partir de não cumprimento. A sugestão é um evento de
+     * auditoria append-only: não há tabela de estados mutável, não há edição
+     * silenciosa e a aplicação é a aprovação. O histórico continua no log.
+     *
+     * Regra de ouro: compromisso avaliado não volta para planejado. O que sai
+     * de um não cumprimento é uma nova previsão (nova semana/quantidade), uma
+     * restrição ou uma mudança de plano com reavaliação — nunca sobrescrever
+     * o resultado já medido. Quantidade só atende compromisso ainda `planejado`.
+     */
+    sugerirReplanejamento: protectedProcedure
+      .input(
+        z.object({
+          projectId: z.number().int().positive(),
+          proposalId: z.string().uuid(),
+          tipo: z.enum(TIPOS_REPLANEJAMENTO),
+          commitmentId: z.number().int().positive().optional(),
+          activityId: z.number().int().positive().optional(),
+          proposta: z.record(z.string(), z.unknown()),
+          motivo: z.string().trim().min(3).max(400),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+
+        const existente = await db
+          .select({
+            id: projectAuditEvents.id,
+            payload: projectAuditEvents.payload,
+            createdAt: projectAuditEvents.createdAt,
+          })
+          .from(projectAuditEvents)
+          .where(
+            and(
+              eq(projectAuditEvents.projectId, input.projectId),
+              eq(projectAuditEvents.action, "replanning_suggested"),
+              sql`${projectAuditEvents.payload}->>'proposalId' = ${input.proposalId}`
+            )
+          )
+          .orderBy(desc(projectAuditEvents.id))
+          .limit(1);
+        if (existente[0]) {
+          const payload = existente[0].payload as {
+            impacto?: unknown;
+            motivo?: string;
+          };
+          return {
+            proposalId: input.proposalId,
+            status: "sugerida" as const,
+            impacto: payload.impacto ?? null,
+            motivo: payload.motivo ?? null,
+            auditId: existente[0].id,
+          };
+        }
+
+        const contexto = await carregarContextoReplanejamento(
+          db,
+          input.projectId,
+          input.commitmentId,
+          input.activityId
+        );
+        const proposta = normalizarPropostaReplanejamento(
+          input.tipo,
+          input.proposta,
+          contexto.commitment,
+          contexto.activity
+        );
+        if (proposta.tipo === "nova_previsao") {
+          const semanaAtual = segundaFeira(hojeNoBrasil());
+          if (proposta.semanaAlvo < semanaAtual) {
+            throw badRequest("A nova previsão não pode ficar na semana passada.");
+          }
+        }
+        const impacto = await preverReplanejamento(
+          db,
+          input.projectId,
+          contexto,
+          proposta
+        );
+        const [evento] = await db
+          .insert(projectAuditEvents)
+          .values({
+            projectId: input.projectId,
+            userId: ctx.user.id,
+            action: "replanning_suggested",
+            payload: {
+              proposalId: input.proposalId,
+              tipo: input.tipo,
+              commitmentId: input.commitmentId ?? null,
+              activityId: contexto.activity?.id ?? null,
+              base: baseReplanejamento(contexto),
+              proposta,
+              impacto,
+              motivo: input.motivo,
+              status: "sugerida",
+              at: new Date().toISOString(),
+            },
+          })
+          .returning({ id: projectAuditEvents.id });
+        if (!evento) throw badRequest("Não foi possível registrar a sugestão.");
+        return {
+          proposalId: input.proposalId,
+          status: "sugerida" as const,
+          impacto,
+          motivo: input.motivo,
+          auditId: evento.id,
+        };
+      }),
+
+    aplicarReplanejamento: protectedProcedure
+      .input(
+        z.object({
+          projectId: z.number().int().positive(),
+          proposalId: z.string().uuid(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+
+        const eventos = await db
+          .select({
+            id: projectAuditEvents.id,
+            action: projectAuditEvents.action,
+            payload: projectAuditEvents.payload,
+            createdAt: projectAuditEvents.createdAt,
+          })
+          .from(projectAuditEvents)
+          .where(
+            and(
+              eq(projectAuditEvents.projectId, input.projectId),
+              inArray(projectAuditEvents.action, [
+                "replanning_suggested",
+                "replanning_applied",
+                "replanning_rejected",
+              ]),
+              sql`${projectAuditEvents.payload}->>'proposalId' = ${input.proposalId}`
+            )
+          )
+          .orderBy(desc(projectAuditEvents.id))
+          .limit(20);
+        const sugerida = eventos.find(item => item.action === "replanning_suggested");
+        const aplicada = eventos.find(item => item.action === "replanning_applied");
+        const rejeitada = eventos.find(item => item.action === "replanning_rejected");
+        if (!sugerida) throw notFound("Sugestão de replanejamento não encontrada.");
+        if (aplicada) {
+          const payload = aplicada.payload as { appliedAt?: string | Date };
+          return {
+            jaAplicada: true as const,
+            proposalId: input.proposalId,
+            status: "aplicada" as const,
+            aplicadoEm: payload.appliedAt ?? aplicada.createdAt,
+          };
+        }
+        if (rejeitada) {
+          throw conflict("Sugestão rejeitada. Gere uma nova proposta para replanejar.");
+        }
+
+        const proposta = sugerida.payload as {
+          tipo: TipoReplanejamento;
+          base: ReturnType<typeof baseReplanejamento>;
+          proposta: PropostaReplanejamentoNormalizada;
+          commitmentId: number | null;
+          activityId: number | null;
+        };
+        const tipo = proposta.tipo;
+        const base = proposta.base;
+        const commitmentBase = base.commitment;
+        const activityBase = base.activity;
+        if (!commitmentBase || !activityBase) {
+          throw badRequest("Sugestão de replanejamento sem compromisso ou atividade.");
+        }
+        const atual = proposta.proposta;
+        const propostaNova = atual as Extract<
+          PropostaReplanejamentoNormalizada,
+          { tipo: "nova_previsao" }
+        >;
+        const propostaQuantidade = atual as Extract<
+          PropostaReplanejamentoNormalizada,
+          { tipo: "quantidade" }
+        >;
+        const propostaRestricao = atual as Extract<
+          PropostaReplanejamentoNormalizada,
+          { tipo: "restricao" }
+        >;
+        const propostaDuracao = atual as Extract<
+          PropostaReplanejamentoNormalizada,
+          { tipo: "duracao" }
+        >;
+        const propostaReordenacao = atual as Extract<
+          PropostaReplanejamentoNormalizada,
+          { tipo: "reordenacao" }
+        >;
+        const currentVersionId = await getCurrentPlanVersionId(db, input.projectId);
+
+        const resultado = await db.transaction(async tx => {
+          type CompromissoAtual = {
+            id: number;
+            activityId: number;
+            weekStart: Date;
+            plannedQuantity: string | null;
+            executedQuantity: string | null;
+            status: "planejado" | "concluido" | "nao_concluido" | "cancelado";
+            reason: string | null;
+            teamId: number | null;
+            frontId: number | null;
+            responsible: string | null;
+          };
+          type AtividadeAtual = {
+            id: number;
+            wbsCode: string | null;
+            name: string;
+            durationDays: number | null;
+            startOffset: number | null;
+            earlyStart: number | null;
+            earlyFinish: number | null;
+            plannedQuantity: string | null;
+            exemplo: number | null;
+          };
+          let commitAtual: CompromissoAtual | null = null;
+          let activityAtual: AtividadeAtual | null = null;
+          if (proposta.commitmentId != null) {
+            const [linha] = await tx
+              .select({
+                id: weeklyCommitments.id,
+                status: weeklyCommitments.status,
+                plannedQuantity: weeklyCommitments.plannedQuantity,
+                activityId: weeklyCommitments.activityId,
+              })
+              .from(weeklyCommitments)
+              .where(
+                and(
+                  eq(weeklyCommitments.id, proposta.commitmentId),
+                  eq(weeklyCommitments.projectId, input.projectId)
+                )
+              )
+              .limit(1);
+            commitAtual = linha
+              ? {
+                  id: linha.id,
+                  activityId: linha.activityId,
+                  weekStart: new Date(),
+                  plannedQuantity: linha.plannedQuantity,
+                  executedQuantity: null,
+                  status: linha.status,
+                  reason: null,
+                  teamId: null,
+                  frontId: null,
+                  responsible: null,
+                }
+              : null;
+          }
+          if (proposta.activityId != null) {
+            const [linha] = await tx
+              .select({
+                id: scheduleActivities.id,
+                durationDays: scheduleActivities.durationDays,
+                startOffset: scheduleActivities.startOffset,
+                plannedQuantity: scheduleActivities.plannedQuantity,
+              })
+              .from(scheduleActivities)
+              .where(
+                and(
+                  eq(scheduleActivities.id, proposta.activityId),
+                  eq(scheduleActivities.projectId, input.projectId)
+                )
+              )
+              .limit(1);
+            activityAtual = linha
+              ? {
+                  id: linha.id,
+                  wbsCode: null,
+                  name: "",
+                  durationDays: linha.durationDays,
+                  startOffset: linha.startOffset,
+                  earlyStart: null,
+                  earlyFinish: null,
+                  plannedQuantity: linha.plannedQuantity,
+                  exemplo: null,
+                }
+              : null;
+          }
+
+          let depois: Record<string, unknown>;
+
+          if (tipo === "nova_previsao") {
+            if (!base.commitment) throw badRequest("Sugestão sem compromisso de origem.");
+            const weekStart = new Date(`${(atual as Extract<PropostaReplanejamentoNormalizada, { tipo: "nova_previsao" }>).semanaAlvo}T00:00:00Z`);
+            const [existente] = await tx
+              .select({ id: weeklyCommitments.id })
+              .from(weeklyCommitments)
+              .where(
+                and(
+                  eq(weeklyCommitments.activityId, base.commitment.activityId),
+                  eq(weeklyCommitments.weekStart, weekStart),
+                  base.commitment.teamId == null
+                    ? isNull(weeklyCommitments.teamId)
+                    : eq(weeklyCommitments.teamId, base.commitment.teamId),
+                  base.commitment.frontId == null
+                    ? isNull(weeklyCommitments.frontId)
+                    : eq(weeklyCommitments.frontId, base.commitment.frontId)
+                )
+              )
+              .limit(1);
+            if (existente) {
+              throw conflict(
+                "Já existe compromisso nesta semana para a mesma equipe/frente. A nova previsão não pode duplicar o escopo."
+              );
+            }
+            const [nova] = await tx
+              .insert(weeklyCommitments)
+              .values({
+                projectId: input.projectId,
+                activityId: base.commitment.activityId,
+                weekStart,
+                plannedQuantity: propostaNova.plannedQuantity.toFixed(3),
+                responsible: base.commitment.responsible,
+                teamId: base.commitment.teamId,
+                frontId: base.commitment.frontId,
+                status: "planejado",
+                createdBy: ctx.user.id,
+              })
+              .returning({ id: weeklyCommitments.id });
+            if (!nova) throw badRequest("Não foi possível criar a nova previsão.");
+            depois = {
+              novoCompromissoId: nova.id,
+              semanaAlvo: propostaNova.semanaAlvo,
+              plannedQuantity: propostaNova.plannedQuantity,
+            };
+          } else if (tipo === "quantidade") {
+            if (!base.commitment) throw badRequest("Sugestão sem compromisso de origem.");
+            if (!commitAtual || commitAtual.status !== "planejado") {
+              throw conflict(
+                "Compromisso avaliado não volta para planejado. Use nova previsão para o não cumprimento."
+              );
+            }
+            const quantidadeAtual =
+              commitAtual.plannedQuantity == null
+                ? null
+                : Number(commitAtual.plannedQuantity);
+            if (quantidadeAtual !== base.commitment.plannedQuantity) {
+              throw conflict(
+                "A quantidade mudou desde a sugestão. Gere uma nova proposta para aplicar a mudança atual."
+              );
+            }
+            const [atualizado] = await tx
+              .update(weeklyCommitments)
+              .set({
+                plannedQuantity: propostaQuantidade.plannedQuantity.toFixed(3),
+                updatedAt: new Date(),
+              })
+              .where(eq(weeklyCommitments.id, base.commitment.id))
+              .returning({ id: weeklyCommitments.id });
+            if (!atualizado) throw notFound("Compromisso não encontrado.");
+            depois = {
+              compromissoId: base.commitment.id,
+              plannedQuantity: propostaQuantidade.plannedQuantity,
+            };
+          } else if (tipo === "restricao") {
+            if (!base.activity) throw badRequest("Sugestão sem atividade de origem.");
+            const [nova] = await tx
+              .insert(planningConstraints)
+              .values({
+                projectId: input.projectId,
+                activityId: base.activity.id,
+                type: propostaRestricao.constraint.type as
+                  | "material"
+                  | "mao_de_obra"
+                  | "equipamento"
+                  | "projeto"
+                  | "permissao"
+                  | "frente_trabalho"
+                  | "seguranca"
+                  | "outro",
+                description: propostaRestricao.constraint.description,
+                responsible: propostaRestricao.constraint.responsible,
+                neededBy: propostaRestricao.constraint.neededBy
+                  ? new Date(`${propostaRestricao.constraint.neededBy}T00:00:00Z`)
+                  : null,
+                createdBy: ctx.user.id,
+              })
+              .returning({ id: planningConstraints.id });
+            if (!nova) throw badRequest("Não foi possível registrar a restrição.");
+            depois = {
+              restricaoId: nova.id,
+              constraint: propostaRestricao.constraint,
+            };
+          } else {
+            if (!base.activity) throw badRequest("Sugestão sem atividade de origem.");
+            if (
+              !activityAtual ||
+              activityAtual.durationDays !== base.activity.durationDays ||
+              activityAtual.startOffset !== base.activity.startOffset
+            ) {
+              throw conflict(
+                "A atividade mudou desde a sugestão. Gere uma nova proposta para aplicar a mudança atual."
+              );
+            }
+            const update: { durationDays?: number; startOffset?: number } = {};
+            if (tipo === "duracao") update.durationDays = propostaDuracao.durationDays;
+            else {
+              update.startOffset = propostaReordenacao.startOffset;
+              if (propostaReordenacao.durationDays != null) {
+                update.durationDays = propostaReordenacao.durationDays;
+              }
+            }
+            const [atualizado] = await tx
+              .update(scheduleActivities)
+              .set({ ...update, updatedAt: new Date() })
+              .where(
+                and(
+                  eq(scheduleActivities.id, base.activity.id),
+                  eq(scheduleActivities.projectId, input.projectId),
+                  currentVersionId == null
+                    ? isNull(scheduleActivities.versionId)
+                    : eq(scheduleActivities.versionId, currentVersionId)
+                )
+              )
+              .returning({
+                id: scheduleActivities.id,
+                durationDays: scheduleActivities.durationDays,
+                startOffset: scheduleActivities.startOffset,
+              });
+            if (!atualizado) throw notFound("Atividade não encontrada.");
+            if (currentVersionId != null) {
+              await markCpmStaleForVersion(tx, input.projectId, currentVersionId);
+            }
+            depois = {
+              atividadeId: base.activity.id,
+              durationDays: atualizado.durationDays,
+              startOffset: atualizado.startOffset,
+              cpmDesatualizado: true,
+            };
+          }
+
+          const [aplicado] = await tx
+            .insert(projectAuditEvents)
+            .values({
+              projectId: input.projectId,
+              userId: ctx.user.id,
+              action: "replanning_applied",
+              payload: {
+                proposalId: input.proposalId,
+                tipo: proposta.tipo,
+                commitmentId: commitmentBase.id,
+                activityId: activityBase.id,
+                motivo: "Replanejamento aplicado.",
+                proposta,
+                impacto: depois,
+                status: "aplicada",
+                aplicadaAt: new Date().toISOString(),
+                sugeridaEm:
+                  (sugerida.payload as { at?: string | Date }).at ??
+                  new Date().toISOString(),
+                cpmDesatualizado:
+                  tipo === "duracao" || tipo === "reordenacao",
+              },
+            })
+            .returning({ id: projectAuditEvents.id });
+          if (!aplicado) throw badRequest("Não foi possível registrar a aplicação.");
+          return { auditId: aplicado.id, depois };
+        });
+
+        return {
+          jaAplicada: false as const,
+          proposalId: input.proposalId,
+          status: "aplicada" as const,
+          aplicadoEm: new Date().toISOString(),
+          auditId: resultado.auditId,
+          impacto: resultado.depois,
+        };
+      }),
+
+    rejeitarReplanejamento: protectedProcedure
+      .input(
+        z.object({
+          projectId: z.number().int().positive(),
+          proposalId: z.string().uuid(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+
+        const eventos = await db
+          .select({
+            id: projectAuditEvents.id,
+            action: projectAuditEvents.action,
+            payload: projectAuditEvents.payload,
+          })
+          .from(projectAuditEvents)
+          .where(
+            and(
+              eq(projectAuditEvents.projectId, input.projectId),
+              inArray(projectAuditEvents.action, [
+                "replanning_suggested",
+                "replanning_applied",
+                "replanning_rejected",
+              ]),
+              sql`${projectAuditEvents.payload}->>'proposalId' = ${input.proposalId}`
+            )
+          )
+          .orderBy(desc(projectAuditEvents.id))
+          .limit(20);
+        const sugerida = eventos.find(item => item.action === "replanning_suggested");
+        const aplicada = eventos.find(item => item.action === "replanning_applied");
+        const rejeitada = eventos.find(item => item.action === "replanning_rejected");
+        if (!sugerida) throw notFound("Sugestão de replanejamento não encontrada.");
+        if (aplicada) throw conflict("Sugestão já foi aplicada; não é possível rejeitar.");
+        if (rejeitada) return { jaRejeitada: true as const, status: "rejeitada" as const };
+
+        await db.insert(projectAuditEvents).values({
+          projectId: input.projectId,
+          userId: ctx.user.id,
+          action: "replanning_rejected",
+          payload: {
+            proposalId: input.proposalId,
+            status: "rejeitada",
+            at: new Date().toISOString(),
+          },
+        });
+        return { jaRejeitada: false as const, status: "rejeitada" as const };
+      }),
+
+    replanejamentos: protectedProcedure
+      .input(z.object({ projectId: z.number().int().positive() }))
+      .query(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) return { available: false as const, itens: [] };
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+
+        const eventos = await db
+          .select({
+            id: projectAuditEvents.id,
+            action: projectAuditEvents.action,
+            payload: projectAuditEvents.payload,
+            createdAt: projectAuditEvents.createdAt,
+            userId: projectAuditEvents.userId,
+          })
+          .from(projectAuditEvents)
+          .where(
+            and(
+              eq(projectAuditEvents.projectId, input.projectId),
+              inArray(projectAuditEvents.action, [
+                "replanning_suggested",
+                "replanning_applied",
+                "replanning_rejected",
+              ])
+            )
+          )
+          .orderBy(desc(projectAuditEvents.createdAt), desc(projectAuditEvents.id))
+          .limit(300);
+
+        const mapa = new Map<
+          string,
+          {
+            proposalId: string;
+            tipo: TipoReplanejamento;
+            commitmentId: number | null;
+            activityId: number | null;
+            motivo: string;
+            proposta: unknown;
+            impacto: unknown;
+            status: "sugerida" | "aplicada" | "rejeitada";
+            sugeridaEm: Date;
+            aplicadaEm: Date | null;
+            rejeitadaEm: Date | null;
+            por: number | null;
+          }
+        >();
+        for (const evento of eventos) {
+          const payload = evento.payload as {
+            proposalId?: string;
+            tipo?: TipoReplanejamento;
+            commitmentId?: number | null;
+            activityId?: number | null;
+            motivo?: string;
+            proposta?: unknown;
+            impacto?: unknown;
+            appliedAt?: string | Date;
+            aplicadaAt?: string | Date;
+            sugeridaEm?: string | Date;
+            at?: string | Date;
+          };
+          if (!payload.proposalId || !payload.tipo) continue;
+          const item = mapa.get(payload.proposalId) ?? {
+            proposalId: payload.proposalId,
+            tipo: payload.tipo,
+            commitmentId: payload.commitmentId ?? null,
+            activityId: payload.activityId ?? null,
+            motivo: payload.motivo ?? "",
+            proposta: payload.proposta ?? null,
+            impacto: payload.impacto ?? null,
+            status: "sugerida" as const,
+            sugeridaEm:
+              payload.sugeridaEm instanceof Date
+                ? payload.sugeridaEm
+                : payload.sugeridaEm
+                  ? new Date(payload.sugeridaEm)
+                  : evento.createdAt,
+            aplicadaEm: null,
+            rejeitadaEm: null,
+            por: evento.userId,
+          };
+          if (evento.action === "replanning_applied") {
+            item.status = "aplicada";
+            item.aplicadaEm =
+              payload.aplicadaAt instanceof Date
+                ? payload.aplicadaAt
+                : payload.aplicadaAt
+                  ? new Date(payload.aplicadaAt)
+                  : payload.appliedAt instanceof Date
+                    ? payload.appliedAt
+                    : payload.appliedAt
+                      ? new Date(payload.appliedAt)
+                      : evento.createdAt;
+            item.impacto = payload.impacto ?? item.impacto;
+          }
+          if (evento.action === "replanning_rejected") {
+            item.status = "rejeitada";
+            item.rejeitadaEm =
+              payload.at instanceof Date
+                ? payload.at
+                : payload.at
+                  ? new Date(payload.at)
+                  : evento.createdAt;
+          }
+          mapa.set(payload.proposalId, item);
+        }
+        return {
+          available: true as const,
+          itens: [...mapa.values()].sort((a, b) =>
+            b.sugeridaEm.getTime() - a.sugeridaEm.getTime()
+          ),
         };
       }),
 

@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { activityScheduleUpdates, dailyOperations, productionEntries, productionFronts, productionTeams, projectAuditEvents, projects, projectPlanVersions, scheduleActivities, users, wbsNodes, weeklyCommitments } from "../drizzle/schema";
+import { activityScheduleUpdates, dailyOperations, planningConstraints, productionEntries, productionFronts, productionTeams, projectAuditEvents, projects, projectPlanVersions, scheduleActivities, users, wbsNodes, weeklyCommitments } from "../drizzle/schema";
 import type { TrpcContext } from "./_core/context";
 import { pgliteComSchema } from "./test-helpers/pglite";
 import { hojeNoBrasil } from "./construction/calendario-obra";
@@ -320,6 +320,183 @@ describe("production.registrarDia", () => {
     });
     expect(deNovo.jaFechada).toBe(true);
     expect(deNovo.closing.id).toBe(fechamento.closing.id);
+  });
+
+  it("replaneja não cumprimento em nova previsão e é idempotente", async () => {
+    const db = drizzlePglite(pg);
+    const [equipe] = await db
+      .insert(productionTeams)
+      .values({ projectId, name: "Replanejamento A", trade: "construção", memberCount: 3 })
+      .returning({ id: productionTeams.id });
+    const compromisso = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 10,
+      teamId: equipe!.id,
+    });
+    await caller.planning.avaliarCompromisso({
+      projectId,
+      commitmentId: compromisso.id,
+      status: "nao_concluido",
+      reason: "material",
+    });
+
+    const proposalId = "3f1c2a5e-1111-4a2a-9b3c-1234567890ab";
+    const sugerida = await caller.planning.sugerirReplanejamento({
+      projectId,
+      proposalId,
+      tipo: "nova_previsao",
+      commitmentId: compromisso.id,
+      proposta: { semanaAlvo: "2026-12-21", plannedQuantity: 15 },
+      motivo: "Material faltou; nova previsão na próxima semana.",
+    });
+    expect(sugerida.status).toBe("sugerida");
+    expect(sugerida.impacto.semanaAlvo).toBe("2026-12-21");
+
+    const aplicada = await caller.planning.aplicarReplanejamento({
+      projectId,
+      proposalId,
+    });
+    expect(aplicada.jaAplicada).toBe(false);
+    const novoId = Number(aplicada.impacto.novoCompromissoId);
+    expect(novoId).toBeGreaterThan(0);
+
+    const [nova] = await drizzlePglite(pg)
+      .select()
+      .from(weeklyCommitments)
+      .where(eq(weeklyCommitments.id, novoId));
+    expect(nova).toMatchObject({ status: "planejado" });
+    expect(new Date(nova!.weekStart).toISOString().slice(0, 10)).toBe("2026-12-21");
+    expect(Number(nova!.plannedQuantity)).toBe(15);
+
+    const deNovo = await caller.planning.aplicarReplanejamento({
+      projectId,
+      proposalId,
+    });
+    expect(deNovo.jaAplicada).toBe(true);
+
+    const todas = await drizzlePglite(pg)
+      .select()
+      .from(weeklyCommitments)
+      .where(
+        and(
+          eq(weeklyCommitments.activityId, atividadeId),
+          eq(weeklyCommitments.weekStart, new Date("2026-12-21T00:00:00Z"))
+        )
+      );
+    expect(todas).toHaveLength(1);
+
+    const lista = await caller.planning.replanejamentos({ projectId });
+    expect(lista.itens).toHaveLength(1);
+    expect(lista.itens[0]?.status).toBe("aplicada");
+  });
+
+  it("registra restrição por replanejamento e não duplica na aplicação", async () => {
+    const db = drizzlePglite(pg);
+    const [equipe] = await db
+      .insert(productionTeams)
+      .values({ projectId, name: "Restrição A", trade: "construção", memberCount: 3 })
+      .returning({ id: productionTeams.id });
+    const compromisso = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 10,
+      teamId: equipe!.id,
+    });
+    await caller.planning.avaliarCompromisso({
+      projectId,
+      commitmentId: compromisso.id,
+      status: "nao_concluido",
+      reason: "material",
+    });
+
+    const proposalId = "4a2d3b6f-2222-4b3b-8c4d-2345678901cd";
+    const sugerida = await caller.planning.sugerirReplanejamento({
+      projectId,
+      proposalId,
+      tipo: "restricao",
+      commitmentId: compromisso.id,
+      proposta: {
+        constraint: {
+          type: "material",
+          description: "aço CA-50 do 3º lote não chegou",
+          responsible: "Compras",
+          neededBy: "2026-12-22",
+        },
+      },
+      motivo: "Material em falta para a frente.",
+    });
+    expect(sugerida.status).toBe("sugerida");
+
+    const aplicada = await caller.planning.aplicarReplanejamento({
+      projectId,
+      proposalId,
+    });
+    expect(aplicada.jaAplicada).toBe(false);
+    expect(aplicada.impacto.restricaoId).toBeTruthy();
+
+    const restricoes = await drizzlePglite(pg)
+      .select()
+      .from(planningConstraints)
+      .where(eq(planningConstraints.activityId, atividadeId));
+    expect(restricoes).toHaveLength(1);
+    expect(restricoes[0]).toMatchObject({
+      type: "material",
+      description: "aço CA-50 do 3º lote não chegou",
+      responsible: "Compras",
+      status: "aberta",
+    });
+
+    const deNovo = await caller.planning.aplicarReplanejamento({
+      projectId,
+      proposalId,
+    });
+    expect(deNovo.jaAplicada).toBe(true);
+    expect(
+      (
+        await drizzlePglite(pg)
+          .select()
+          .from(planningConstraints)
+          .where(eq(planningConstraints.activityId, atividadeId))
+      ).length
+    ).toBe(1);
+  });
+
+  it("não reabre compromisso avaliado por quantidade e exige nova previsão", async () => {
+    const db = drizzlePglite(pg);
+    const [equipe] = await db
+      .insert(productionTeams)
+      .values({ projectId, name: "Quantidade A", trade: "construção", memberCount: 3 })
+      .returning({ id: productionTeams.id });
+    const compromisso = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 10,
+      teamId: equipe!.id,
+    });
+    await caller.planning.avaliarCompromisso({
+      projectId,
+      commitmentId: compromisso.id,
+      status: "nao_concluido",
+      reason: "material",
+    });
+
+    const proposalId = "5b3e4c70-3333-4c4c-9d5e-3456789012de";
+    await caller.planning.sugerirReplanejamento({
+      projectId,
+      proposalId,
+      tipo: "quantidade",
+      commitmentId: compromisso.id,
+      proposta: { plannedQuantity: 20 },
+      motivo: "Quantidade revisada para o novo lote.",
+    });
+
+    await expect(
+      caller.planning.aplicarReplanejamento({ projectId, proposalId }),
+    ).rejects.toThrow(/não volta para planejado/);
   });
 
   it("preenche o executado pelo lançamento da semana e recusa concluir abaixo do planejado", async () => {
