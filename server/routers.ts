@@ -11981,7 +11981,8 @@ export const appRouter = router({
                     : eq(weeklyCommitments.teamId, base.commitment.teamId),
                   base.commitment.frontId == null
                     ? isNull(weeklyCommitments.frontId)
-                    : eq(weeklyCommitments.frontId, base.commitment.frontId)
+                    : eq(weeklyCommitments.frontId, base.commitment.frontId),
+                  ne(weeklyCommitments.status, "cancelado")
                 )
               )
               .limit(1);

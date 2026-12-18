@@ -396,6 +396,63 @@ describe("production.registrarDia", () => {
     expect(item?.aplicadaEm).toBeInstanceOf(Date);
   });
 
+  it("libera a semana para nova previsão quando o compromisso anterior foi cancelado", async () => {
+    const db = drizzlePglite(pg);
+    const [equipe] = await db
+      .insert(productionTeams)
+      .values({ projectId, name: "Cancelamento A", trade: "construção", memberCount: 3 })
+      .returning({ id: productionTeams.id });
+
+    const origem = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-10-19",
+      plannedQuantity: 10,
+      teamId: equipe!.id,
+    });
+    await caller.planning.avaliarCompromisso({
+      projectId,
+      commitmentId: origem.id,
+      status: "nao_concluido",
+      reason: "material",
+    });
+
+    const cancelado = await caller.planning.salvarCompromisso({
+      projectId,
+      activityId: atividadeId,
+      weekStart: "2026-12-21",
+      plannedQuantity: 20,
+      teamId: equipe!.id,
+    });
+    await db.update(weeklyCommitments)
+      .set({ status: "cancelado" })
+      .where(eq(weeklyCommitments.id, cancelado.id));
+
+    const proposalId = "5b7c8d9e-3333-4c4d-8e5f-9a0b1c2d3e4f";
+    await caller.planning.sugerirReplanejamento({
+      projectId,
+      proposalId,
+      tipo: "nova_previsao",
+      commitmentId: origem.id,
+      proposta: { semanaAlvo: "2026-12-21", plannedQuantity: 15 },
+      motivo: "Compromisso anterior cancelado; nova previsão na mesma semana.",
+    });
+
+    const aplicada = await caller.planning.aplicarReplanejamento({
+      projectId,
+      proposalId,
+    });
+    expect(aplicada.jaAplicada).toBe(false);
+    expect(Number(aplicada.impacto.novoCompromissoId)).toBeGreaterThan(0);
+
+    const [nova] = await drizzlePglite(pg)
+      .select()
+      .from(weeklyCommitments)
+      .where(eq(weeklyCommitments.id, Number(aplicada.impacto.novoCompromissoId)));
+    expect(nova).toMatchObject({ status: "planejado" });
+    expect(new Date(nova!.weekStart).toISOString().slice(0, 10)).toBe("2026-12-21");
+  });
+
   it("registra restrição por replanejamento e não duplica na aplicação", async () => {
     const db = drizzlePglite(pg);
     const [equipe] = await db
