@@ -1162,7 +1162,8 @@ export const weeklyCommitments = pgTable(
         table.weekStart,
         drizzleSql`coalesce(${table.teamId}, 0)`,
         drizzleSql`coalesce(${table.frontId}, 0)`
-      ),
+      )
+      .where(drizzleSql`${table.status} <> 'cancelado'`),
     check(
       "weekly_commitments_week_starts_monday",
       // `at time zone 'UTC'` é obrigatório: `extract` sobre `timestamptz` usa o
