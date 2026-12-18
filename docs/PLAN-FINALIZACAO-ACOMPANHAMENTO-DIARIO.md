@@ -1,8 +1,8 @@
 # Plano de fechamento: acompanhamento diário confiável de uma obra
 
-**Data:** 17/12/2026  
-**Status:** implementado na branch de trabalho; produção em validação.  
-**Base:** branch `main` em `e84a107`; produção `plataforma-obras-3.onrender.com` em `e84a107` (`/healthz` 200).  
+**Data:** 18/12/2026  
+**Status:** implementado em produção; R1 publicado (fechamento semanal e replanejamento com aprovação).  
+**Base:** branch `main` em `bb4d928`; produção `plataforma-obras-3.onrender.com` em `bb4d928` (`/healthz` 200).  
 **Escopo:** fechar o fluxo de acompanhamento diário de **uma obra real em execução**, não uma plataforma multi-obra.
 
 ---
@@ -105,7 +105,8 @@ Prioridade: **P0** para o piloto, **P1** depois do piloto ou se a premissa exigi
 - Tipos aceitos: `nova_previsao` (semana + quantidade), `quantidade` (só compromisso `planejado`), `restricao` (tipo/descrição/responsável/prazo), `duracao` e `reordenacao` (alteram atividade e marcam CPM desatualizado).
 - UI: botão “Replanejar” em cada compromisso; modal com os cinco tipos, impacto proposto e aprovação explícita; histórico de ações por obra. Não reabre avaliação nem move baseline.
 - Testes em `server/registro-do-dia-router.test.ts`: nova previsão aplicada + idempotência, restrição aplicada + não duplicação, quantidade em avaliado recusada. **12/12** no arquivo; `pnpm check` verde.
-- E2E ao vivo e merge/deploy: pendentes nesta rodada (serão registrados após a publicação).
+- E2E ao vivo em 18/12/2026 na obra de teste `OB-RLQSU8` (`/obra/56`), janela visível, sessão autenticada: semana 14/12 fechada com 2 compromissos não cumpridos (Material). Clicou “Replanejar” em Equipe E2E B (200 planejado / 10 executado), escolheu “Nova previsão” para 28/12 com 280, viu o impacto “compromissos 0 → 1 · pendentes 0 → 1”, aprovou e aplicou. O histórico mostra a aplicação com impacto e data 18/12; após reload, a semana 28/12 mostra Equipe E2E B, 280, 1/1 prontas para executar e 1 pendente. O histórico tem 3 linhas por tentativas anteriores de teste (uma aplicada e uma sugestão antigas); a aplicação validada é a de 28/12. A auditoria é append-only, então não houve exclusão.
+- Publicação: PR #556 (`e4b0cc2`), correção de histórico #557 (`68a370c`) e formatação de data #558 (`bb4d928`); produção em `bb4d928`, `/healthz` 200. `pnpm check` verde; suíte focada 12/12; suíte completa 269 arquivos / 2157 passed / 8 skipped. M1 (revisão mensal/rolling wave) continua pendente.
 
 | ID | Tarefa | Aceite mínimo | Prioridade | Esforço |
 | --- | --- | --- | --- | --- |
