@@ -213,6 +213,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
   const [propostaAtual, setPropostaAtual] = useState<{ proposalId: string; impacto: unknown } | null>(null);
 
   const [restricaoAtividade, setRestricaoAtividade] = useState("");
+  const [atividadeCompromisso, setAtividadeCompromisso] = useState<number | null>(null);
   const [restricaoTipo, setRestricaoTipo] = useState<TipoRestricao>("material");
   const [restricaoDescricao, setRestricaoDescricao] = useState("");
   const [restricaoResponsavel, setRestricaoResponsavel] = useState("");
@@ -275,10 +276,35 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
   const salvarCompromisso = trpc.planning.salvarCompromisso.useMutation({
     onSuccess: async () => {
       setMensagem("Compromisso assumido.");
+      setAtividadeCompromisso(null);
       await invalidar();
     },
     onError: aoFalhar,
   });
+
+  const salvarCompromissoDoDialog = () => {
+    if (!semana || atividadeCompromisso == null) return;
+    if (!equipeId && !frenteId) {
+      setMensagem("Informe a equipe ou a frente que vai assumir o compromisso.");
+      return;
+    }
+    const quantidade = quantidadeCompromisso.trim()
+      ? Number(quantidadeCompromisso.replace(",", "."))
+      : null;
+    if (quantidade != null && (!Number.isFinite(quantidade) || quantidade < 0)) {
+      setMensagem("Quantidade do compromisso inválida.");
+      return;
+    }
+    salvarCompromisso.mutate({
+      projectId: projetoId,
+      activityId: atividadeCompromisso,
+      weekStart: semana.inicio,
+      plannedQuantity: quantidade,
+      responsible: null,
+      teamId: equipeId,
+      frontId: frenteId,
+    });
+  };
 
   const avaliarCompromisso = trpc.planning.avaliarCompromisso.useMutation({
     onSuccess: async () => {
@@ -349,6 +375,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
   const escolherSemana = (indice: number) => {
     setSemanaEscolhida(indice);
     setConfirmarRessalva(false);
+    setAtividadeCompromisso(null);
   };
 
   const abrirFechamento = () => {
@@ -374,29 +401,19 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
     });
   };
 
-  const comprometer = (activityId: number) => {
+  const abrirCompromisso = (activityId: number) => {
     if (!semana) return;
-    if (!equipeId && !frenteId) {
-      setMensagem("Informe a equipe ou a frente que vai assumir o compromisso.");
+    if (semana.situacao === "encerrada") {
+      setMensagem("Esta semana já está fechada; não é possível assumir compromisso.");
       return;
     }
-    const quantidade = quantidadeCompromisso.trim()
-      ? Number(quantidadeCompromisso.replace(",", "."))
-      : null;
-    if (quantidade != null && (!Number.isFinite(quantidade) || quantidade < 0)) {
-      setMensagem("Quantidade do compromisso inválida.");
-      return;
-    }
-    salvarCompromisso.mutate({
-      projectId: projetoId,
-      activityId,
-      weekStart: semana.inicio,
-      plannedQuantity: quantidade,
-      responsible: null,
-      teamId: equipeId,
-      frontId: frenteId,
-    });
+    setAtividadeCompromisso(activityId);
   };
+
+  const compromissoAtividade =
+    atividadeCompromisso != null
+      ? atividades.find(item => item.id === atividadeCompromisso)
+      : undefined;
 
   const registrarRestricao = () => {
     if (!restricaoAtividade) {
@@ -849,8 +866,16 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                       <button
                         type="button"
                         className="pl-look-link"
-                        onClick={() => comprometer(atividade.id)}
-                        disabled={salvarCompromisso.isPending}
+                        onClick={() => abrirCompromisso(atividade.id)}
+                        disabled={
+                          salvarCompromisso.isPending ||
+                          semana.situacao === "encerrada"
+                        }
+                        title={
+                          semana.situacao === "encerrada"
+                            ? "Semana fechada"
+                            : "Abrir formulário de compromisso"
+                        }
                       >
                         <Plus size={12} />{" "}
                         {atividade.comprometida ? "comprometer nova" : "comprometer"}
@@ -1403,6 +1428,109 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {atividadeCompromisso != null && semana && semana.situacao !== "encerrada" && (
+        <div
+          className="pl-look-modal-fundo"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Comprometer atividade"
+        >
+          <div className="pl-look-modal">
+            <header className="pl-look-modal-topo">
+              <div>
+                <strong>Comprometer atividade</strong>
+                <span>
+                  {compromissoAtividade?.wbsCode
+                    ? `${compromissoAtividade.wbsCode} — `
+                    : ""}
+                  {compromissoAtividade?.name ??
+                    `Atividade ${atividadeCompromisso}`}{" "}
+                  · {dataCurta(semana.inicio)} – {dataCurta(semana.fim)}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="pl-look-link"
+                onClick={() => setAtividadeCompromisso(null)}
+                aria-label="Fechar compromisso"
+              >
+                <X size={14} />
+              </button>
+            </header>
+
+            <div className="pl-look-replanejamento-campos">
+              <label>
+                Equipe
+                <select
+                  value={equipeId ?? ""}
+                  onChange={evento =>
+                    setEquipeId(evento.target.value ? Number(evento.target.value) : null)
+                  }
+                >
+                  <option value="">— escolher —</option>
+                  {(equipes.data ?? []).map(equipe => (
+                    <option key={equipe.id} value={equipe.id}>
+                      {equipe.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Frente
+                <select
+                  value={frenteId ?? ""}
+                  onChange={evento =>
+                    setFrenteId(evento.target.value ? Number(evento.target.value) : null)
+                  }
+                >
+                  <option value="">— escolher —</option>
+                  {(frontes.data ?? []).map(frente => (
+                    <option key={frente.id} value={frente.id}>
+                      {frente.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Quantidade
+                <input
+                  inputMode="decimal"
+                  value={quantidadeCompromisso}
+                  onChange={evento => setQuantidadeCompromisso(evento.target.value)}
+                  placeholder="opcional"
+                />
+              </label>
+              <span className="pl-look-mini">
+                Pelo menos uma equipe ou frente. A quantidade é opcional.
+              </span>
+            </div>
+
+            {salvarCompromisso.isError && (
+              <p className="pl-look-aviso">{salvarCompromisso.error.message}</p>
+            )}
+
+            <div className="pl-look-modal-acoes">
+              <button
+                type="button"
+                className="pl-look-botao"
+                onClick={salvarCompromissoDoDialog}
+                disabled={salvarCompromisso.isPending || (!equipeId && !frenteId)}
+              >
+                <Plus size={14} />{" "}
+                {salvarCompromisso.isPending ? "Salvando…" : "Salvar compromisso"}
+              </button>
+              <button
+                type="button"
+                className="pl-look-link"
+                onClick={() => setAtividadeCompromisso(null)}
+              >
+                Cancelar
+              </button>
+            </div>
           </div>
         </div>
       )}
