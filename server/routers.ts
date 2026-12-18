@@ -12127,9 +12127,12 @@ export const appRouter = router({
                 tipo: proposta.tipo,
                 commitmentId: commitmentBase.id,
                 activityId: activityBase.id,
-                motivo: "Replanejamento aplicado.",
+                motivo:
+                  (sugerida.payload as { motivo?: string }).motivo ??
+                  "Replanejamento aplicado.",
                 proposta,
-                impacto: depois,
+                impacto:
+                  (sugerida.payload as { impacto?: unknown }).impacto ?? depois,
                 status: "aplicada",
                 aplicadaAt: new Date().toISOString(),
                 sugeridaEm:

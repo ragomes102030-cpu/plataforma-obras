@@ -106,9 +106,9 @@ type ReplanejamentoItem = {
   proposta: unknown;
   impacto: unknown;
   status: "sugerida" | "aplicada" | "rejeitada";
-  sugeridaEm: string;
-  aplicadaEm: string | null;
-  rejeitadaEm: string | null;
+  sugeridaEm: Date;
+  aplicadaEm: Date | string | null;
+  rejeitadaEm: Date | string | null;
   por: number | null;
 };
 
@@ -152,7 +152,8 @@ const descreverImpacto = (impacto: unknown): string => {
 const percentual = (valor: number | null | undefined): string =>
   valor == null ? "—" : `${valor.toFixed(1).replace(".", ",")}%`;
 
-const dataCurta = (iso: string): string => {
+const dataCurta = (valor: string | Date): string => {
+  const iso = typeof valor === "string" ? valor : valor.toISOString();
   const [, mes, dia] = iso.slice(0, 10).split("-");
   return `${dia}/${mes}`;
 };
