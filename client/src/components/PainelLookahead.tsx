@@ -152,9 +152,11 @@ const descreverImpacto = (impacto: unknown): string => {
 const percentual = (valor: number | null | undefined): string =>
   valor == null ? "—" : `${valor.toFixed(1).replace(".", ",")}%`;
 
-const dataCurta = (valor: string | Date): string => {
-  const iso = typeof valor === "string" ? valor : valor.toISOString();
-  const [, mes, dia] = iso.slice(0, 10).split("-");
+const dataCurta = (valor: Date | string | null | undefined): string => {
+  if (valor == null) return "—";
+  const data = valor instanceof Date ? valor : new Date(valor);
+  if (Number.isNaN(data.getTime())) return "—";
+  const [, mes, dia] = data.toISOString().slice(0, 10).split("-");
   return `${dia}/${mes}`;
 };
 
@@ -1154,7 +1156,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                   <td>{item.motivo}</td>
                   <td>{descreverImpacto(item.impacto)}</td>
                   <td>
-                    {item.aplicadaEm ? dataCurta(String(item.aplicadaEm)) : "—"}
+                    {item.aplicadaEm ? dataCurta(item.aplicadaEm) : "—"}
                   </td>
                 </tr>
               );
