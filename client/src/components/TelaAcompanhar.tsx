@@ -1,5 +1,6 @@
 import { LineChart } from "lucide-react";
 import { CurvaFisicaDashboard } from "./CurvaFisicaDashboard";
+import { GuiaRapido } from "./GuiaRapido";
 import { PainelLookahead } from "./PainelLookahead";
 
 /**
@@ -44,6 +45,7 @@ export function TelaAcompanhar({
             <button type="button" className="eap-btn" onClick={() => abrirAba("producao")}>
               Grade dos lançamentos (CONTROLE)
             </button>
+            <GuiaRapido />
           </div>
         </div>
       </header>
