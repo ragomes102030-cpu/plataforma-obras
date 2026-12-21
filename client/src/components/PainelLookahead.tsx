@@ -369,9 +369,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
     semanaEscolhida ?? (indiceCorrente >= 0 ? indiceCorrente : indiceUltimaEncerrada >= 0 ? indiceUltimaEncerrada : 0);
   const semana = semanas[indiceAtivo];
   const abertas = restricoes.data?.itens ?? [];
-  const semCompromissos = semana
-    ? semana.atividades.filter(atividade => !atividade.comprometida).length
-    : 0;
+  const semCompromissos = semana?.atividades?.filter(atividade => !atividade.comprometida).length ?? 0;
 
   const fechamentoQuery = trpc.planning.fechamentoSemana.useQuery(
     { projectId: projetoId, semanaBase: semana?.inicio ?? "" },
@@ -699,7 +697,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                   assumirSemana.mutate({
                     projectId: projetoId,
                     weekStart: semana.inicio,
-                    activityIds: semana.atividades
+                    activityIds: (semana.atividades ?? [])
                       .filter(atividade => !atividade.comprometida)
                       .map(atividade => atividade.id),
                   })
