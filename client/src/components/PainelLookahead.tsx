@@ -282,6 +282,16 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
     onError: aoFalhar,
   });
 
+  const assumirSemana = trpc.planning.assumirSemana.useMutation({
+    onSuccess: async data => {
+      setMensagem(
+        `${data.criados} novo(s), ${data.atualizados} atualizado(s), ${data.ignorados} ignorado(s).`,
+      );
+      await invalidar();
+    },
+    onError: aoFalhar,
+  });
+
   const salvarCompromissoDoDialog = () => {
     if (!semana || atividadeCompromisso == null) return;
     if (!equipeId && !frenteId) {
@@ -359,6 +369,9 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
     semanaEscolhida ?? (indiceCorrente >= 0 ? indiceCorrente : indiceUltimaEncerrada >= 0 ? indiceUltimaEncerrada : 0);
   const semana = semanas[indiceAtivo];
   const abertas = restricoes.data?.itens ?? [];
+  const semCompromissos = semana
+    ? semana.atividades.filter(atividade => !atividade.comprometida).length
+    : 0;
 
   const fechamentoQuery = trpc.planning.fechamentoSemana.useQuery(
     { projectId: projetoId, semanaBase: semana?.inicio ?? "" },
@@ -673,7 +686,32 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
 
           {semana && (
             <>
-              <div className="pl-look-fechamento">
+              {semana && !fechamento && semCompromissos > 0 && (
+            <div className="pl-look-assumir">
+              <span>
+                {semCompromissos} atividade(s) sem compromisso nesta semana.
+              </span>
+              <button
+                type="button"
+                className="pl-look-botao"
+                disabled={assumirSemana.isPending}
+                onClick={() =>
+                  assumirSemana.mutate({
+                    projectId: projetoId,
+                    weekStart: semana.inicio,
+                    activityIds: semana.atividades
+                      .filter(atividade => !atividade.comprometida)
+                      .map(atividade => atividade.id),
+                  })
+                }
+              >
+                <Check size={14} />{" "}
+                {assumirSemana.isPending ? "Assumindo…" : "Assumir semana"}
+              </button>
+            </div>
+          )}
+
+          <div className="pl-look-fechamento">
                 <div className="pl-look-fechamento-texto">
                   <strong>{fechamento ? "Semana fechada" : "Fechamento semanal"}</strong>
                   <span>

@@ -5314,6 +5314,23 @@ tr:hover .xl-codigo {
   font-size:9.5px;
   line-height:1.45;
 }
+.pl-look-assumir{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin:8px 0;
+  padding:7px 9px;
+  border-radius:4px;
+  background:#eef6ff;
+  border:1px solid #b9d8f0;
+  color:#17506d;
+  font-size:9.5px;
+  line-height:1.4;
+}
+.pl-look-assumir span{margin:0}
+.pl-look-assumir .pl-look-botao{padding:5px 8px; font-size:10px; white-space:nowrap}
+
 .pl-look-aviso-info{
   display:grid;
   gap:6px;
