@@ -13,17 +13,17 @@ describe("hierarquia da navegação da obra", () => {
   /**
    * TRÊS TELAS: Hoje, Planejar e Acompanhar.
    *
-   * Planejar segue a ORDEM DE PLANEJAMENTO — escopo, documentos (a planta vira
-   * EAP), EAP, atividades, dependências, CPM, baseline e as três vistas do
-   * cronograma. A execução (Hoje e o que continua o dia) é UM bloco só: o
-   * engenheiro não pensa "agora vou para a tela de acompanhar", ele continua o
+   * Planejar segue a ORDEM DE PLANEJAMENTO — escopo, EAP, atividades, dependências,
+   * CPM, baseline e as três vistas do cronograma. O DOCUMENTOS ficou em
+   * CUSTOS E FINANÇAS por pedido do usuário. A execução (Hoje e o que continua o dia) é
+   * UM bloco só: o engenheiro não pensa "agora vou para a tela de acompanhar", ele continua o
    * mesmo dia.
    */
   it("abre em HOJE e separa Planejar da execução", () => {
     const grupoDe = (id: string) => GRUPOS_DA_SIDEBAR.find(grupo => grupo.ids.includes(id))?.titulo;
     expect(grupoDe("hoje")).toBe("EXECUÇÃO");
     expect(grupoDe("escopo")).toBe("PLANEJAR");
-    expect(grupoDe("documentos")).toBe("PLANEJAR");
+    expect(grupoDe("documentos")).toBe("CUSTOS E FINANÇAS");
     expect(grupoDe("cpm")).toBe("PLANEJAR");
     expect(grupoDe("gantt")).toBe("VISTAS DO CRONOGRAMA");
     expect(grupoDe("acompanhar")).toBe("EXECUÇÃO");
@@ -58,10 +58,11 @@ describe("hierarquia da navegação da obra", () => {
    * A curva S FINANCEIRA não é leitura de execução — é custo ponderado, e sem
    * orçamento só sabe dizer que está indisponível. O CATÁLOGO DE INSUMOS não é
    * ferramenta do sistema — é a base de preço que o orçamento consome.
+   * O DOCUMENTOS fica no fim por pedido do usuário, junto ao orçamento.
    */
   it("custos guarda a base de preço, o orçamento e a curva financeira, nessa ordem", () => {
     const custos = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "CUSTOS E FINANÇAS")!.ids;
-    expect([...custos]).toEqual(["catalogo", "financeiro", "curva-s"]);
+    expect([...custos]).toEqual(["catalogo", "financeiro", "curva-s", "documentos"]);
     const execucao = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "EXECUÇÃO")!.ids;
     expect(execucao).not.toContain("curva-s");
     const sistema = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "SISTEMA")!.ids;
@@ -76,7 +77,7 @@ describe("hierarquia da navegação da obra", () => {
   it("planejar segue a ordem em que se planeja uma obra", () => {
     const planejar = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "PLANEJAR")!.ids;
     expect([...planejar]).toEqual([
-      "escopo", "documentos", "eap", "atividades", "dependencias", "cpm", "baseline",
+      "escopo", "eap", "atividades", "dependencias", "cpm", "baseline",
     ]);
     // O painel é leitura de execução, não etapa de planejamento.
     const execucao = GRUPOS_DA_SIDEBAR.find(grupo => grupo.titulo === "EXECUÇÃO")!.ids;

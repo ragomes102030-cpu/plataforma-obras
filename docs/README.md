@@ -69,6 +69,12 @@ São retratos de um momento, não instruções. `AUDITORIA-*`, `PLANO-CORRECAO-L
 e a trinca da FASE 1 de 27/09/2026: [TECNICO_PLANO_FASE1.md](TECNICO_PLANO_FASE1.md),
 [TECHNICAL_GAPS.md](TECHNICAL_GAPS.md) e [ENGINEERING_COVERAGE_MATRIX.md](ENGINEERING_COVERAGE_MATRIX.md).
 
+## Finanças e documentos
+
+| Documento | Para quê |
+| --- | --- |
+| [Finanças e documentos](financas-e-documentos/README.md) | Registro de operação ao vivo ao lado da referência de medição/faturamento e da planilha de documentação |
+
 ## Agentes e skills
 
 | Documento | Para quê |
