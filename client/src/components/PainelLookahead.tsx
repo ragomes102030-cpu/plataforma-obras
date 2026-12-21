@@ -803,7 +803,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
             </>
           )}
 
-          {semana.causas.length > 0 && (
+          {semana.causas?.length > 0 && (
             <div className="pl-look-causas">
               <span className="pl-look-sub">Causas das não conformidades</span>
               {semana.causas.map(causa => (
