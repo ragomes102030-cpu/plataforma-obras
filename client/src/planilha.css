@@ -5314,6 +5314,15 @@ tr:hover .xl-codigo {
   font-size:9.5px;
   line-height:1.45;
 }
+.pl-look-aviso-info{
+  display:grid;
+  gap:6px;
+  background:#eaf5f9;
+  border:1px solid #b9dbe6;
+  color:#155c73;
+}
+.pl-look-aviso-info p{margin:0}
+.pl-look-aviso-info .pl-look-botao{justify-self:start; padding:5px 8px; font-size:10px}
 .pl-look-semanas{
   display:grid;
   grid-template-columns:repeat(auto-fit,minmax(120px,1fr));

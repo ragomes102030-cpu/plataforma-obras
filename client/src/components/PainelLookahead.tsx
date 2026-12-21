@@ -602,6 +602,23 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
         </p>
       ))}
 
+      {semana && semana.atividades.length > 0 && semana.compromissos.length === 0 && (
+        <div className="pl-look-aviso pl-look-aviso-info">
+          <strong>Esta obra ainda não tem compromissos.</strong>
+          <p>
+            Sem compromisso não há PPC nem avaliação semanal. Cadastre equipe/frente no
+            CONTROLE e use “Comprometer atividade” na semana corrente.
+          </p>
+          <button
+            type="button"
+            className="pl-look-botao"
+            onClick={() => window.dispatchEvent(new CustomEvent("abrir-aba", { detail: { aba: "producao" } }))}
+          >
+            Ir para CONTROLE
+          </button>
+        </div>
+      )}
+
       <div className="pl-look-semanas">
         {semanas.map((item, indice) => (
           <button

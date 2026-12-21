@@ -10,7 +10,7 @@ const PASSOS = [
   {
     titulo: "2. Avaliar o compromisso",
     texto:
-      "Na tela ACOMPANHAR, procure o compromisso da semana e use Avaliar. Se não saiu, escolha o motivo e considere Replanejar para uma nova previsão.",
+      "Na tela ACOMPANHAR, procure o compromisso da semana e use Avaliar. Se não houver compromisso, cadastre equipe/frente no CONTROLE e use Comprometer atividade. Se não saiu, escolha o motivo e considere Replanejar para uma nova previsão.",
   },
   {
     titulo: "3. Fechar a semana",
