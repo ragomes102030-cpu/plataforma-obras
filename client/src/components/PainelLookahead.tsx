@@ -613,7 +613,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
         </p>
       ))}
 
-      {semana && semana.atividades.length > 0 && semana.compromissos.length === 0 && (
+      {semana && (semana.atividades?.length ?? 0) > 0 && (semana.compromissos?.length ?? 0) === 0 && (
         <div className="pl-look-aviso pl-look-aviso-info">
           <strong>Esta obra ainda não tem compromissos.</strong>
           <p>
@@ -652,7 +652,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
       {semana && (
         <>
           <div className="pl-look-kpis">
-            <Kpi titulo="Compromissos" valor={String(semana.compromissos.length)} />
+            <Kpi titulo="Compromissos" valor={String(semana.compromissos?.length ?? 0)} />
             <Kpi titulo="Cumpridos" valor={String(semana.concluidos)} />
             <Kpi
               titulo="Não cumpridos"
@@ -677,7 +677,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
             <Kpi titulo="PPC em quantidade" valor={percentual(semana.ppcQuantidade)} />
             <Kpi
               titulo="Prontas p/ executar"
-              valor={`${semana.prontas}/${semana.atividades.length}`}
+              valor={`${semana.prontas}/${semana.atividades?.length ?? 0}`}
               alerta={semana.bloqueadas > 0}
             />
           </div>
@@ -878,7 +878,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                 </tr>
               </thead>
               <tbody>
-                {semana.atividades.length === 0 && (
+                {semana.atividades?.length === 0 && (
                   <tr>
                     <td colSpan={6} className="pl-look-vazio">
                       Nenhuma atividade planejada nesta semana. Se o cronograma
@@ -945,7 +945,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                 </tr>
               </thead>
               <tbody>
-                {semana.compromissos.length === 0 && (
+                {semana.compromissos?.length === 0 && (
                   <tr>
                     <td colSpan={6} className="pl-look-vazio">
                       Nenhum compromisso assumido nesta semana. Sem compromisso não
