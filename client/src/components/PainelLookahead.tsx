@@ -886,7 +886,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                     </td>
                   </tr>
                 )}
-                {semana.atividades.map(atividade => (
+                {(semana.atividades ?? []).map(atividade => (
                   <tr key={atividade.id}>
                     <td>{atividade.wbsCode || "—"}</td>
                     <td>{atividade.name}</td>
@@ -953,7 +953,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                     </td>
                   </tr>
                 )}
-                {semana.compromissos.map(compromisso => {
+                {(semana.compromissos ?? []).map(compromisso => {
                   const atividade = atividades.find(a => a.id === compromisso.activityId);
                   const motivo = motivoPorCompromisso[compromisso.id] ?? "material";
                   return (
