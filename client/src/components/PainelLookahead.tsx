@@ -183,7 +183,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
   const [semanaEscolhida, setSemanaEscolhida] = useState<number | null>(null);
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [motivoPorCompromisso, setMotivoPorCompromisso] = useState<Record<number, Motivo>>({});
-  const [confirmarRessalva, setConfirmarRessalva] = useState(false);
+  const [confirmarFechamentoUI, setConfirmarFechamentoUI] = useState(false);
   const [alvoReplanejamento, setAlvoReplanejamento] = useState<{
     compromisso: {
       id: number;
@@ -374,26 +374,18 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
 
   const escolherSemana = (indice: number) => {
     setSemanaEscolhida(indice);
-    setConfirmarRessalva(false);
+    setConfirmarFechamentoUI(false);
     setAtividadeCompromisso(null);
   };
 
   const abrirFechamento = () => {
     if (!semana) return;
-    if (semana.pendentes > 0 || semana.bloqueadas > 0) {
-      setConfirmarRessalva(true);
-      return;
-    }
-    fecharSemana.mutate({
-      projectId: projetoId,
-      semanaBase: semana.inicio,
-      confirmarPendentes: true,
-    });
+    setConfirmarFechamentoUI(true);
   };
 
   const confirmarFechamento = () => {
     if (!semana) return;
-    setConfirmarRessalva(false);
+    setConfirmarFechamentoUI(false);
     fecharSemana.mutate({
       projectId: projetoId,
       semanaBase: semana.inicio,
@@ -686,13 +678,13 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                   </button>
                 )}
               </div>
-              {!fechamento && confirmarRessalva && (semana.pendentes > 0 || semana.bloqueadas > 0) && (
+              {!fechamento && confirmarFechamentoUI && (
                 <div className="pl-look-fechamento-ressalva">
-                  <strong>Fechar com ressalva?</strong>
+                  <strong>{semana.pendentes > 0 || semana.bloqueadas > 0 ? "Fechar com ressalva?" : "Confirmar fechamento?"}</strong>
                   <p>
-                    {semana.pendentes} compromisso(s) sem avaliação e {semana.bloqueadas}{" "}
-                    atividade(s) bloqueada(s) ficarão visíveis no resumo. O fechamento não
-                    altera compromissos, produção nem baseline.
+                    {semana.pendentes > 0 || semana.bloqueadas > 0
+                      ? `${semana.pendentes} compromisso(s) sem avaliação e ${semana.bloqueadas} atividade(s) bloqueada(s) ficarão visíveis no resumo. O fechamento não altera compromissos, produção nem baseline.`
+                      : "O fechamento gera um resumo na auditoria e não altera compromissos, produção nem baseline."}
                   </p>
                   <div className="pl-look-fechamento-acoes">
                     <button
@@ -706,7 +698,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                     <button
                       type="button"
                       className="pl-look-link"
-                      onClick={() => setConfirmarRessalva(false)}
+                      onClick={() => setConfirmarFechamentoUI(false)}
                     >
                       Voltar
                     </button>
