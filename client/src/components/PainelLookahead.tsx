@@ -774,7 +774,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                     {percentual(resumo?.ppcQuantidade)} · bloqueadas:{" "}
                     {resumo?.bloqueadas ?? 0}
                   </div>
-                  {(resumo?.causas.length ?? 0) > 0 && (
+                  {(resumo?.causas?.length ?? 0) > 0 && (
                     <div>
                       Causas:{" "}
                       {resumo!.causas
@@ -785,7 +785,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                         .join(" · ")}
                     </div>
                   )}
-                  {(resumo?.acoes.length ?? 0) > 0 && (
+                  {(resumo?.acoes?.length ?? 0) > 0 && (
                     <div>
                       Ações:{" "}
                       {resumo!.acoes
@@ -1176,7 +1176,7 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
         <div className="pl-look-controlo">
           <label>Ações de replanejamento</label>
           <span className="pl-look-mini">
-            {replanejamentosQuery.data?.itens.length ?? 0}
+            {replanejamentosQuery.data?.itens?.length ?? 0}
           </span>
         </div>
         <table>
