@@ -12646,6 +12646,148 @@ export const appRouter = router({
       }),
 
     /**
+     * Assumir várias atividades da semana de uma vez. Cada compromisso nasce
+     * com a quantidade planejada da atividade; compromisso já avaliado não é
+     * sobrescrito, e rodar de novo não duplica por causa da chave única.
+     */
+    assumirSemana: protectedProcedure
+      .input(
+        z.object({
+          projectId: z.number().int().positive(),
+          weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data no formato AAAA-MM-DD."),
+          activityIds: z.array(z.number().int().positive()).min(1).max(200),
+          teamId: z.number().int().positive().nullish(),
+          frontId: z.number().int().positive().nullish(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+
+        const semanaNormalizada = segundaFeira(input.weekStart);
+        if (semanaNormalizada !== input.weekStart)
+          throw badRequest(
+            `A semana começa na segunda-feira (${semanaNormalizada}), não em ${input.weekStart}.`
+          );
+
+        const weekStart = new Date(`${input.weekStart}T00:00:00Z`);
+        const versionId = await getCurrentPlanVersionId(db, input.projectId);
+        if (!versionId) throw badRequest("Obra sem versão de plano ativa.");
+
+        const atividades = await db
+          .select({
+            id: scheduleActivities.id,
+            plannedQuantity: scheduleActivities.plannedQuantity,
+          })
+          .from(scheduleActivities)
+          .where(
+            and(
+              eq(scheduleActivities.projectId, input.projectId),
+              eq(scheduleActivities.versionId, versionId),
+              inArray(scheduleActivities.id, input.activityIds),
+            ),
+          );
+
+        if (atividades.length !== input.activityIds.length)
+          throw badRequest("Uma ou mais atividades não pertencem à versão vigente.");
+
+        const existentes = await db
+          .select({
+            id: weeklyCommitments.id,
+            activityId: weeklyCommitments.activityId,
+            status: weeklyCommitments.status,
+            teamId: weeklyCommitments.teamId,
+            frontId: weeklyCommitments.frontId,
+          })
+          .from(weeklyCommitments)
+          .where(
+            and(
+              eq(weeklyCommitments.projectId, input.projectId),
+              eq(weeklyCommitments.weekStart, weekStart),
+              inArray(weeklyCommitments.activityId, input.activityIds),
+            ),
+          );
+
+        const existentesPorAtividade = new Map(existentes.map(commitment => [commitment.activityId, commitment]));
+        let criados = 0;
+        let atualizados = 0;
+        let ignorados = 0;
+        const ids: number[] = [];
+
+        for (const atividade of atividades) {
+          const existente = existentesPorAtividade.get(atividade.id);
+          if (existente && ["concluido", "nao_concluido"].includes(existente.status)) {
+            ignorados++;
+            continue;
+          }
+
+          const valores = {
+            projectId: input.projectId,
+            activityId: atividade.id,
+            weekStart,
+            plannedQuantity:
+              atividade.plannedQuantity == null
+                ? null
+                : Number(atividade.plannedQuantity).toFixed(3),
+            teamId: input.teamId ?? existente?.teamId ?? null,
+            frontId: input.frontId ?? existente?.frontId ?? null,
+            responsible: null,
+            createdBy: ctx.user.id,
+          };
+
+          if (existente) {
+            const [salvo] = await db
+              .update(weeklyCommitments)
+              .set({
+                ...valores,
+                status: "planejado",
+                reason: null,
+                executedQuantity: null,
+                updatedAt: new Date(),
+              })
+              .where(eq(weeklyCommitments.id, existente.id))
+              .returning({ id: weeklyCommitments.id });
+            if (salvo) {
+              ids.push(salvo.id);
+              atualizados++;
+            } else {
+              ignorados++;
+            }
+          } else {
+            const [salvo] = await db
+              .insert(weeklyCommitments)
+              .values(valores)
+              .onConflictDoNothing()
+              .returning({ id: weeklyCommitments.id });
+            if (salvo) {
+              ids.push(salvo.id);
+              criados++;
+            } else {
+              ignorados++;
+            }
+          }
+        }
+
+        await db.insert(projectAuditEvents).values({
+          projectId: input.projectId,
+          userId: ctx.user.id,
+          action: "weekly_commitments_bulk_created",
+          payload: {
+            weekStart: input.weekStart,
+            solicitados: input.activityIds.length,
+            criados,
+            atualizados,
+            ignorados,
+            ids,
+            at: new Date().toISOString(),
+          },
+        });
+
+        return { criados, atualizados, ignorados, ids };
+      }),
+
+    /**
      * Avaliação do compromisso — é aqui que o PPC nasce.
      *
      * `nao_concluido` sem motivo é recusado tanto aqui quanto no CHECK do banco.
