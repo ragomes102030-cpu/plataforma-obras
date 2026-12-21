@@ -37,8 +37,9 @@ import type { IdDaAba } from "./abas";
  *   • DASHBOARD saiu de Planejar e foi para Acompanhar. Painel de indicadores
  *     (plano calculado, variação da baseline, relatos de campo) é leitura de
  *     acompanhamento, não etapa de planejamento.
- *   • DOCUMENTOS entrou em Planejar, logo depois do escopo: é de onde sai a
- *     planta que vira EAP. Estava em "Suprimentos e governança", longe do uso.
+ *   • DOCUMENTOS saiu de Planejar e foi para CUSTOS E FINANÇAS: o usuário quer
+ *     o acesso documental junto ao orçamento/finanças, não como etapa de
+ *     planejamento. A aba continua pronta e não perde estado.
  *   • CRONOGRAMA, GANTT e LINHA DE BALANÇO saíram da lista de etapas e viraram
  *     um bloco próprio: são TRÊS VISTAS do mesmo cronograma, não três passos.
  *     Como itens irmãos de CPM e Baseline, pareciam etapas a executar.
@@ -86,10 +87,10 @@ export const GRUPOS_DA_SIDEBAR: ReadonlyArray<{
   { titulo: "EXECUÇÃO", ids: ["dashboard", "hoje", "acompanhar", "producao"] },
   {
     titulo: "PLANEJAR",
-    ids: ["escopo", "documentos", "eap", "atividades", "dependencias", "cpm", "baseline"],
+    ids: ["escopo", "eap", "atividades", "dependencias", "cpm", "baseline"],
   },
   { titulo: "VISTAS DO CRONOGRAMA", ids: ["cronograma", "gantt", "linha-balanco"] },
-  { titulo: "CUSTOS E FINANÇAS", ids: ["catalogo", "financeiro", "curva-s"] },
+  { titulo: "CUSTOS E FINANÇAS", ids: ["catalogo", "financeiro", "curva-s", "documentos"] },
   { titulo: "SUPRIMENTOS E GOVERNANÇA", ids: ["suprimentos", "riscos"] },
   { titulo: "SISTEMA", ids: ["comando"] },
 ];
