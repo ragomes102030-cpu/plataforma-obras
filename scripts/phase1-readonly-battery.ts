@@ -1,10 +1,13 @@
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import {
-  runProjectOrchestrator,
-  validateReadonlyResponse,
-} from "../server/orchestrator";
+import { runProjectOrchestrator } from "../server/orchestrator";
 import type { AgentProjectContext } from "../server/agent";
+
+function validateReadonlyResponse(content: unknown) {
+  if (typeof content !== "string" || content.trim() === "") {
+    throw new Error("Resposta do orquestrador em formato inesperado para leitura.");
+  }
+}
 
 const projectId = "fase1-aurora-readonly";
 // Fora do repositório: relatório de execução não é código, e o caminho antigo
