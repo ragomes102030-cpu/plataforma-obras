@@ -7,7 +7,6 @@ import {
   Network,
   ShieldCheck,
 } from "lucide-react";
-import { useLocation } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
 import "@/entrada.css";
 import "../animations.css";
@@ -124,7 +123,6 @@ function IlustracaoTecnica() {
 
 export default function PaginaInicial() {
   const { user } = useAuth();
-  const [, setLocation] = useLocation();
   const autenticado = Boolean(user);
 
   return (
@@ -135,10 +133,10 @@ export default function PaginaInicial() {
         <div className="arq-header-acoes">
           <span className="arq-header-legenda">PLATAFORMA DE ENGENHARIA</span>
           {!autenticado && (
-            <button type="button" className="arq-btn arq-btn--outline" onClick={() => setLocation("/login")}>
+            <a className="arq-btn arq-btn--outline" href="/login">
               Entrar
               <ArrowRight size={16} />
-            </button>
+            </a>
           )}
         </div>
       </header>
@@ -151,11 +149,15 @@ export default function PaginaInicial() {
           <p className="arq-hero-descricao">
             Planeje a obra por serviços: organize o escopo na EAP, defina atividades, durações e dependências, calcule o CPM e acompanhe a execução. Preços e orçamento são opcionais para programar o prazo.
           </p>
+          <div className="arq-piloto">
+            <span><i /> Piloto de planejamento</span>
+            <span className="arq-piloto-detalhe">Orçamento opcional · sem decisões contratuais</span>
+          </div>
           <div className="arq-hero-acoes">
-            <button type="button" className="arq-btn arq-btn--primary" onClick={() => setLocation(autenticado ? "/obras" : "/login")}>
+            <a className="arq-btn arq-btn--primary" href={autenticado ? "/obras" : "/login"}>
               {autenticado ? "Acessar minhas obras" : "Acessar a plataforma"}
               <ArrowRight size={18} />
-            </button>
+            </a>
             <span className="arq-acesso-nota"><ShieldCheck size={16} /> Acesso protegido pela sua conta</span>
           </div>
           <div className="arq-hero-pilares">
@@ -167,7 +169,7 @@ export default function PaginaInicial() {
         <IlustracaoTecnica />
       </section>
 
-      <section className="arq-recursos" aria-labelledby="arq-recursos-titulo">
+      <section className="arq-recursos" id="arq-recursos" aria-labelledby="arq-recursos-titulo">
         <div className="arq-recursos-intro">
           <p className="arq-overline">UM FLUXO CONECTADO</p>
           <h2 id="arq-recursos-titulo">Do escopo ao controle.<br /><em>Sem perder o vínculo.</em></h2>
@@ -187,6 +189,10 @@ export default function PaginaInicial() {
       <footer className="arq-landing-footer">
         <span>Planejamento e controle de obras</span>
         <span>Do escopo ao acompanhamento, com método e rastreabilidade.</span>
+        <nav aria-label="Links da página">
+          <a href="#arq-recursos">Recursos</a>
+          <a href="/login">Entrar</a>
+        </nav>
       </footer>
     </main>
   );
