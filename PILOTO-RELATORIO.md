@@ -44,6 +44,14 @@ O piloto pode ser usado para validar o fluxo de:
 - Fechamento: 21/12 com auditoria `weekly_closing`.
 - O 49 não tem orçamento, documentos, riscos, LOB por pavimento múltiplo nem requisições — isso é escopo do piloto, não falha de tela.
 
+## 3.1 Criação do zero — teste 58
+
+- Nova obra criada pela interface: **58 — `OB-YQHVA8` — “Teste Piloto 00 — Galpão 100 m²”**.
+- Fluxo: descrição de escopo → proposta de EAP gerada → aplicação como rascunho.
+- Resultado: EAP v1 com **8 nós e 7 pacotes**, 7 bloqueios estruturais por falta de dados técnicos (sistema, sondagem, acabamento, escopo contratual).
+- A EAP ficou em elaboração; a aprovação foi bloqueada por esses bloqueios. Isso prova a criação e a proposta, não um planejamento completo.
+- Obra 58 é teste fictício; não usar para decisões reais.
+
 ## 4. O que NÃO é do piloto
 
 - Orçamento, EVM, curva S financeira, custos e pagamentos.
@@ -62,10 +70,10 @@ Esses módulos podem existir na interface, mas não são prometidos como operaci
 2. **Instância free do Render** hiberna; a primeira visita após ociosidade pode demorar. Não é falha, mas afeta uso diário.
 3. **MCPs externos não configurados** no ambiente atual. O fluxo local funciona; a bateria `e2e:fictitious` ficou sem MCP ao vivo. Se o piloto depender dos MCPs, é preciso configurar `MCP_EAP_URL`, `MCP_CRONOGRAMA_URL` e `MCP_GANTT_LOB_URL`.
 4. **Script auxiliar `phase1:battery` desatualizado** — falha por export removido de `server/orchestrator`. Não é usado no fluxo do piloto; corrigir em separado.
-5. **Criação de obra do zero não foi testada** neste ciclo. O 49 já vem com planejamento.
+5. **Criação do zero testada em 58.** A obra nasce, a EAP propõe 8 nós/7 pacotes, mas fica bloqueada para aprovação por 7 bloqueios técnicos (sistema, sondagem, acabamento, escopo). O fluxo de criação funciona; o planejamento completo ainda exige dados do engenheiro.
 6. **Escala não testada.** O 49 tem 7 atividades; obras grandes com centenas de atividades/parcelas podem ter desempenho e UI distintos.
 7. **Acesso:** usuários 3/4/5 existem no banco, mas as 7 obras pertencem ao usuário 1. Para um piloto com mais gente, é preciso definir convite/membership.
-8. **Documentação de infra** ainda traz números antigos (42 tabelas/17 migrações em `docs/STACK-ATUAL.md`; `/readyz` agora retorna 47). Não bloqueia o uso, mas deve ser atualizado.
+8. **Documentação de infra atualizada** em 22/12/2026 (46 domínio + migration, 35 migrações); conferida contra `/readyz`.
 
 ## 6. Protocolo do piloto
 
@@ -92,9 +100,9 @@ Esses módulos podem existir na interface, mas não são prometidos como operaci
 - [x] Fechamento de semana e auditoria no 49.
 - [x] Assumir semana com equipe/frente padrão.
 - [ ] Staging/rollback testado.
-- [ ] Criação de obra do zero.
+- [x] Criação de obra do zero (58), com proposta de EAP; aprovação fica bloqueada até dados técnicos.
 - [ ] MCPs configurados ou desativados explicitamente no escopo.
 - [ ] Limpeza/arquivamento de 56/57.
-- [ ] Documentação de infra atualizada.
+- [x] Documentação de infra atualizada.
 
 **Decisão:** liberar como **piloto funcional de planejamento**, com as restrições da seção 5. Não liberar como sistema de custos, contrato ou produção industrial.
