@@ -3,9 +3,12 @@ import {
   BarChart3,
   CalendarDays,
   Check,
+  FileSearch,
   Layers3,
   Network,
+  Scan,
   ShieldCheck,
+  Workflow,
 } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import "@/entrada.css";
@@ -147,7 +150,7 @@ export default function PaginaInicial() {
           <p className="arq-overline">DA EAP À ENTREGA</p>
           <h1>Obras bem planejadas começam com <em>clareza.</em></h1>
           <p className="arq-hero-descricao">
-            Planeje a obra por serviços: organize o escopo na EAP, defina atividades, durações e dependências, calcule o CPM e acompanhe a execução. Preços e orçamento são opcionais para programar o prazo.
+            Planeje a obra por serviços: do DXF da planta à EAP, defina atividades, durações e dependências, calcule o CPM e acompanhe a execução. Preços e orçamento são opcionais para programar o prazo.
           </p>
           <div className="arq-piloto">
             <span><i /> Piloto de planejamento</span>
@@ -183,6 +186,58 @@ export default function PaginaInicial() {
               <p>{texto}</p>
             </article>
           ))}
+        </div>
+      </section>
+
+      <section className="arq-planta" aria-labelledby="arq-planta-titulo">
+        <div className="arq-planta-copy">
+          <p className="arq-overline">DA PLANTA AO PLANO</p>
+          <h2 id="arq-planta-titulo">AutoCAD para a EAP,<br /><em>sem inventar o que não está desenhado.</em></h2>
+          <p>
+            Envie a planta em DXF (o AutoCAD exporta) ou a planilha de serviços. O extrator usa camadas como serviços, geometria como área ou comprimento e blocos como contagem. O engenheiro revisa antes de aplicar.
+          </p>
+          <div className="arq-planta-passos">
+            <div><span>1</span><strong>Receba o DXF</strong><small>Camadas, blocos e geometria. DWG precisa ser exportado para DXF.</small></div>
+            <div><span>2</span><strong>Leia a planta</strong><small>Áreas, comprimentos e contagens vêm do que existe no arquivo.</small></div>
+            <div><span>3</span><strong>Revise e aplique</strong><small>Unidades, quantidades e serviços passam por confirmação do engenheiro.</small></div>
+          </div>
+          <div className="arq-planta-observacao">
+            <ShieldCheck size={16} />
+            <span>PDF e imagem só com provedor de visão; sem ele, o extrator recusa e explica o motivo.</span>
+          </div>
+        </div>
+        <div className="arq-planta-visual" aria-hidden="true">
+          <div className="arq-cad-cabeca"><span>EXTRAÇÃO DXF</span><span>PLANTA.DXF</span></div>
+          <div className="arq-cad-layers">
+            <div><i>PAREDES</i><b>120 m²</b></div>
+            <div><i>ELETRICA-TOMADAS</i><b>48</b></div>
+            <div><i>PISO-ACABADO</i><b>85 m²</b></div>
+          </div>
+          <div className="arq-cad-seta"><Workflow size={18} /><span>PROJETO PARA REVISÃO</span></div>
+          <div className="arq-cad-servicos">
+            <div><span>Serviços da planta</span><strong>Paredes, elétrica e piso</strong></div>
+            <div><span>Revisão</span><strong>Confirmar unidades e quantidades</strong></div>
+          </div>
+          <div className="arq-cad-rodape"><span>Sem valor por serviço</span><span>EAP em estado de revisão</span></div>
+        </div>
+      </section>
+
+      <section className="arq-skins" aria-labelledby="arq-skins-titulo">
+        <div className="arq-skins-intro">
+          <p className="arq-overline">SKINS DE ENGENHARIA</p>
+          <h2 id="arq-skins-titulo">Três leituras de uma mesma informação.</h2>
+          <p>Blueprint para o CAD, Canteiro para o campo e Operação para o comando. São recortes visuais do mesmo planejamento, não produtos separados.</p>
+        </div>
+        <div className="arq-skins-lista">
+          <article className="arq-skin">
+            <span>01</span><Layers3 size={22} /><h3>Blueprint</h3><p>Camadas, serviços, áreas, comprimentos e quantidades da planta.</p>
+          </article>
+          <article className="arq-skin">
+            <span>02</span><Scan size={22} /><h3>Canteiro</h3><p>Serviços, relatórios, quantidades, durações e bloqueios no campo.</p>
+          </article>
+          <article className="arq-skin">
+            <span>03</span><Network size={22} /><h3>Operação</h3><p>CPM, baseline, Gantt, LOB e acompanhamento da execução.</p>
+          </article>
         </div>
       </section>
 
