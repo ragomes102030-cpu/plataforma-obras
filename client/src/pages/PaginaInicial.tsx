@@ -11,6 +11,7 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
 import "@/entrada.css";
 import "../animations.css";
+import { DemonstradorPlanta } from "../components/DemonstradorPlanta";
 
 const RECURSOS = [
   {
@@ -165,6 +166,19 @@ export default function PaginaInicial() {
           </div>
         </div>
         <IlustracaoTecnica />
+      </section>
+
+      <section className="arq-demo" id="demo-planta" aria-labelledby="arq-demo-titulo">
+        <div className="arq-demo-intro">
+          <p className="arq-overline">DEMO INTERATIVO</p>
+          <h2 id="arq-demo-titulo">A planta aparecendo do zero.</h2>
+          <p>
+            Desenhe as paredes, marque as tomadas e veja as cotas. Depois, compare com a saída do extrator: o que está no DXF vira serviço para revisão; o que não está, não vira plano.
+          </p>
+        </div>
+        <div className="arq-demo-card">
+          <DemonstradorPlanta />
+        </div>
       </section>
 
       <section className="arq-recursos" aria-labelledby="arq-recursos-titulo">
