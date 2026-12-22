@@ -11,9 +11,12 @@ const OBRAS_CSS = readFileSync("client/src/seletor-obra.css", "utf-8");
 describe("entrada e central de obras do Arquimedes", () => {
   it("a landing identifica Arquimedes e leva à rota certa conforme a sessão", () => {
     expect(LANDING).toMatch(/ARQUIMEDES/);
-    expect(LANDING).toMatch(/setLocation\(autenticado\s*\?\s*"\/obras"\s*:\s*"\/login"\)/);
-    expect(LANDING).toMatch(/arq-hero-visual/);
-    expect(APP).toMatch(/<Route path="\/" component=\{PaginaInicial\}/);
+        expect(LANDING).toMatch(/href=\{autenticado \? "\/obras" : "\/login"\}/);
+        expect(LANDING).toMatch(/className="arq-btn arq-btn--outline" href="\/login"/);
+        expect(LANDING).toMatch(/arq-hero-visual/);
+        expect(LANDING).toMatch(/arq-piloto/);
+        expect(LANDING).toMatch(/href="#arq-recursos"/);
+        expect(APP).toMatch(/<Route path="\/" component=\{PaginaInicial\}/);
   });
 
   it("o login mantém o OAuth GitHub existente, sem criar autenticação paralela", () => {
