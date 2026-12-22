@@ -224,6 +224,9 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
 
   const equipes = trpc.production.teams.useQuery({ projectId: projetoId });
   const frontes = trpc.production.fronts.useQuery({ projectId: projetoId });
+  const equipePadrao = equipes.data?.find(equipe => equipe.active !== 0) ?? null;
+  const frentePadrao =
+    frontes.data?.find(frente => frente.status === "ativa") ?? null;
 
   // `hoje` vai no fuso do navegador: no servidor (Render) é UTC, e às 22h daqui
   // já seria "amanhã" lá — a semana corrente mudaria de lugar.
@@ -700,6 +703,8 @@ export function PainelLookahead({ projetoId }: { projetoId: number }) {
                     activityIds: (semana.atividades ?? [])
                       .filter(atividade => !atividade.comprometida)
                       .map(atividade => atividade.id),
+                    teamId: equipePadrao?.id ?? null,
+                    frontId: frentePadrao?.id ?? null,
                   })
                 }
               >
