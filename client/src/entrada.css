@@ -280,6 +280,9 @@
   color: #b8d4df; background: rgba(16, 40, 58, .62); font-size: 9px; font-weight: 750; letter-spacing: .11em;
 }
 .arq-selo > span { width: 6px; height: 6px; border-radius: 50%; background: var(--arq-cyan); box-shadow: 0 0 12px rgba(140, 230, 226, .75); }
+.arq-piloto { margin-left: 3px; padding: 2px 5px; border: 1px solid rgba(140, 230, 226, .35); border-radius: 4px; color: var(--arq-cyan); font-size: 7px; letter-spacing: .08em; }
+.arq-link-anexo { display: inline-flex; align-items: center; gap: 6px; margin-top: 18px; color: #a8bdcb; font-size: 11px; text-decoration: none; }
+.arq-link-anexo:hover { color: var(--arq-cyan); }
 .arq-overline { margin: 25px 0 12px; color: var(--arq-cyan); font-size: 10px; font-weight: 750; letter-spacing: .2em; }
 .arq-hero h1,
 .arq-login-apresentacao h1 {
