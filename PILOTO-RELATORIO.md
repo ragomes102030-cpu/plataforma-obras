@@ -44,6 +44,14 @@ O piloto pode ser usado para validar o fluxo de:
 - Fechamento: 21/12 com auditoria `weekly_closing`.
 - O 49 não tem orçamento, documentos, riscos, LOB por pavimento múltiplo nem requisições — isso é escopo do piloto, não falha de tela.
 
+## 3.1 Criação do zero — teste 58
+
+- Nova obra criada pela interface: **58 — `OB-YQHVA8` — “Teste Piloto 00 — Galpão 100 m²”**.
+- Fluxo: descrição de escopo → proposta de EAP gerada → aplicação como rascunho.
+- Resultado: EAP v1 com **8 nós e 7 pacotes**, 7 bloqueios estruturais por falta de dados técnicos (sistema, sondagem, acabamento, escopo contratual).
+- A EAP ficou em elaboração; a aprovação foi bloqueada por esses bloqueios. Isso prova a criação e a proposta, não um planejamento completo.
+- Obra 58 é teste fictício; não usar para decisões reais.
+
 ## 4. O que NÃO é do piloto
 
 - Orçamento, EVM, curva S financeira, custos e pagamentos.
