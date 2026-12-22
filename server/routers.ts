@@ -7141,7 +7141,10 @@ export const appRouter = router({
                 unitType: activity.unit ?? "un",
                 sortOrder: activity.sortOrder ?? 0,
               }).returning({ id: productionUnits.id, code: productionUnits.code });
-              if (!nova) throw new Error("Não foi possível criar a unidade de produção.");
+              if (!nova) {
+                ignorados++;
+                continue;
+              }
               unit = nova;
               unitByCode.set(code, unit);
               created++;
