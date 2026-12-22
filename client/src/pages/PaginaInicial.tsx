@@ -7,10 +7,10 @@ import {
   Network,
   ShieldCheck,
 } from "lucide-react";
-import { useLocation } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
 import "@/entrada.css";
 import "../animations.css";
+import { DemonstradorPlanta } from "../components/DemonstradorPlanta";
 
 const RECURSOS = [
   {
@@ -124,7 +124,6 @@ function IlustracaoTecnica() {
 
 export default function PaginaInicial() {
   const { user } = useAuth();
-  const [, setLocation] = useLocation();
   const autenticado = Boolean(user);
 
   return (
@@ -135,27 +134,27 @@ export default function PaginaInicial() {
         <div className="arq-header-acoes">
           <span className="arq-header-legenda">PLATAFORMA DE ENGENHARIA</span>
           {!autenticado && (
-            <button type="button" className="arq-btn arq-btn--outline" onClick={() => setLocation("/login")}>
+            <a className="arq-btn arq-btn--outline" href="/login">
               Entrar
               <ArrowRight size={16} />
-            </button>
+            </a>
           )}
         </div>
       </header>
 
       <section className="arq-hero">
         <div className="arq-hero-copy">
-          <div className="arq-selo"><span /> PLANEJAMENTO E CONTROLE DE OBRAS</div>
+          <div className="arq-selo"><span /> PLANEJAMENTO E CONTROLE DE OBRAS <b className="arq-piloto">PILOTO</b></div>
           <p className="arq-overline">DA EAP À ENTREGA</p>
           <h1>Obras bem planejadas começam com <em>clareza.</em></h1>
           <p className="arq-hero-descricao">
             Planeje a obra por serviços: organize o escopo na EAP, defina atividades, durações e dependências, calcule o CPM e acompanhe a execução. Preços e orçamento são opcionais para programar o prazo.
           </p>
           <div className="arq-hero-acoes">
-            <button type="button" className="arq-btn arq-btn--primary" onClick={() => setLocation(autenticado ? "/obras" : "/login")}>
+            <a className="arq-btn arq-btn--primary" href={autenticado ? "/obras" : "/login"}>
               {autenticado ? "Acessar minhas obras" : "Acessar a plataforma"}
               <ArrowRight size={18} />
-            </button>
+            </a>
             <span className="arq-acesso-nota"><ShieldCheck size={16} /> Acesso protegido pela sua conta</span>
           </div>
           <div className="arq-hero-pilares">
@@ -163,11 +162,28 @@ export default function PaginaInicial() {
             <span><Check size={14} /> CPM e linha de base</span>
             <span><Check size={14} /> Atualização por serviço</span>
           </div>
+          <a className="arq-link-anexo" href="#arq-recursos">
+            Ver o fluxo completo
+            <ArrowRight size={14} />
+          </a>
         </div>
         <IlustracaoTecnica />
       </section>
 
-      <section className="arq-recursos" aria-labelledby="arq-recursos-titulo">
+      <section className="arq-demo" id="demo-planta" aria-labelledby="arq-demo-titulo">
+        <div className="arq-demo-intro">
+          <p className="arq-overline">DEMO INTERATIVO</p>
+          <h2 id="arq-demo-titulo">A planta aparecendo do zero.</h2>
+          <p>
+            Simulação de CAD: paredes, tomadas e cotas aparecem em ordem, como na tela de desenho. Ao lado, a planilha do Excel mostra o quantitativo que o extrator leria do DXF; no produto, as unidades e quantidades passam por revisão do engenheiro.
+          </p>
+        </div>
+        <div className="arq-demo-card">
+          <DemonstradorPlanta />
+        </div>
+      </section>
+
+      <section className="arq-recursos" id="arq-recursos" aria-labelledby="arq-recursos-titulo">
         <div className="arq-recursos-intro">
           <p className="arq-overline">UM FLUXO CONECTADO</p>
           <h2 id="arq-recursos-titulo">Do escopo ao controle.<br /><em>Sem perder o vínculo.</em></h2>
