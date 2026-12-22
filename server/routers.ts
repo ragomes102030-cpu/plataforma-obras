@@ -7097,6 +7097,7 @@ export const appRouter = router({
             unit: scheduleActivities.unit,
             exemplo: scheduleActivities.exemplo,
             earlyStart: scheduleActivities.earlyStart,
+            cpmCalculatedAt: scheduleActivities.cpmCalculatedAt,
             startOffset: scheduleActivities.startOffset,
             durationDays: scheduleActivities.durationDays,
             sortOrder: scheduleActivities.sortOrder,
