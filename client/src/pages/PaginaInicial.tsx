@@ -175,7 +175,7 @@ export default function PaginaInicial() {
           <p className="arq-overline">DEMO INTERATIVO</p>
           <h2 id="arq-demo-titulo">A planta aparecendo do zero.</h2>
           <p>
-            Desenhe as paredes, marque as tomadas e veja as cotas. Depois, compare com a saída do extrator: o que está no DXF vira serviço para revisão; o que não está, não vira plano.
+            Simulação de CAD: paredes, tomadas e cotas aparecem em ordem, como na tela de desenho. Ao lado, a planilha do Excel mostra o quantitativo que o extrator leria do DXF; no produto, as unidades e quantidades passam por revisão do engenheiro.
           </p>
         </div>
         <div className="arq-demo-card">
