@@ -112,10 +112,16 @@ export function VisualizacaoPlanejamento({
   const salvarDistribuicaoLob=trpc.planning.salvarDistribuicaoLob.useMutation({
     onSuccess:()=>utilsLob.planning.listarDistribuicoesLob.invalidate({projectId:projetoId})
   });
+  const gerarDistribuicoesLob=trpc.planning.gerarDistribuicoesLob.useMutation({
+    onSuccess:()=>{
+      utilsLob.planning.listarDistribuicoesLob.invalidate({projectId:projetoId});
+      utilsLob.production.units.invalidate({projectId:projetoId});
+    }
+  });
   const removerDistribuicaoLob=trpc.planning.removerDistribuicaoLob.useMutation({
     onSuccess:()=>utilsLob.planning.listarDistribuicoesLob.invalidate({projectId:projetoId})
   });
-  const editavelLob = ["draft","proposed"].includes(planejamento.data?.currentVersionStatus??"");
+  const editavelLob = ["draft","proposed","approved"].includes(planejamento.data?.currentVersionStatus??"");
   const atividadesLob=atividades.filter(a=>!codigosExemplo?.has(a.wbsCode)).map(a=>({id:a.id,wbsCode:a.wbsCode}));
 
   const atividadePorId = useMemo(
@@ -298,6 +304,23 @@ export function VisualizacaoPlanejamento({
             onDefinirLocal={(nodeId,unitId)=>definirLocalLob.mutate({projectId:projetoId,nodeId,unitId})}
             onCriarUnidade={(code,name,unitType)=>criarUnidadeLob.mutate({projectId:projetoId,code,name,unitType})}
             onAbrirAtividades={() => window.dispatchEvent(new CustomEvent("abrir-aba",{detail:{aba:"atividades"}}))}/>
+          {editavelLob && (
+            <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"8px 12px"}}>
+              <button
+                type="button"
+                disabled={gerarDistribuicoesLob.isPending}
+                onClick={()=>gerarDistribuicoesLob.mutate({projectId:Number(projetoId)})}
+              >
+                {gerarDistribuicoesLob.isPending ? "Gerando LOB…" : "Gerar LOB da base de planejamento"}
+              </button>
+              {gerarDistribuicoesLob.isError && (
+                <span role="alert">{gerarDistribuicoesLob.error.message}</span>
+              )}
+              {gerarDistribuicoesLob.data && (
+                <span>{gerarDistribuicoesLob.data.criadas} criada(s) · {gerarDistribuicoesLob.data.atualizados} atualizada(s) · {gerarDistribuicoesLob.data.ignorados} ignorada(s)</span>
+              )}
+            </div>
+          )}
           <LobDistribuicaoPainel
             atividades={atividadesLob}
             linhas={linhas.filter(l=>!codigosExemplo?.has(l.codigo))}

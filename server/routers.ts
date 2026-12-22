@@ -7064,6 +7064,146 @@ export const appRouter = router({
             restante:Number(((total-usado-qtdMil)/1000).toFixed(3))};
         });
       }),
+    /** Gera todas as parcelas de uma atividade com um único local a partir do
+     * quantitativo e da janela oficiais da versão corrente. É idempotente: se a
+     * atividade já tiver parcela, atualiza essa parcela e não cria outra.
+     */
+    gerarDistribuicoesLob: protectedProcedure
+      .input(z.object({ projectId: z.number().int().positive() }))
+      .mutation(async ({ctx,input}) => {
+        const db = await getDb();
+        if (!db) throw new Error("Banco de dados não configurado.");
+        await assertAccessibleProject(db, input.projectId, ctx.user.id);
+        const versao = await ensureWritablePlanVersion(input.projectId, ctx.user.id, {
+          acao: "gerar distribuição LOB a partir do planejamento",
+        });
+        return db.transaction(async tx => {
+          const [project] = await tx.select({
+            start: projects.plannedStart,
+            finish: projects.plannedFinish,
+          }).from(projects).where(eq(projects.id, input.projectId)).limit(1);
+          if (!project?.start) throw badRequest("Data inicial da obra indisponível.");
+          const calendario = (await carregarCalendarioDoPeriodo(
+            tx as unknown as Parameters<typeof carregarCalendarioDoPeriodo>[0],
+            input.projectId,
+            project.start.getFullYear(),
+            project.finish?.getFullYear() ?? project.start.getFullYear()
+          )).calendar;
+          const activities = await tx.select({
+            id: scheduleActivities.id,
+            wbsCode: scheduleActivities.wbsCode,
+            name: scheduleActivities.name,
+            plannedQuantity: scheduleActivities.plannedQuantity,
+            unit: scheduleActivities.unit,
+            exemplo: scheduleActivities.exemplo,
+            earlyStart: scheduleActivities.earlyStart,
+            startOffset: scheduleActivities.startOffset,
+            durationDays: scheduleActivities.durationDays,
+            sortOrder: scheduleActivities.sortOrder,
+          }).from(scheduleActivities).where(and(
+            eq(scheduleActivities.projectId, input.projectId),
+            eq(scheduleActivities.versionId, versao.id),
+            ne(scheduleActivities.exemplo, 1),
+          )).orderBy(scheduleActivities.startOffset);
+          const units = await tx.select({
+            id: productionUnits.id,
+            code: productionUnits.code,
+          }).from(productionUnits).where(eq(productionUnits.projectId, input.projectId));
+          const rows = await tx.select({
+            id: lobActivityLocations.id,
+            activityId: lobActivityLocations.activityId,
+            unitId: lobActivityLocations.unitId,
+          }).from(lobActivityLocations).where(and(
+            eq(lobActivityLocations.projectId, input.projectId),
+            eq(lobActivityLocations.versionId, versao.id),
+          ));
+          const unitByCode = new Map(units.map(unit => [unit.code, unit]));
+          const rowByActivity = new Map<number, { id: number; unitId: number }>();
+          for (const row of rows) {
+            if (!rowByActivity.has(row.activityId)) rowByActivity.set(row.activityId, row);
+          }
+          let created = 0;
+          let atualizados = 0;
+          let ignorados = 0;
+          for (const activity of activities) {
+            const total = Number(activity.plannedQuantity ?? 0);
+            if (!(total > 0)) {
+              ignorados++;
+              continue;
+            }
+            const code = `LOB-${activity.wbsCode}`.slice(0, 32);
+            let unit = unitByCode.get(code);
+            if (!unit) {
+              const [nova] = await tx.insert(productionUnits).values({
+                projectId: input.projectId,
+                code,
+                name: `${activity.wbsCode} — ${activity.name}`,
+                unitType: activity.unit ?? "un",
+                sortOrder: activity.sortOrder ?? 0,
+              }).returning({ id: productionUnits.id, code: productionUnits.code });
+              if (!nova) {
+                ignorados++;
+                continue;
+              }
+              unit = nova;
+              unitByCode.set(code, unit);
+              created++;
+            }
+            const existing = rowByActivity.get(activity.id);
+            if (existing && existing.unitId !== unit.id) {
+              ignorados++;
+              continue;
+            }
+            const inicioOficial = dateAt(
+              calendario,
+              localIso(project.start),
+              deslocamentoEmDiasUteis(activity)
+            );
+            const fimOficial = dateAt(
+              calendario,
+              inicioOficial,
+              duracaoEmDiasUteis(activity) - 1
+            );
+            const quantidade = total.toFixed(3);
+            if (existing) {
+              await tx.update(lobActivityLocations).set({
+                unitId: unit.id,
+                plannedQuantity: quantidade,
+                startDate: inicioOficial,
+                finishDate: fimOficial,
+                updatedAt: new Date(),
+              }).where(eq(lobActivityLocations.id, existing.id));
+              atualizados++;
+            } else {
+              await tx.insert(lobActivityLocations).values({
+                projectId: input.projectId,
+                versionId: versao.id,
+                activityId: activity.id,
+                unitId: unit.id,
+                plannedQuantity: quantidade,
+                startDate: inicioOficial,
+                finishDate: fimOficial,
+              });
+              created++;
+            }
+          }
+          const [event] = await tx.insert(projectAuditEvents).values({
+            projectId: input.projectId,
+            userId: ctx.user.id,
+            action: "lob_planning_generated",
+            payload: {
+              versionId: versao.id,
+              atividades: activities.length,
+              criadas: created,
+              atualizadas: atualizados,
+              ignoradas: ignorados,
+              at: new Date().toISOString(),
+            },
+          }).returning({ id: projectAuditEvents.id });
+          return { ok: true as const, versionId: versao.id, idEvento: event.id,
+            criadas: created, atualizados, ignorados };
+        });
+      }),
     removerDistribuicaoLob: protectedProcedure
       .input(z.object({projectId:z.number().int().positive(),id:z.number().int().positive()}))
       .mutation(async ({ctx,input})=>{
