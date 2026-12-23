@@ -15,8 +15,8 @@ describe("entrada e central de obras do Arquimedes", () => {
     expect(LANDING).toMatch(/<a className="lp-btn"/);
     expect(LANDING).toMatch(/A obra começa/);
     expect(LANDING).toMatch(/lp-hero/);
-    expect(LANDING).toMatch(/lp-sheet-link/);
-    expect(LANDING).toMatch(/CLIQUE PARA VER A DEMO/);
+    expect(LANDING).toMatch(/lp-board/);
+    expect(LANDING).toMatch(/PLANO BASE \/ OBRA 01/);
     expect(LANDING).toMatch(/id="sistema"/);
     expect(LANDING).toMatch(/id="demo"/);
     expect(LANDING).toMatch(/id="leituras"/);
