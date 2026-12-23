@@ -34,6 +34,7 @@ export default function PaginaSkillDetalhe() {
           <nav className="skills-nav" aria-label="Navegação do acervo">
             <Link href="/">Sistema</Link>
             <Link href="/skills">Acervo</Link>
+            <Link href="/skills/downloads">Downloads</Link>
           </nav>
         </header>
         <div className="skill-empty-detail">
@@ -183,6 +184,7 @@ export default function PaginaSkillDetalhe() {
         <span>ARQUIMEDES / ACERVO DE SKILLS</span>
         <span>{TOTAL_SKILLS} skills únicas · {TOTAL_CANONICAS} canônicas · {TOTAL_REGISTROS} registros</span>
         <span>
+          <Link className="skills-footer-link" href="/skills/downloads">Downloads</Link>
           <Check size={13} style={{ verticalAlign: "-2px", marginRight: 6 }} />
           Fonte local indexada
         </span>
