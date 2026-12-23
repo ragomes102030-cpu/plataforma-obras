@@ -13,13 +13,20 @@ describe("entrada e central de obras do Arquimedes", () => {
     expect(LANDING).toMatch(/ARQUIMEDES/);
     expect(LANDING).toMatch(/href=\{autenticado \? "\/obras" : "\/login"\}/);
     expect(LANDING).toMatch(/<a className="lp-btn"/);
+    expect(LANDING).toMatch(/A obra começa/);
     expect(LANDING).toMatch(/lp-hero/);
+    expect(LANDING).toMatch(/lp-board/);
+    expect(LANDING).toMatch(/PLANO BASE \/ OBRA 01/);
     expect(LANDING).toMatch(/id="sistema"/);
     expect(LANDING).toMatch(/id="demo"/);
     expect(LANDING).toMatch(/id="leituras"/);
+    expect(LANDING).toMatch(/id="acervo"/);
+    expect(LANDING).toMatch(/href="\/skills"/);
     expect(LANDING).toMatch(/\/downloads\/skins\/engenharia-skins\.zip/);
     expect(LANDING).toMatch(/id="conteudo-principal"/);
     expect(APP).toMatch(/<Route path="\/" component=\{PaginaInicial\}/);
+    expect(APP).toMatch(/<Route path="\/skills" component=\{PaginaSkills\}/);
+    expect(APP).toMatch(/<Route path="\/skills\/:slug" component=\{PaginaSkillDetalhe\}/);
   });
 
   it("o login mantém o OAuth GitHub existente, sem criar autenticação paralela", () => {

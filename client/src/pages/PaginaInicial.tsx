@@ -69,39 +69,63 @@ const LEITURAS = [
   },
 ];
 
-function IlustracaoPlanta() {
+function IlustracaoPlanejamento() {
+  const atividades = [
+    { nome: "Preparação", inicio: 0, duracao: 14, meta: 18 },
+    { nome: "Infraestrutura", inicio: 10, duracao: 30, meta: 42 },
+    { nome: "Estrutura", inicio: 34, duracao: 38, meta: 62 },
+    { nome: "Acabamento", inicio: 60, duracao: 30, meta: 92 },
+  ];
+
   return (
-    <svg className="lp-sheet-svg" viewBox="0 0 520 520" role="img" aria-label="Planta de uma edificação com paredes, ambientes e cotas">
-      <rect width="520" height="520" fill="#f3efe5" />
-      <g stroke="rgba(20,32,30,.1)" strokeWidth="1">
-        {Array.from({ length: 17 }, (_, i) => (
-          <path key={`v${i}`} d={`M ${40 + i * 28} 40 V 480`} />
-        ))}
-        {Array.from({ length: 17 }, (_, i) => (
-          <path key={`h${i}`} d={`M 40 ${40 + i * 28} H 480`} />
-        ))}
-      </g>
-      <g className="lp-line" fill="none" stroke="#14201e" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M90 110 H430 V410 H90 Z" pathLength={1} />
-        <path d="M190 110 V410 M330 110 V410 M90 260 H190 M330 260 H430" pathLength={1} />
-      </g>
-      <g stroke="#14201e" strokeWidth="1.2" fill="none">
-        <path d="M90 440 H430" />
-        <path d="M90 432 V448 M190 432 V448 M330 432 V448 M430 432 V448" />
-        <path d="M60 110 V410" />
-        <path d="M52 110 H68 M52 260 H68 M52 410 H68" />
-      </g>
-      <g fill="#14201e" fontFamily="IBM Plex Mono, monospace" fontSize="10">
-        <text x="118" y="466">6,0 m</text>
-        <text x="250" y="466">17,0 m</text>
-        <text x="24" y="250" transform="rotate(-90 24 250)">12,0 m</text>
-        <text x="330" y="150">PLANTA 01</text>
-        <text x="330" y="166">REV 00</text>
-      </g>
-    </svg>
+    <div className="lp-board" role="img" aria-label="Painel de planejamento com EAP e CPM, comparando o plano com a linha de base">
+      <div className="lp-board-topo">
+        <span>PLANO BASE / OBRA 01</span>
+        <span>REV 00</span>
+      </div>
+      <div className="lp-board-corpo">
+        <div className="lp-board-eap">
+          <div className="lp-board-titulo">EAP / ESCOPO</div>
+          <div className="lp-eap-raiz">OBRA</div>
+          <div className="lp-eap-linha" />
+          <div className="lp-eap-filhos">
+            <div><span>01</span><b>Estrutura</b></div>
+            <div><span>02</span><b>Instalações</b></div>
+            <div><span>03</span><b>Acabamento</b></div>
+          </div>
+        </div>
+
+        <div className="lp-board-cpm">
+          <div className="lp-board-titulo">CPM / CAMINHO CRÍTICO</div>
+          <div className="lp-cpm-lista">
+            {atividades.map((item, index) => (
+              <div className="lp-cpm-linha" key={item.nome}>
+                <span>{item.nome}</span>
+                <div className="lp-cpm-trilho">
+                  <i
+                    className={`lp-cpm-barra ${index % 2 ? "alt" : ""}`}
+                    style={{ left: `${item.inicio}%`, width: `${item.duracao}%`, animationDelay: `${0.35 + index * 0.14}s` }}
+                  />
+                  <i className="lp-cpm-base" style={{ left: `${item.meta}%` }} />
+                </div>
+                <span>{item.inicio}–{item.inicio + item.duracao}</span>
+              </div>
+            ))}
+          </div>
+          <div className="lp-board-leyenda">
+            <i /> PLANO
+            <i /> BASELINE
+          </div>
+        </div>
+      </div>
+      <div className="lp-board-rodape">
+        <span>DXF → EAP → CPM → EXECUÇÃO</span>
+        <span>BASELINE 12/2026</span>
+      </div>
+      <span className="lp-live">BASELINE</span>
+    </div>
   );
 }
-
 export default function PaginaInicial() {
   const { user } = useAuth();
   const autenticado = Boolean(user);
@@ -122,6 +146,7 @@ export default function PaginaInicial() {
           <a href="#sistema">O sistema</a>
           <a href="#demo">Demo</a>
           <a href="#leituras">Leituras</a>
+          <a href="/skills">Acervo</a>
         </nav>
         <div className="lp-header-actions">
           <a className="lp-login" href="/login">Entrar</a>
@@ -135,7 +160,7 @@ export default function PaginaInicial() {
       <section className="lp-hero">
         <div className="lp-hero-copy">
           <p className="lp-kicker">Planejamento de obras · piloto</p>
-          <h1>A obra planejada<br />não surpreende.</h1>
+          <h1>A obra começa<br />antes do canteiro.</h1>
           <p className="lp-lede">
             Do DXF à EAP, do CPM ao acompanhamento. Um planejamento por serviços, com a planta, o prazo e a execução na mesma visão. Orçamento e custos são opcionais para programar o prazo.
           </p>
@@ -157,18 +182,7 @@ export default function PaginaInicial() {
         </div>
 
         <div className="lp-hero-visual">
-          <div className="lp-sheet">
-            <div className="lp-sheet-topo">
-              <span>PLANTA 01</span>
-              <span>REV 00</span>
-            </div>
-            <IlustracaoPlanta />
-            <div className="lp-sheet-rodape">
-              <span>ARQUIMEDES / 2026</span>
-              <span>CANVAS</span>
-            </div>
-          </div>
-          <span className="lp-live">SIMULAÇÃO</span>
+          <IlustracaoPlanejamento />
         </div>
       </section>
 
@@ -258,6 +272,22 @@ export default function PaginaInicial() {
           <a href="/downloads/skins/engenharia-skins.zip" download>
             Baixar pacote completo
             <ArrowDown size={14} />
+          </a>
+        </div>
+      </section>
+
+      <section className="lp-acervo" id="acervo">
+        <div className="lp-acervo-inner">
+          <div>
+            <p className="lp-kicker">Acervo de skills</p>
+            <h2>105 skills,<br />cada uma explicada.</h2>
+            <p>
+              Do EAP ao CPM, do custo à documentação, o acervo traz skills de engenharia e de oficina com descrição, gatilhos, escopo e estrutura do SKILL.md. Abra uma para ver o que ela faz e onde serve.
+            </p>
+          </div>
+          <a className="lp-acervo-link" href="/skills">
+            Ver o acervo
+            <ArrowRight size={20} />
           </a>
         </div>
       </section>
