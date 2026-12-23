@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, RotateCcw } from "lucide-react";
 
-const DURACAO_MS = 11000;
+const DURACAO_MS = 19000;
 
 export function DemonstradorPlanta() {
   const [progress, setProgress] = useState(0);
@@ -60,19 +60,21 @@ export function DemonstradorPlanta() {
 
   const pct = Math.round(progress);
   const comando =
-    progress < 8 ? "LINE" : progress < 64 ? "OFFSET" : progress < 80 ? "DIMLINEAR" : "HATCH";
-  const servicos = progress > 90;
+    progress < 8 ? "LINE" : progress < 74 ? "OFFSET" : progress < 86 ? "DIMLINEAR" : progress < 96 ? "HATCH" : "PLANTA PRONTA";
+  const servicos = progress > 92;
 
   const status =
     progress < 8
       ? "Comandando linha"
-      : progress < 64
+      : progress < 74
         ? "Desenhando paredes e ambientes"
-        : progress < 80
-          ? "Adicionando cotas"
-          : progress < 95
-            ? "Gerando quantitativo"
-            : "Pronto para revisão";
+        : progress < 86
+          ? "Adicionando portas, janelas e tomadas"
+          : progress < 96
+            ? "Adicionando cotas e rótulos"
+            : progress < 99
+              ? "Gerando quantitativo"
+              : "Planta baixa pronta";
 
   return (
     <div className="demo-planta">
@@ -116,30 +118,53 @@ export function DemonstradorPlanta() {
             </div>
             <svg
               className="demo-drawing"
-              viewBox="0 0 620 430"
+              viewBox="0 0 620 460"
               role="img"
-              aria-label="Demonstração de uma planta de obra sendo desenhada em CAD, com paredes, tomadas e medidas"
+              aria-label="Demonstração de uma planta baixa completa sendo desenhada em CAD, com paredes, divisórias, portas, janelas, tomadas e cotas"
             >
               <defs>
                 <pattern id="demo-grade" width="24" height="24" patternUnits="userSpaceOnUse">
                   <path d="M24 0H0V24" fill="none" stroke="rgba(29, 95, 120, .12)" strokeWidth="1" />
                 </pattern>
               </defs>
-              <rect width="620" height="430" fill="url(#demo-grade)" />
+              <rect width="620" height="460" fill="url(#demo-grade)" />
 
               <g className="demo-paredes">
-                <path d="M80 350 H540" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="3" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(0, 8)} />
-                <path d="M540 350 V70" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="3" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(8, 16)} />
-                <path d="M540 70 H80" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="3" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(16, 24)} />
-                <path d="M80 70 V350" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="3" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(24, 32)} />
-                <path d="M220 70 V210" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(32, 40)} />
-                <path d="M220 210 H380" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(40, 48)} />
-                <path d="M380 210 V350" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(48, 56)} />
+                <path d="M80 350 H540" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="3" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(0, 12)} />
+                <path d="M540 350 V70" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="3" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(12, 24)} />
+                <path d="M540 70 H80" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="3" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(24, 36)} />
+                <path d="M80 70 V350" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="3" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(36, 48)} />
+                <path d="M250 70 V350" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(48, 58)} />
+                <path d="M250 210 H540" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(58, 66)} />
+                <path d="M380 210 V350" pathLength={1} fill="none" stroke="var(--demo-parede)" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="1" strokeDashoffset={dash(66, 74)} />
+              </g>
+
+              <g
+                className="demo-aberturas"
+                opacity={progress > 74 ? 1 : 0}
+                style={{ transition: "opacity .35s ease" }}
+              >
+                <rect x="140" y="347" width="46" height="6" fill="#fbfcfd" />
+                <path d="M140 350 V312" fill="none" stroke="#355364" strokeWidth="1.4" />
+                <rect x="77" y="250" width="6" height="46" fill="#fbfcfd" />
+                <path d="M80 250 H112" fill="none" stroke="#355364" strokeWidth="1.4" />
+                <rect x="400" y="67" width="46" height="6" fill="#fbfcfd" />
+                <path d="M400 70 V102" fill="none" stroke="#355364" strokeWidth="1.4" />
+                <rect x="247" y="120" width="6" height="46" fill="#fbfcfd" />
+                <path d="M250 120 H282" fill="none" stroke="#355364" strokeWidth="1.4" />
+                <rect x="300" y="207" width="46" height="6" fill="#fbfcfd" />
+                <path d="M300 210 V242" fill="none" stroke="#355364" strokeWidth="1.4" />
+                <rect x="377" y="250" width="6" height="46" fill="#fbfcfd" />
+                <path d="M380 250 H412" fill="none" stroke="#355364" strokeWidth="1.4" />
+                <path d="M120 66 H200 M120 74 H200" fill="none" stroke="#355364" strokeWidth="1.2" />
+                <path d="M536 120 V200 M544 120 V200" fill="none" stroke="#355364" strokeWidth="1.2" />
+                <path d="M300 346 H420 M300 354 H420" fill="none" stroke="#355364" strokeWidth="1.2" />
+                <path d="M76 120 V180 M84 120 V180" fill="none" stroke="#355364" strokeWidth="1.2" />
               </g>
 
               <g
                 className="demo-eletrica"
-                opacity={camadas.eletrica && progress > 64 ? 1 : 0}
+                opacity={camadas.eletrica && progress > 84 ? 1 : 0}
                 style={{ transition: "opacity .45s ease" }}
               >
                 <path d="M120 120 H500 M120 300 H500" fill="none" stroke="var(--demo-eletrica)" strokeWidth="1.4" strokeDasharray="5 7" opacity=".9" />
@@ -147,29 +172,43 @@ export function DemonstradorPlanta() {
                 <circle cx="240" cy="120" r="4.5" fill="var(--demo-eletrica)" />
                 <circle cx="320" cy="120" r="4.5" fill="var(--demo-eletrica)" />
                 <circle cx="400" cy="120" r="4.5" fill="var(--demo-eletrica)" />
+                <circle cx="480" cy="120" r="4.5" fill="var(--demo-eletrica)" />
                 <circle cx="160" cy="300" r="4.5" fill="var(--demo-eletrica)" />
                 <circle cx="240" cy="300" r="4.5" fill="var(--demo-eletrica)" />
                 <circle cx="320" cy="300" r="4.5" fill="var(--demo-eletrica)" />
                 <circle cx="400" cy="300" r="4.5" fill="var(--demo-eletrica)" />
+                <circle cx="480" cy="300" r="4.5" fill="var(--demo-eletrica)" />
                 <circle cx="220" cy="210" r="4.5" fill="var(--demo-eletrica)" />
                 <circle cx="380" cy="210" r="4.5" fill="var(--demo-eletrica)" />
               </g>
 
               <g
                 className="demo-cotas"
-                opacity={camadas.cotas && progress > 80 ? 1 : 0}
+                opacity={camadas.cotas && progress > 92 ? 1 : 0}
                 style={{ transition: "opacity .5s ease" }}
               >
-                <path d="M80 390 H540" stroke="var(--demo-cota)" strokeWidth="1.2" />
-                <path d="M80 382 V398 M220 382 V398 M380 382 V398 M540 382 V398" stroke="var(--demo-cota)" strokeWidth="1.2" />
-                <path d="M60 70 V350" stroke="var(--demo-cota)" strokeWidth="1.2" />
-                <path d="M52 70 H68 M52 210 H68 M52 350 H68" stroke="var(--demo-cota)" strokeWidth="1.2" />
-                <text x="120" y="414" fill="var(--demo-texto)" fontSize="11" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">6,0 m</text>
-                <text x="260" y="414" fill="var(--demo-texto)" fontSize="11" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">16,0 m</text>
-                <text x="30" y="190" fill="var(--demo-texto)" fontSize="11" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" transform="rotate(-90 30 190)">12,0 m</text>
+                <path d="M80 420 H540" stroke="var(--demo-cota)" strokeWidth="1.2" />
+                <path d="M80 412 V428 M540 412 V428" stroke="var(--demo-cota)" strokeWidth="1.2" />
+                <path d="M55 70 V350" stroke="var(--demo-cota)" strokeWidth="1.2" />
+                <path d="M47 70 H63 M47 350 H63" stroke="var(--demo-cota)" strokeWidth="1.2" />
+                <path d="M250 378 H420" stroke="var(--demo-cota)" strokeWidth="1.2" />
+                <path d="M250 370 V386 M420 370 V386" stroke="var(--demo-cota)" strokeWidth="1.2" />
+                <path d="M232 70 V210" stroke="var(--demo-cota)" strokeWidth="1.2" />
+                <path d="M224 70 H240 M224 210 H240" stroke="var(--demo-cota)" strokeWidth="1.2" />
+                <text x="310" y="444" fill="var(--demo-texto)" fontSize="11" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" textAnchor="middle">46,0 m</text>
+                <text x="32" y="190" fill="var(--demo-texto)" fontSize="11" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" textAnchor="middle" transform="rotate(-90 32 190)">28,0 m</text>
+                <text x="335" y="394" fill="var(--demo-texto)" fontSize="10" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" textAnchor="middle">17,0 m</text>
+                <text x="212" y="140" fill="var(--demo-texto)" fontSize="10" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" textAnchor="middle" transform="rotate(-90 212 140)">12,0 m</text>
                 <rect x="430" y="365" width="150" height="44" fill="#fff" stroke="rgba(29, 95, 120, .22)" />
-                <text x="440" y="383" fill="#355364" fontSize="8" fontFamily="ui-monospace, monospace">ARQUIMEDES / PLANTA 01</text>
-                <text x="440" y="396" fill="#355364" fontSize="8" fontFamily="ui-monospace, monospace">REV 00 · 2026</text>
+                <text x="440" y="383" fill="#355364" fontSize="8" fontFamily="ui-monospace, monospace">ARQUIMEDES / PLANTA BAIXA 01</text>
+                <text x="440" y="396" fill="#355364" fontSize="8" fontFamily="ui-monospace, monospace">1 PAVIMENTO · REV 00 · 2026</text>
+              </g>
+
+              <g className="demo-rotulos" opacity={progress > 90 ? 1 : 0} style={{ transition: "opacity .5s ease" }}>
+                <text x="165" y="150" fill="#355364" fontSize="13" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" textAnchor="middle" letterSpacing="1.2">SALA</text>
+                <text x="165" y="270" fill="#355364" fontSize="13" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" textAnchor="middle" letterSpacing="1.2">QUARENTO</text>
+                <text x="395" y="145" fill="#355364" fontSize="13" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" textAnchor="middle" letterSpacing="1.2">COZINHA</text>
+                <text x="450" y="280" fill="#355364" fontSize="12" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" textAnchor="middle" letterSpacing="1">BANHEIRO</text>
               </g>
             </svg>
 
