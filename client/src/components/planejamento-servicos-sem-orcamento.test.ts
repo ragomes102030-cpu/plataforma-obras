@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 
 const landing = readFileSync("client/src/pages/PaginaInicial.tsx", "utf8");
 const home = readFileSync("client/src/pages/Home.tsx", "utf8");
-const recursosInicio = landing.indexOf("const RECURSOS = [");
-const recursosFim = landing.indexOf("function Marca", recursosInicio);
-const landingRecursos = landing.slice(recursosInicio, recursosFim);
-const landingHeroInicio = landing.indexOf('className="arq-hero-descricao"');
+const landingFluxoInicio = landing.indexOf("const FLUXO = [");
+const landingFluxoFim = landing.indexOf("const LEITURAS", landingFluxoInicio);
+const landingFluxo = landing.slice(landingFluxoInicio, landingFluxoFim);
+const landingHeroInicio = landing.indexOf('className="lp-lede"');
 const landingHero = landing.slice(landingHeroInicio, landing.indexOf("</p>", landingHeroInicio));
 const novaObraInicio = home.indexOf('className="nova-obra-header"');
 const novaObraFluxo = home.indexOf('className="nova-obra-fluxo"', novaObraInicio);
@@ -20,10 +20,10 @@ const detalheEscopo = home.slice(detalheInicio, detalheFim);
 
 describe("fluxo de planejamento por serviços sem orçamento", () => {
   it("apresenta serviços e prazo como caminho principal na primeira visita", () => {
-    expect(landingRecursos).toContain('titulo: "Planejamento por serviços e prazo"');
-    expect(landingRecursos).toContain("Orçamento é opcional para programar o prazo.");
-    expect(landingRecursos).toContain('titulo: "Custos e Curva S financeira (opcional)"');
-    expect(landingHero).toContain("Preços e orçamento são opcionais para programar o prazo.");
+    expect(landingFluxo).toContain("Planta e quantitativo");
+    expect(landingFluxo).toContain("Execução e balanço");
+    expect(landing).toContain("Orçamento e custos são opcionais para programar o prazo.");
+    expect(landingHero).toContain("Orçamento e custos são opcionais");
   });
 
   it("explica na criação da obra quais dados montam o cronograma", () => {
