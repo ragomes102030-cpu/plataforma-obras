@@ -13,7 +13,10 @@ describe("entrada e central de obras do Arquimedes", () => {
     expect(LANDING).toMatch(/ARQUIMEDES/);
     expect(LANDING).toMatch(/href=\{autenticado \? "\/obras" : "\/login"\}/);
     expect(LANDING).toMatch(/<a className="lp-btn"/);
+    expect(LANDING).toMatch(/A obra começa/);
     expect(LANDING).toMatch(/lp-hero/);
+    expect(LANDING).toMatch(/lp-sheet-link/);
+    expect(LANDING).toMatch(/CLIQUE PARA VER A DEMO/);
     expect(LANDING).toMatch(/id="sistema"/);
     expect(LANDING).toMatch(/id="demo"/);
     expect(LANDING).toMatch(/id="leituras"/);

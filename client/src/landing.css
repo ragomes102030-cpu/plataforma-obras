@@ -115,10 +115,19 @@
 .lp-pilares svg { color: var(--lp-teal); }
 
 .lp-hero-visual { position: relative; max-width: 620px; justify-self: end; width: 100%; }
+.lp-sheet-link { display: block; color: inherit; text-decoration: none; }
 .lp-sheet {
-  position: relative; background: var(--lp-paper-2); border: 1px solid var(--lp-ink);
+  position: relative; width: 100%; max-width: 620px; margin-left: auto;
+  background: var(--lp-paper-2); border: 1px solid var(--lp-ink);
   box-shadow: 14px 14px 0 rgba(20, 32, 30, .12);
+  transition: transform .25s ease, box-shadow .25s ease;
 }
+.lp-sheet-link:hover .lp-sheet {
+  transform: translate(-2px, -2px);
+  box-shadow: 18px 18px 0 rgba(20, 32, 30, .16);
+}
+.lp-sheet-link:focus-visible { outline: 3px solid var(--lp-orange); outline-offset: 8px; }
+.lp-sheet-link:hover .lp-sheet-rodape span:last-child { color: var(--lp-orange); }
 .lp-sheet-topo, .lp-sheet-rodape {
   display: flex; justify-content: space-between; gap: 16px;
   padding: 10px 14px; border-top: 1px solid var(--lp-line); border-bottom: 1px solid var(--lp-line);
