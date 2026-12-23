@@ -155,7 +155,7 @@ export default function PaginaInicial() {
       <section className="lp-hero">
         <div className="lp-hero-copy">
           <p className="lp-kicker">Planejamento de obras · piloto</p>
-          <h1>A obra planejada<br />não surpreende.</h1>
+          <h1>A obra começa<br />antes do canteiro.</h1>
           <p className="lp-lede">
             Do DXF à EAP, do CPM ao acompanhamento. Um planejamento por serviços, com a planta, o prazo e a execução na mesma visão. Orçamento e custos são opcionais para programar o prazo.
           </p>
