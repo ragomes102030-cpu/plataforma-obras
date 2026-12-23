@@ -223,16 +223,16 @@ export default function PaginaInicial() {
         <div className="lp-demo-inner">
           <div className="lp-demo-cabeca">
             <div>
-              <p className="lp-kicker lp-kicker-dark">Gravação real</p>
+              <p className="lp-kicker lp-kicker-dark">Demonstração</p>
               <h2>A planta baixa completa.</h2>
             </div>
             <p>
-              Gravação real da interface da plataforma: a planta baixa completa é desenhada em ordem, com paredes, divisórias, portas, janelas, tomadas e cotas. O extrator lê o DXF e passa o quantitativo por revisão do engenheiro.
+              A planta baixa completa é desenhada em ordem, com paredes, divisórias, portas, janelas, tomadas e cotas. O extrator lê o DXF e passa o quantitativo por revisão do engenheiro.
             </p>
           </div>
           <div className="lp-video">
             <div className="lp-video-topo">
-              <span className="lp-video-tag">Gravação real</span>
+              <span className="lp-video-tag">Demonstração</span>
               <span>Planta baixa completa · 20 s</span>
             </div>
             <video
@@ -242,13 +242,13 @@ export default function PaginaInicial() {
               playsInline
               preload="metadata"
               poster="/video-planta-poster.jpg"
-              aria-label="Gravação da planta sendo desenhada na plataforma"
+              aria-label="Demonstração da planta baixa sendo desenhada"
             >
               <source src="/video-planta.mp4" type="video/mp4" />
               Seu navegador não reproduz vídeo.
             </video>
             <p className="lp-video-legenda">
-              Gravação real da interface, sem recriação. A planta baixa completa aparece com paredes, divisórias, portas, janelas, tomadas e cotas; o produto real lê o DXF e passa o quantitativo por revisão do engenheiro.
+              A planta baixa completa aparece com paredes, divisórias, portas, janelas, tomadas e cotas; o produto real lê o DXF e passa o quantitativo por revisão do engenheiro.
             </p>
             <p className="lp-demo-nota">
               SIMULAÇÃO · NÃO É AUTOCAD · O PRODUTO REAL LÊ O DXF E PASSA O QUANTITATIVO POR REVISÃO DO ENGENHEIRO
