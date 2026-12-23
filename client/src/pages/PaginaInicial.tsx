@@ -12,7 +12,6 @@ import {
 import { useAuth } from "@/_core/hooks/useAuth";
 import "../entrada.css";
 import "../landing.css";
-import { DemonstradorPlanta } from "../components/DemonstradorPlanta";
 
 const FLUXO = [
   {
@@ -224,17 +223,17 @@ export default function PaginaInicial() {
         <div className="lp-demo-inner">
           <div className="lp-demo-cabeca">
             <div>
-              <p className="lp-kicker lp-kicker-dark">Demo interativa</p>
-              <h2>A planta se desenhando.</h2>
+              <p className="lp-kicker lp-kicker-dark">Gravação real</p>
+              <h2>A planta baixa completa.</h2>
             </div>
             <p>
-              Gravação real da interface da plataforma: paredes, tomadas e cotas aparecem em ordem. Depois, experimente a mesma demonstração; ao lado, a planilha do Excel mostra o quantitativo que o extrator leria do DXF.
+              Gravação real da interface da plataforma: a planta baixa completa é desenhada em ordem, com paredes, divisórias, portas, janelas, tomadas e cotas. O extrator lê o DXF e passa o quantitativo por revisão do engenheiro.
             </p>
           </div>
           <div className="lp-video">
             <div className="lp-video-topo">
               <span className="lp-video-tag">Gravação real</span>
-              <span>Planta sendo desenhada · 14 s</span>
+              <span>Planta baixa completa · 20 s</span>
             </div>
             <video
               className="lp-video-elemento"
@@ -249,15 +248,12 @@ export default function PaginaInicial() {
               Seu navegador não reproduz vídeo.
             </video>
             <p className="lp-video-legenda">
-              Gravação real da interface, sem recriação. A demonstração desenha paredes, tomadas e cotas; o produto real lê o DXF e passa o quantitativo por revisão do engenheiro.
+              Gravação real da interface, sem recriação. A planta baixa completa aparece com paredes, divisórias, portas, janelas, tomadas e cotas; o produto real lê o DXF e passa o quantitativo por revisão do engenheiro.
+            </p>
+            <p className="lp-demo-nota">
+              SIMULAÇÃO · NÃO É AUTOCAD · O PRODUTO REAL LÊ O DXF E PASSA O QUANTITATIVO POR REVISÃO DO ENGENHEIRO
             </p>
           </div>
-          <div className="lp-demo-camada">
-            <DemonstradorPlanta />
-          </div>
-          <p className="lp-demo-nota">
-            SIMULAÇÃO · NÃO É AUTOCAD · O PRODUTO REAL LÊ O DXF E PASSA O QUANTITATIVO POR REVISÃO DO ENGENHEIRO
-          </p>
         </div>
       </section>
 
