@@ -10,276 +10,276 @@
       "slug": "baseline-scurve-evm",
       "title": "Linha de base, curva S e EVM",
       "desc": "Freezes baselines, computes S-curves and Earned Value (PV/EV/AC, SPI/CPI, EAC/ETC/VAC) and forecasts cost and schedule at completion. Use when the user mentions baseline, linha de base, curva S, valor agregado, EVM, SPI, CPI, desvio de prazo ou custo, previsão de término, \"vamos conseguir entregar?\". Do NOT use for raw production entry (use `production-measurement-control`) or budget composition (use `budget-composition-service`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 6,
       "zip": "zips/baseline-scurve-evm.zip",
-      "sha256": "a615a2fee9e49c215f31036391a4645ff3b7f388352616f524746ba582d5a6c8",
-      "bytes": 5897
+      "sha256": "c32a6d1463b601c968e5e469a1ce6e39f3fe7395660dd7446babb6cf377754c2",
+      "bytes": 5905
     },
     {
       "n": 2,
       "slug": "budget-composition-service",
       "title": "Composição de serviços para orçamento",
       "desc": "Builds construction budgets from service compositions: inputs (labor, material, equipment), coefficients, productivity, unit cost, BDI, and price versions with approval. Use when the user mentions orçamento, composição, insumos, coeficiente, SINAPI, SEINFRA, BDI, preço unitário, custo direto, or asks \"quanto custa esse serviço?\". Do NOT use for looking up a single price (use `sinapi-SEINFRA`) or for tracking actual cost (use `construction-cost-control`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 6,
       "zip": "zips/budget-composition-service.zip",
-      "sha256": "9cf1816309b1073f454be27d13c141c299499f9e43fc1f2c65f1d18a1c51cd38",
-      "bytes": 5969
+      "sha256": "660fe9c0b043ad6546403496d966449e0a75c299ef51f23c0dff9b36bd40af98",
+      "bytes": 5977
     },
     {
       "n": 3,
       "slug": "budget-variance-analyzer",
       "title": "Análise de variação de orçamento",
       "desc": "Analyzes budget vs actual cost variance for construction: identifies overruns, attributes cause, forecasts final cost and produces a variance report. Use when the user mentions desvio de custo, estouro de orçamento, orçado x realizado, Real x Orçado, custo comprometido, saldo de verba, or asks \"quanto já estourou?\" or \"vai estourar?\". Do NOT use for EVM/SPI/CPI forecasting (use `baseline-scurve-evm`) or for composing prices (use `budget-composition-service`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 9,
       "zip": "zips/budget-variance-analyzer.zip",
-      "sha256": "01ea3e86b688a09f0ad4c4b1bd2e46db3eb0446b8558e185e345664bf889a220",
-      "bytes": 8879
+      "sha256": "ed9e0ec590917c44e9ace42c17b81378315e62ae7b843bfc74b1e5ac0c0bc66c",
+      "bytes": 8891
     },
     {
       "n": 4,
       "slug": "cash-flow-forecaster",
       "title": "Previsão de fluxo de caixa",
       "desc": "Forecasts construction project cash flow from schedule and cost data: S-curve, monthly disbursement, funding requirement, payment timing and loan draw schedule. Use when the user mentions fluxo de caixa, desembolso, necessidade de caixa, curva S financeira, aporte, or asks \"quanto preciso por mês?\" / \"quando o caixa apertar?\". Do NOT use for cost variance (use `budget-variance-analyzer`) or EVM schedule performance (use `baseline-scurve-evm`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 8,
       "zip": "zips/cash-flow-forecaster.zip",
-      "sha256": "6a3228ac2a776dbca81b4356a4a94bc628e10b5942855a5e294e43b05e480d87",
-      "bytes": 8405
+      "sha256": "3e1ebdd0e2ee4a54f391512267eb43158d6e4bff414092893b2b91c2ab221f3b",
+      "bytes": 8415
     },
     {
       "n": 5,
       "slug": "chronos-agent",
       "title": "Agente de cronograma",
       "desc": "Plans and controls construction schedules: CPM network, critical path, floats, Gantt, S-curve, EPP/ALOP, productivity and physical-financial progress. Use when the user mentions cronograma, prazo de obra, caminho crítico, curva S, EPP, ALOP, produtividade de equipe, or asks \"quanto tempo leva?\" / \"dá pra entregar em N meses?\" — even without naming the schedule. Do NOT use for cost only (use `docbuild-agent`) or for structural design (use `structuro-agent`).",
-      "license": "MIT",
+      "license": "Uso livre com créditos",
       "files": 6,
       "size": 8,
       "zip": "zips/chronos-agent.zip",
-      "sha256": "2ebc3a71d384d00c7bb0afa037231f48e7bf3eb549bee5e90a84bf77e0424950",
-      "bytes": 8675
+      "sha256": "a89ec19a5fcde88a2b707e54fe246c038b2d8c762db45a812d7efb926cb78604",
+      "bytes": 8693
     },
     {
       "n": 6,
       "slug": "civil-tutor",
       "title": "Tutor de engenharia civil",
       "desc": "Routes civil-engineering requests to the right specialist agent and aggregates the answers into one report. Use when the user asks about a construction topic that spans disciplines — structural design, topography, building pathology, scheduling, or budget/BDI — or when it is unclear which specialist applies. Triggers include \"calcula essa viga\", \"essa fissura é grave?\", \"nivela o terreno\", \"quanto custa essa etapa\", \"me ajuda com a obra\" — even when the user names no discipline. Do NOT use for generic coding, spreadsheets with no construction content, or when the user already named the specialist.",
-      "license": "MIT",
+      "license": "Uso livre com créditos",
       "files": 5,
       "size": 7,
       "zip": "zips/civil-tutor.zip",
-      "sha256": "95fdbaba6457678fa91fcfe5e44039ca85875450110884058cd1ed4a5a95104f",
-      "bytes": 6875
+      "sha256": "d2b1b598ca7b980a2f9f3275205ba86fc82ae975760b21186514172f08631850",
+      "bytes": 6890
     },
     {
       "n": 7,
       "slug": "constraint-risk-action",
       "title": "Restrições, riscos e ações",
       "desc": "Runs the closed-loop constraint, risk and decision register for construction sites: owner, deadline, action, evidence, resolution, reopening and schedule impact. Use when the user mentions restrições, riscos, decisões, plano de ação, impedimentos, interferências, pendências de obra, or asks \"o que está travando a obra?\". Do NOT use for cost deviation (use `budget-variance-analyzer`) or schedule CPM (use `cpm-network-validator`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 6,
       "zip": "zips/constraint-risk-action.zip",
-      "sha256": "71d4762296e0e273fed6547c05b86439bacdc9eff3b92e668f6c50d0ac0f9176",
-      "bytes": 5685
+      "sha256": "2aedbdf4c3d783480b68c49d640c3d1e1b4e944f9b0c80abb831133309a02a47",
+      "bytes": 5689
     },
     {
       "n": 8,
       "slug": "construction-cost-control",
       "title": "Controle de custos em Excel",
       "desc": "Builds and maintains construction cost-control workbooks: budget (orçado), committed (comprometido), actual (realizado), balance (saldo), deviations (desvios), variations (variações) and EAP/service integration. Use when the user mentions controle de custos, orçamento de obra, custo comprometido, saldo de verba, curva de desembolso, or asks to track spend against budget. Do NOT use for composing unit prices (use `budget-composition-service`) or EVM indices (use `baseline-scurve-evm`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 3,
       "size": 5,
       "zip": "zips/construction-cost-control.zip",
-      "sha256": "9ccb3e9be5cf0602cc6a626b38bf13bc78b1c8d5c06b25e9f1c9429ac67c7158",
-      "bytes": 5307
+      "sha256": "13e07524cb04d869db73bf968619d74d7432152f0cbaca22abb54ff98cfde60b",
+      "bytes": 5314
     },
     {
       "n": 9,
       "slug": "cost-estimation-resource",
       "title": "Estimativa de custo por recursos",
       "desc": "Estimates construction cost by the resource method: work items, physical resource norms, current prices, labor/material/equipment split and regional adjustment. Use when the user asks to estimate a cost from quantities, wants a resource breakdown (insumos por serviço), needs labor-only or material-only adjustment, or asks \"quanto de material e quanto de mão de obra?\". Do NOT use for composing a single service price (use `budget-composition-service`) or for looking up official prices (use `sinapi-SEINFRA`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 8,
       "zip": "zips/cost-estimation-resource.zip",
-      "sha256": "1b331644a3b03bdec6f8767a9b8ab571a6ffa681d58c8362df3160d9112527d2",
-      "bytes": 8044
+      "sha256": "50b482100b4306763f5d0d49504d29805565621dfdfcac1398fb304d74552b10",
+      "bytes": 8050
     },
     {
       "n": 10,
       "slug": "cpm-network-validator",
       "title": "Validador de rede CPM",
       "desc": "Validates construction schedule networks and computes CPM: detects dependency cycles, runs forward/backward pass with FS/SS/FF/SF relations and lags, calculates total and free float, identifies the critical path and orphan activities. Use when the user mentions caminho crítico, folga, rede de precedência, datas cedo/tarde, \"quais atividades não têm folga\", or asks whether a schedule can be shortened — even without naming CPM. Do NOT use for visual Gantt rendering (use `gantt-chart`) or cost impact (use `budget-variance-analyzer`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 7,
       "zip": "zips/cpm-network-validator.zip",
-      "sha256": "4c43819608ff5047d01c7fbec38ee72b723aa4f27378da1efec2ad9e71dac351",
-      "bytes": 6713
+      "sha256": "b27be60527d51e39398b7e5b6f9a1f547f286910c001fddd5305e40d696a847e",
+      "bytes": 6723
     },
     {
       "n": 11,
       "slug": "daily-progress-report",
       "title": "Relatório diário de obra (RDO)",
       "desc": "Generates daily construction progress reports (RDO) from structured site data: work completed, labor hours, equipment usage, weather and delays. Use when the user mentions RDO, diário de obra, relatório diário, parte diária, or asks to write up what happened on site today — even without naming RDO. Do NOT use for contractual measurement (use `production-measurement-control`) or cost tracking (use `construction-cost-control`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 8,
       "zip": "zips/daily-progress-report.zip",
-      "sha256": "42491cccdb3153f6267cf8707bc26ae0b833da1a49a4c02db84845f0156226d0",
-      "bytes": 8003
+      "sha256": "8b3cc625d9536fcc6813cb3de0b5e745e6b50e2dcf6f9a9f68a14461858eb794",
+      "bytes": 8012
     },
     {
       "n": 12,
       "slug": "docbuild-agent",
       "title": "Agente de documentação técnica",
       "desc": "Produces construction technical documentation: budget with BDI, SINAPI/SEINFRA compositions, descriptive memorial, specifications, execution plan and normative analysis, per NBR 15575 / 6118 / 9077. Use when the user mentions orçamento, BDI, SINAPI, SEINFRA, memorial descritivo, especificação técnica, caderno de encargos, laudo, or asks \"quanto custa?\" / \"escreve a especificação\" — even without naming the document. Do NOT use for structural calculation (use `structuro-agent`) or for pathology diagnosis (use `pathoscan-agent`).",
-      "license": "MIT",
+      "license": "Uso livre com créditos",
       "files": 6,
       "size": 9,
       "zip": "zips/docbuild-agent.zip",
-      "sha256": "ce779fec93d59e29ac5ffbc6575c1037d550504f47cef408b0a8180181597bab",
-      "bytes": 9052
+      "sha256": "57e310eb548ac33b8f238006f5b2090668c28a41f7948f1a1332b8aed29c903f",
+      "bytes": 9069
     },
     {
       "n": 13,
       "slug": "eap-work-breakdown",
       "title": "EAP/WBS",
       "desc": "Builds, edits and audits a construction Work Breakdown Structure (EAP/WBS): hierarchical packages, dotted WBS coding, scope-to-activity linkage, quantity and cost roll-up, structural validation (orphans, duplicates, depth, numbering gaps). Use when the user mentions EAP, WBS, estrutura analítica, pacotes de trabalho, árvore de escopo, or asks to \"organize\", \"dividir\" or \"estruturar\" the obra — even without naming EAP. Do NOT use for schedule dates (use `cpm-scheduling`) or pricing (use `budget-composition-service`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 6,
       "zip": "zips/eap-work-breakdown.zip",
-      "sha256": "aa17d29cdac4bd3c8941e3100b63d77b886a921c6c91da8c1def4eff9f9f3e79",
-      "bytes": 6294
+      "sha256": "583d7c5e6fb1ed677ee16e294f82e5ade4a4dda79add93b1e85c53e5325ecc0f",
+      "bytes": 6300
     },
     {
       "n": 14,
       "slug": "gantt-chart",
       "title": "Gráfico de Gantt",
       "desc": "Builds Gantt chart workbooks and visuals for construction schedules: time scale, start, end, duration, status, baseline vs actual, dependencies and dynamic updates. Use when the user mentions gantt, gráfico de gantt, cronograma visual, timeline de obra, baseline x realizado, barras de progresso, or asks to \"ver o cronograma\". Do NOT use for CPM float calculation (use `cpm-network-validator`) or repetitive-work LOB (use `lob-line-of-balance`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 8,
       "zip": "zips/gantt-chart.zip",
-      "sha256": "f4139006ce29dc4f925d14c1297f2e507a4d95dbe6725a84fa322b6a86ba3f6c",
-      "bytes": 8109
+      "sha256": "0c0fb7551e02be08fd5c2a62165a9dba098e3dce0a30dfee36b7478c1de5a0f2",
+      "bytes": 8117
     },
     {
       "n": 15,
       "slug": "kpi-dashboard",
       "title": "Painel de KPIs de obra",
       "desc": "Builds construction KPI dashboards tracking CPI, SPI, physical progress, quality and safety indicators, with automated data collection and alerting. Use when the user mentions painel de obra, KPI, indicador, dashboard de obra, CPI, SPI, avanço, or asks for a management view of the project. Do NOT use for designing the dashboard visual hierarchy (use `dashboard-design`) or for a generic multi-element Excel dashboard (use `officecli-data-dashboard`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 8,
       "zip": "zips/kpi-dashboard.zip",
-      "sha256": "a145de6267948d012378e70a4f2a53781416c669d212dbee976cf1b27f7fd0e2",
-      "bytes": 8389
+      "sha256": "7cf138ec129094afa5cb93974124b000b6e967029458f7d6b2413d30a276a70a",
+      "bytes": 8397
     },
     {
       "n": 16,
       "slug": "lob-line-of-balance",
       "title": "Linha de balanço (LOB)",
       "desc": "Plans and validates Line of Balance (LOB / linha de balanço) for repetitive construction: pace (ritmo), crews, work fronts, continuity, interference detection and rebalancing. Use when the user mentions linha de balanço, LOB, ritmo de produção, pavimento tipo, obra repetitiva, frentes de trabalho simultâneas, or asks how to keep crews busy across floors/units. Do NOT use for one-off linear schedules (use `gantt-chart`) or CPM float analysis (use `cpm-network-validator`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 6,
       "zip": "zips/lob-line-of-balance.zip",
-      "sha256": "87ef8ff79afe38c2a3ea9cf4d033af79fc152ebc8fe83db566073ebbc554d7a8",
-      "bytes": 5827
+      "sha256": "c79cc3a8de76e5ad72a6d70fcfcd6955937fb8f62cf09a4dc37758687c7d4ebf",
+      "bytes": 5833
     },
     {
       "n": 17,
       "slug": "oce-scheduling-4d5d",
       "title": "Cronograma 4D e custo 5D",
       "desc": "Builds 4D schedules and 5D cost models in OpenConstructionERP: task graphs, BIM element linkage, BOQ line linkage, cost roll-up over time, and Gantt/sequence export. Use when the user mentions 4D, 5D, BIM scheduling, modelo de custo por tarefa, cronograma com BIM, sequência construtiva visual, or integrating schedule with BIM/cost in OpenConstructionERP. Do NOT use for a plain Excel schedule (use `construction-planning`) or standalone CPM validation (use `cpm-network-validator`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 5,
       "zip": "zips/oce-scheduling-4d5d.zip",
-      "sha256": "32bff1db718a9053a2851fe67bbc1ad4254fcf83530e2c178bc9e52241b60cb2",
-      "bytes": 4995
+      "sha256": "ec5f5b7be41cc5f5cc39ce19c75fa7a650b9e3bb4f0f6391936f6b22c90f3fbc",
+      "bytes": 5001
     },
     {
       "n": 18,
       "slug": "pathoscan-agent",
       "title": "Agente de patologia predial",
       "desc": "Diagnoses building pathology: cracks, moisture, infiltration, carbonation, corrosion and efflorescence, with cause classification, risk grading and repair recommendation per NBR 9077 / 15575 / 6118. Use when the user mentions fissura, trinca, rachadura, umidade, infiltração, mofo, corrosão, eflorescência, or asks \"essa rachadura é grave?\" / \"de onde vem essa umidade?\" — even without naming pathology. Do NOT use for structural design (use `structuro-agent`) or for the cost of the repair (use `docbuild-agent`).",
-      "license": "MIT",
+      "license": "Uso livre com créditos",
       "files": 6,
       "size": 9,
       "zip": "zips/pathoscan-agent.zip",
-      "sha256": "e0ca50824a9dd75099b6af89dd311e539175b962ead44e346d1179153f6c71c5",
-      "bytes": 9329
+      "sha256": "2c356746e4b3d04221f0cd0024f65840e0d0fe3a802aeb1a7a6af60d4b3af61d",
+      "bytes": 9346
     },
     {
       "n": 19,
       "slug": "production-control",
       "title": "Controle de produção",
       "desc": "Builds production-control workbooks for construction: planned vs executed quantity, balance, physical progress, productivity, performance, service, work front, location, period and planned-vs-actual analysis. Use when the user mentions controle de produção, quantidade planejada x executada, avanço físico, produtividade, frente de serviço, or asks \"como está o avanço?\" / \"estamos no ritmo?\". Do NOT use for contractual measurement bulletins (use `production-measurement-control`) or cost (use `construction-cost-control`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 3,
       "size": 5,
       "zip": "zips/production-control.zip",
-      "sha256": "c474d7730f84344a53bb206525b99da090c2d3a0ed9be6c24525648895b72cf2",
-      "bytes": 5517
+      "sha256": "b5791be70a6b4accf4bbc2fb735e5f98ba4786f7aec1a5328d66fb0b430be527",
+      "bytes": 5523
     },
     {
       "n": 20,
       "slug": "production-measurement-control",
       "title": "Controle de produção e medição",
       "desc": "Tracks daily construction production and contractual measurement: field entries, crew productivity, approval workflow (rascunho → conferência → aprovado), bulletins with calculation memory, and physical progress roll-up. Use when the user mentions produção diária, diário de obra, produtividade, medição, boletim, memória de cálculo, avanço físico, or asks to close a measurement period. Do NOT use for RDO narrative (use `daily-progress-report`) or cost variance (use `budget-variance-analyzer`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 6,
       "zip": "zips/production-measurement-control.zip",
-      "sha256": "62b2bc6abfda4beff32c4bde79057cdfee7751fc75e2205d5e21ffdcb56ab69a",
-      "bytes": 5907
+      "sha256": "fa78638862ded0d79aacd82ac92e8c9de5d1c52a4f2bfc723e7f731ba5672140",
+      "bytes": 5914
     },
     {
       "n": 21,
       "slug": "project-kpi-dashboard",
       "title": "Painel de KPIs de portfólio",
       "desc": "Creates interactive multi-project KPI dashboards for construction portfolios: schedule, cost, quality and safety metrics with drill-down and trend analysis across projects. Use when the user mentions painel de indicadores, dashboard de projetos, comparar obras, visão de portfólio, relatório executivo de obras, or asks to compare multiple projects side by side. Do NOT use for a single-project KPI panel (use `kpi-dashboard`) or for dashboard visual design (use `dashboard-design`).",
-      "license": "",
+      "license": "Uso livre com créditos",
       "files": 4,
       "size": 8,
       "zip": "zips/project-kpi-dashboard.zip",
-      "sha256": "6b26c53e55acce94f3f6ec2e942bb916025317e20b9c8311cd9d27feb0ebc13a",
-      "bytes": 8252
+      "sha256": "f827d7fe5ec87d51ac856dbc6398a7d4bbf800067bb2f51b2e1cf20c3cbf5239",
+      "bytes": 8257
     },
     {
       "n": 22,
       "slug": "structuro-agent",
       "title": "Agente estrutural",
       "desc": "Performs structural engineering design and checking for concrete, steel and foundations: load path, section sizing, flexure, shear, deflection, reinforcement detailing and technical report, per NBR 6118 / 6155 / 8681. Use when the user mentions viga, pilar, laje, fundação, sapatão, armadura, concreto, aço, fck, dimensionamento, NBR 6118, or asks \"essa viga aguenta?\" — even without naming structural engineering. Do NOT use for pathology diagnosis (use `pathoscan-agent`) or for cost of the structure (use `docbuild-agent`).",
-      "license": "MIT",
+      "license": "Uso livre com créditos",
       "files": 6,
       "size": 8,
       "zip": "zips/structuro-agent.zip",
-      "sha256": "4978d258d705798cf46c62107310319968f2a6eb740b512cd6c499ebad4fb2bd",
-      "bytes": 8192
+      "sha256": "171e9877b014d265fb1a0270bd8c009ac1aba76714327fc36ccac06f499d1975",
+      "bytes": 8207
     },
     {
       "n": 23,
       "slug": "topobot-agent",
       "title": "Agente topográfico",
       "desc": "Processes topographic survey data for construction: planialtimetric survey, GNSS/RTK, level curves, cut/fill volumes, area and coordinate handling in UTM/SIRGAS, DXF/GeoJSON export, per NBR 15032 / IBGE. Use when the user mentions topografia, levantamento, GNSS, RTK, cota, curva de nível, volume de corte e aterro, DXF, UTM, SIRGAS, or asks \"quanto de corte e aterro?\" — even without naming topography. Do NOT use for structural design (use `structuro-agent`) or for site layout cost (use `docbuild-agent`).",
-      "license": "MIT",
+      "license": "Uso livre com créditos",
       "files": 6,
       "size": 9,
       "zip": "zips/topobot-agent.zip",
-      "sha256": "dc8ec187c81c62556f37154da3b4fce951a7046b64d4eb364a2299e7fdc55868",
-      "bytes": 8811
+      "sha256": "adef1abdc7dc535865b29b69ce7261da52154bf0a727f0a6c0b5b99c1c5a8412",
+      "bytes": 8826
     }
   ]
 }
