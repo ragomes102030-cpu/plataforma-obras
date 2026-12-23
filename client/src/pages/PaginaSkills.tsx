@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "wouter";
 import {
+  ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -81,6 +82,7 @@ export default function PaginaSkills() {
         <nav className="skills-nav" aria-label="Navegação do acervo">
           <Link href="/">Sistema</Link>
           <Link href="/skills">Acervo</Link>
+          <Link href="/skills/downloads">Downloads</Link>
         </nav>
         <Link className="skills-cta" href="/login">Acessar a plataforma</Link>
       </header>
@@ -99,6 +101,9 @@ export default function PaginaSkills() {
                 Explorar skills
                 <ArrowRight size={18} />
               </a>
+              <Link className="skills-btn secondary" href="/skills/downloads">
+                <ArrowDownToLine size={18} /> Baixar skills
+              </Link>
               <Link className="skills-btn secondary" href="/">
                 Voltar ao sistema
               </Link>

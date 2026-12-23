@@ -146,6 +146,7 @@ export default function PaginaInicial() {
           <a href="#demo">Demo</a>
           <a href="#leituras">Leituras</a>
           <a href="/skills">Acervo</a>
+          <a href="/skills/downloads">Downloads</a>
         </nav>
         <div className="lp-header-actions">
           <a className="lp-login" href="/login">Entrar</a>
@@ -302,9 +303,9 @@ export default function PaginaInicial() {
               Do EAP ao CPM, do custo à documentação, o acervo traz skills de construção, planejamento, engenharia e melhoria com descrição, gatilhos, escopo e estrutura do SKILL.md. Abra uma para ver o que ela faz e onde serve.
             </p>
           </div>
-          <a className="lp-acervo-link" href="/skills">
-            Ver o acervo
-            <ArrowRight size={20} />
+          <a className="lp-acervo-link" href="/skills/downloads">
+            Baixar 23 skills
+            <ArrowDown size={20} />
           </a>
         </div>
       </section>

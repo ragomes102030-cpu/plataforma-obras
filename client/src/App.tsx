@@ -9,6 +9,7 @@ import Entrar from "./pages/Entrar";
 import PaginaInicial from "./pages/PaginaInicial";
 import PaginaSkills from "./pages/PaginaSkills";
 import PaginaSkillDetalhe from "./pages/PaginaSkillDetalhe";
+import PaginaSkillDownloads from "./pages/PaginaSkillDownloads";
 
 /**
  * Rotas.
@@ -32,6 +33,7 @@ function Router() {
     <Switch>
       <Route path="/" component={PaginaInicial} />
       <Route path="/skills" component={PaginaSkills} />
+      <Route path="/skills/downloads" component={PaginaSkillDownloads} />
       <Route path="/skills/:slug" component={PaginaSkillDetalhe} />
       <Route path="/login" component={Entrar} />
       <Route path="/obra/:id" component={Home} />
