@@ -241,10 +241,10 @@ export default function PaginaInicial() {
               muted
               playsInline
               preload="metadata"
-              poster="/video-planta-poster.jpg"
+              poster="/video-planta-poster.jpg?v=596"
               aria-label="Demonstração da planta baixa sendo desenhada"
             >
-              <source src="/video-planta.mp4" type="video/mp4" />
+              <source src="/video-planta.mp4?v=596" type="video/mp4" />
               Seu navegador não reproduz vídeo.
             </video>
             <p className="lp-video-legenda">
