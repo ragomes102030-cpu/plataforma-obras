@@ -77,6 +77,11 @@ function IlustracaoPlanta() {
           <path key={`h${i}`} d={`M 40 ${40 + i * 28} H 480`} />
         ))}
       </g>
+      <g fill="rgba(20,32,30,.045)">
+        <path d="M190 110 H330 V260 H190 Z" />
+        <path d="M330 110 H430 V260 H330 Z" />
+        <path d="M190 260 H330 V410 H190 Z" />
+      </g>
       <g className="lp-line" fill="none" stroke="#14201e" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
         <path d="M90 110 H430 V410 H90 Z" pathLength={1} />
         <path d="M190 110 V410 M330 110 V410 M90 260 H190 M330 260 H430" pathLength={1} />
@@ -86,6 +91,21 @@ function IlustracaoPlanta() {
         <path d="M90 432 V448 M190 432 V448 M330 432 V448 M430 432 V448" />
         <path d="M60 110 V410" />
         <path d="M52 110 H68 M52 260 H68 M52 410 H68" />
+        <path d="M430 110 V410 M422 110 H438 M422 260 H438 M422 410 H438" opacity=".45" />
+      </g>
+      <g fill="#14201e" fontFamily="IBM Plex Mono, monospace" fontSize="8">
+        <text x="248" y="224">ÁREA 1</text>
+        <text x="352" y="224">ÁREA 2</text>
+        <text x="248" y="354">ÁREA 3</text>
+        <text x="330" y="150">PLANTA 01</text>
+        <text x="330" y="166">REV 00</text>
+      </g>
+      <g stroke="#14201e" strokeWidth="1.1">
+        <path d="M360 455 H450" />
+        <path d="M360 451 V459 M405 451 V459 M450 451 V459" />
+        <text x="360" y="474" fontSize="7">0 — 4 m</text>
+        <path d="M468 120 L486 132 L468 144 Z" fill="#14201e" />
+        <text x="492" y="136" fontSize="7">N</text>
       </g>
       <g fill="#14201e" fontFamily="IBM Plex Mono, monospace" fontSize="10">
         <text x="118" y="466">6,0 m</text>
@@ -131,9 +151,9 @@ export default function PaginaInicial() {
       <section className="lp-hero">
         <div className="lp-hero-copy">
           <p className="lp-kicker">Planejamento de obras · piloto</p>
-          <h1>A obra planejada<br />não surpreende.</h1>
+          <h1>A obra começa<br />antes do canteiro.</h1>
           <p className="lp-lede">
-            Do DXF à EAP, do CPM ao acompanhamento. Um planejamento por serviços, com a planta, o prazo e a execução na mesma visão. Orçamento e custos são opcionais para programar o prazo.
+            Do DXF à EAP, do CPM ao acompanhamento. Um planejamento por serviços, com planta, prazo e execução na mesma visão. Orçamento e custos são opcionais para programar o prazo.
           </p>
           <div className="lp-actions">
             <a className="lp-btn" href={autenticado ? "/obras" : "/login"}>
@@ -146,13 +166,13 @@ export default function PaginaInicial() {
             </a>
           </div>
           <div className="lp-pilares">
-            <span><Check size={14} /> EAP estruturada</span>
-            <span><Check size={14} /> CPM e linha de base</span>
-            <span><Check size={14} /> Atualização por serviço</span>
+            <span><Check size={14} /> Escopo em EAP</span>
+            <span><Check size={14} /> Prazo em CPM</span>
+            <span><Check size={14} /> Execução rastreável</span>
           </div>
         </div>
 
-        <div className="lp-hero-visual">
+        <a className="lp-sheet-link" href="#demo" aria-label="Ver a planta sendo desenhada na demo interativa">
           <div className="lp-sheet">
             <div className="lp-sheet-topo">
               <span>PLANTA 01</span>
@@ -161,11 +181,11 @@ export default function PaginaInicial() {
             <IlustracaoPlanta />
             <div className="lp-sheet-rodape">
               <span>ARQUIMEDES / 2026</span>
-              <span>CANVAS</span>
+              <span>CLIQUE PARA VER A DEMO</span>
             </div>
           </div>
           <span className="lp-live">SIMULAÇÃO</span>
-        </div>
+        </a>
       </section>
 
       <div className="lp-strip">
