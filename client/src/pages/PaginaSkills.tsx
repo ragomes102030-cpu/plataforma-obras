@@ -15,7 +15,6 @@ import {
   SKILLS,
   SKILL_BY_SLUG,
   TOTAL_CANONICAS,
-  TOTAL_OFICINA,
   TOTAL_REGISTROS,
   TOTAL_SKILLS,
   type SkillCategoria,
@@ -32,7 +31,6 @@ const CATEGORIAS: Array<{
   { key: "engenharia", label: "Engenharia", icon: HardHat },
   { key: "operacao", label: "Operação", icon: Workflow },
   { key: "plataforma", label: "Plataforma", icon: Cpu },
-  { key: "oficina", label: "Oficina", icon: Wrench },
 ];
 
 const CATEGORY_LABEL: Record<SkillCategoria, string> = {
@@ -90,7 +88,7 @@ export default function PaginaSkills() {
       <section className="skills-hero">
         <div className="skills-hero-inner">
           <div>
-            <p className="skills-kicker">Acervo · engenharia e oficina</p>
+            <p className="skills-kicker">Acervo · engenharia e planejamento</p>
             <h1>Cada skill com um escopo. Nenhuma no escuro.</h1>
             <p className="skills-lede">
               {TOTAL_SKILLS} skills únicas, {TOTAL_CANONICAS} canônicas e {TOTAL_REGISTROS} registros no acervo.
@@ -126,8 +124,8 @@ export default function PaginaSkills() {
                 <span>registros de SKILL.md no acervo</span>
               </div>
               <div className="skills-stat">
-                <strong>{TOTAL_OFICINA}</strong>
-                <span>skills de oficina fora do núcleo de engenharia</span>
+                <strong>4</strong>
+                <span>frentes de categoria</span>
               </div>
             </div>
             <p className="skills-board-note">
@@ -135,7 +133,7 @@ export default function PaginaSkills() {
             </p>
             <div className="skills-board-rodape">
               <span>FONTE LOCAL / CATALOGO</span>
-              <span>105 ENTRADAS ÚNICAS</span>
+              <span>{TOTAL_SKILLS} ENTRADAS ÚNICAS</span>
             </div>
           </aside>
         </div>
@@ -204,7 +202,7 @@ export default function PaginaSkills() {
 
       <footer className="skill-footer">
         <span>ARQUIMEDES / ACERVO DE SKILLS</span>
-        <span>105 skills únicas · 23 canônicas · 167 registros</span>
+        <span>{TOTAL_SKILLS} skills únicas · {TOTAL_CANONICAS} canônicas · {TOTAL_REGISTROS} registros</span>
         <span>NÃO É AUTOCAD · NÃO EXECUTA SKILL</span>
       </footer>
     </main>
