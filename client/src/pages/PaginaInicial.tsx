@@ -65,59 +65,63 @@ const LEITURAS = [
   },
 ];
 
-function IlustracaoPlanta() {
+function IlustracaoPlanejamento() {
+  const atividades = [
+    { nome: "Preparação", inicio: 0, duracao: 14, meta: 18 },
+    { nome: "Infraestrutura", inicio: 10, duracao: 30, meta: 42 },
+    { nome: "Estrutura", inicio: 34, duracao: 38, meta: 62 },
+    { nome: "Acabamento", inicio: 60, duracao: 30, meta: 92 },
+  ];
+
   return (
-    <svg className="lp-sheet-svg" viewBox="0 0 520 520" role="img" aria-label="Planta de uma edificação com paredes, ambientes e cotas">
-      <rect width="520" height="520" fill="#f3efe5" />
-      <g stroke="rgba(20,32,30,.1)" strokeWidth="1">
-        {Array.from({ length: 17 }, (_, i) => (
-          <path key={`v${i}`} d={`M ${40 + i * 28} 40 V 480`} />
-        ))}
-        {Array.from({ length: 17 }, (_, i) => (
-          <path key={`h${i}`} d={`M 40 ${40 + i * 28} H 480`} />
-        ))}
-      </g>
-      <g fill="rgba(20,32,30,.045)">
-        <path d="M190 110 H330 V260 H190 Z" />
-        <path d="M330 110 H430 V260 H330 Z" />
-        <path d="M190 260 H330 V410 H190 Z" />
-      </g>
-      <g className="lp-line" fill="none" stroke="#14201e" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M90 110 H430 V410 H90 Z" pathLength={1} />
-        <path d="M190 110 V410 M330 110 V410 M90 260 H190 M330 260 H430" pathLength={1} />
-      </g>
-      <g stroke="#14201e" strokeWidth="1.2" fill="none">
-        <path d="M90 440 H430" />
-        <path d="M90 432 V448 M190 432 V448 M330 432 V448 M430 432 V448" />
-        <path d="M60 110 V410" />
-        <path d="M52 110 H68 M52 260 H68 M52 410 H68" />
-        <path d="M430 110 V410 M422 110 H438 M422 260 H438 M422 410 H438" opacity=".45" />
-      </g>
-      <g fill="#14201e" fontFamily="IBM Plex Mono, monospace" fontSize="8">
-        <text x="248" y="224">ÁREA 1</text>
-        <text x="352" y="224">ÁREA 2</text>
-        <text x="248" y="354">ÁREA 3</text>
-        <text x="330" y="150">PLANTA 01</text>
-        <text x="330" y="166">REV 00</text>
-      </g>
-      <g stroke="#14201e" strokeWidth="1.1">
-        <path d="M360 455 H450" />
-        <path d="M360 451 V459 M405 451 V459 M450 451 V459" />
-        <text x="360" y="474" fontSize="7">0 — 4 m</text>
-        <path d="M468 120 L486 132 L468 144 Z" fill="#14201e" />
-        <text x="492" y="136" fontSize="7">N</text>
-      </g>
-      <g fill="#14201e" fontFamily="IBM Plex Mono, monospace" fontSize="10">
-        <text x="118" y="466">6,0 m</text>
-        <text x="250" y="466">17,0 m</text>
-        <text x="24" y="250" transform="rotate(-90 24 250)">12,0 m</text>
-        <text x="330" y="150">PLANTA 01</text>
-        <text x="330" y="166">REV 00</text>
-      </g>
-    </svg>
+    <div className="lp-board" role="img" aria-label="Painel de planejamento com EAP e CPM, comparando o plano com a linha de base">
+      <div className="lp-board-topo">
+        <span>PLANO BASE / OBRA 01</span>
+        <span>REV 00</span>
+      </div>
+      <div className="lp-board-corpo">
+        <div className="lp-board-eap">
+          <div className="lp-board-titulo">EAP / ESCOPO</div>
+          <div className="lp-eap-raiz">OBRA</div>
+          <div className="lp-eap-linha" />
+          <div className="lp-eap-filhos">
+            <div><span>01</span><b>Estrutura</b></div>
+            <div><span>02</span><b>Instalações</b></div>
+            <div><span>03</span><b>Acabamento</b></div>
+          </div>
+        </div>
+
+        <div className="lp-board-cpm">
+          <div className="lp-board-titulo">CPM / CAMINHO CRÍTICO</div>
+          <div className="lp-cpm-lista">
+            {atividades.map((item, index) => (
+              <div className="lp-cpm-linha" key={item.nome}>
+                <span>{item.nome}</span>
+                <div className="lp-cpm-trilho">
+                  <i
+                    className={`lp-cpm-barra ${index % 2 ? "alt" : ""}`}
+                    style={{ left: `${item.inicio}%`, width: `${item.duracao}%`, animationDelay: `${0.35 + index * 0.14}s` }}
+                  />
+                  <i className="lp-cpm-base" style={{ left: `${item.meta}%` }} />
+                </div>
+                <span>{item.inicio}–{item.inicio + item.duracao}</span>
+              </div>
+            ))}
+          </div>
+          <div className="lp-board-leyenda">
+            <i /> PLANO
+            <i /> BASELINE
+          </div>
+        </div>
+      </div>
+      <div className="lp-board-rodape">
+        <span>DXF → EAP → CPM → EXECUÇÃO</span>
+        <span>BASELINE 12/2026</span>
+      </div>
+      <span className="lp-live">BASELINE</span>
+    </div>
   );
 }
-
 export default function PaginaInicial() {
   const { user } = useAuth();
   const autenticado = Boolean(user);
@@ -153,7 +157,7 @@ export default function PaginaInicial() {
           <p className="lp-kicker">Planejamento de obras · piloto</p>
           <h1>A obra começa<br />antes do canteiro.</h1>
           <p className="lp-lede">
-            Do DXF à EAP, do CPM ao acompanhamento. Um planejamento por serviços, com planta, prazo e execução na mesma visão. Orçamento e custos são opcionais para programar o prazo.
+            Do DXF à EAP, do CPM ao acompanhamento. Um planejamento por serviços, com a planta, o prazo e a execução na mesma visão. Orçamento e custos são opcionais para programar o prazo.
           </p>
           <div className="lp-actions">
             <a className="lp-btn" href={autenticado ? "/obras" : "/login"}>
@@ -166,26 +170,15 @@ export default function PaginaInicial() {
             </a>
           </div>
           <div className="lp-pilares">
-            <span><Check size={14} /> Escopo em EAP</span>
-            <span><Check size={14} /> Prazo em CPM</span>
-            <span><Check size={14} /> Execução rastreável</span>
+            <span><Check size={14} /> EAP estruturada</span>
+            <span><Check size={14} /> CPM e linha de base</span>
+            <span><Check size={14} /> Atualização por serviço</span>
           </div>
         </div>
 
-        <a className="lp-sheet-link" href="#demo" aria-label="Ver a planta sendo desenhada na demo interativa">
-          <div className="lp-sheet">
-            <div className="lp-sheet-topo">
-              <span>PLANTA 01</span>
-              <span>REV 00</span>
-            </div>
-            <IlustracaoPlanta />
-            <div className="lp-sheet-rodape">
-              <span>ARQUIMEDES / 2026</span>
-              <span>CLIQUE PARA VER A DEMO</span>
-            </div>
-          </div>
-          <span className="lp-live">SIMULAÇÃO</span>
-        </a>
+        <div className="lp-hero-visual">
+          <IlustracaoPlanejamento />
+        </div>
       </section>
 
       <div className="lp-strip">
