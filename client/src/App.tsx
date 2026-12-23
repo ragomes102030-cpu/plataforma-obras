@@ -7,6 +7,8 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import Entrar from "./pages/Entrar";
 import PaginaInicial from "./pages/PaginaInicial";
+import PaginaSkills from "./pages/PaginaSkills";
+import PaginaSkillDetalhe from "./pages/PaginaSkillDetalhe";
 
 /**
  * Rotas.
@@ -29,6 +31,8 @@ function Router() {
   return (
     <Switch>
       <Route path="/" component={PaginaInicial} />
+      <Route path="/skills" component={PaginaSkills} />
+      <Route path="/skills/:slug" component={PaginaSkillDetalhe} />
       <Route path="/login" component={Entrar} />
       <Route path="/obra/:id" component={Home} />
       <Route path="/obras" component={Home} />

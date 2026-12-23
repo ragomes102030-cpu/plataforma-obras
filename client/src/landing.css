@@ -143,7 +143,7 @@
 }
 .lp-strip span:last-child { margin-left: auto; color: var(--lp-orange); }
 
-.lp-sistema, .lp-leituras {
+.lp-sistema, .lp-leituras, .lp-acervo {
   width: min(1440px, calc(100% - 80px)); margin: 0 auto;
   padding: 96px 0 104px;
 }
@@ -206,6 +206,49 @@
 }
 .lp-leituras-baixar a:hover { color: #fff; }
 
+
+.lp-acervo {
+  width: min(1440px, calc(100% - 80px));
+  margin: 0 auto;
+  padding: 0 0 104px;
+}
+.lp-acervo-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr);
+  gap: 48px;
+  align-items: end;
+  border-top: 1px solid var(--lp-ink);
+  padding-top: 34px;
+}
+.lp-acervo h2 {
+  margin: 0;
+  font-size: clamp(40px, 5vw, 76px);
+  line-height: .94;
+  letter-spacing: -.06em;
+}
+.lp-acervo p {
+  max-width: 620px;
+  margin: 18px 0 0;
+  color: var(--lp-ink-2);
+  font-size: 16px;
+  line-height: 1.55;
+}
+.lp-acervo-link {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  padding: 0 22px;
+  background: var(--lp-ink);
+  color: var(--lp-paper);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 650;
+}
+.lp-acervo-link svg { color: var(--lp-blue-2); }
+.lp-acervo-link:hover { background: var(--lp-blue); }
+
 .lp-footer { background: var(--lp-ink); color: var(--lp-paper); padding: 54px 0 30px; }
 .lp-footer-inner { width: min(1440px, calc(100% - 80px)); margin: 0 auto; }
 .lp-footer-top { display: flex; justify-content: space-between; gap: 40px; align-items: end; padding-bottom: 38px; border-bottom: 1px solid rgba(233, 227, 215, .25); }
@@ -241,7 +284,7 @@
   .lp-live { right: 12px; }
   .lp-strip { width: calc(100% - 36px); gap: 8px 14px; font-size: 8px; }
   .lp-strip span:last-child { width: 100%; margin-left: 0; }
-  .lp-sistema, .lp-leituras { width: calc(100% - 36px); padding: 64px 0 72px; }
+  .lp-sistema, .lp-leituras, .lp-acervo { width: calc(100% - 36px); padding: 64px 0 72px; }
   .lp-linha { grid-template-columns: 38px minmax(0, 1fr); gap: 12px; padding: 24px 0; }
   .lp-linha-dica { display: none; }
   .lp-demo { padding: 58px 0 68px; }
