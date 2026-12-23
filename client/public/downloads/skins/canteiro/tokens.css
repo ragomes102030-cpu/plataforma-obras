@@ -1,0 +1,16 @@
+/* Canteiro — tokens de cor e forma */
+:root {
+  --ct-night: #071426;
+  --ct-panel: #0d223d;
+  --ct-panel-2: #102b49;
+  --ct-text: #e8eef7;
+  --ct-muted: #93a4b8;
+  --ct-yellow: #f2c14e;
+  --ct-yellow-2: #ffd97a;
+  --ct-concrete: #9aa7b4;
+  --ct-line: rgba(242, 193, 78, .24);
+  --ct-line-soft: rgba(147, 164, 184, .22);
+  --ct-radius: 16px;
+  --ct-font: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --ct-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+}

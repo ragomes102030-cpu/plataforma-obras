@@ -1,0 +1,16 @@
+/* Blueprint — tokens de cor e forma */
+:root {
+  --bp-paper: #eef3fb;
+  --bp-paper-2: #ffffff;
+  --bp-ink: #0b1b3a;
+  --bp-ink-2: #334764;
+  --bp-muted: #61748e;
+  --bp-blue: #1a5ec8;
+  --bp-blue-2: #51a2f7;
+  --bp-line: #b9cdf0;
+  --bp-line-soft: #d8e3f2;
+  --bp-shadow: rgba(11, 27, 58, .14);
+  --bp-radius: 14px;
+  --bp-font: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --bp-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+}

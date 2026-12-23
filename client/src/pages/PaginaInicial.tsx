@@ -1,4 +1,5 @@
 import {
+  ArrowDown,
   ArrowRight,
   BarChart3,
   CalendarDays,
@@ -50,18 +51,21 @@ const LEITURAS = [
     titulo: "Blueprint",
     texto: "Camadas, serviços, áreas, comprimentos e quantidades da planta.",
     icone: Layers3,
+    slug: "blueprint",
   },
   {
     numero: "02",
     titulo: "Canteiro",
     texto: "Serviços, relatórios, quantidades, durações e bloqueios no campo.",
     icone: Scan,
+    slug: "canteiro",
   },
   {
     numero: "03",
     titulo: "Operação",
     texto: "CPM, baseline, Gantt, LOB e acompanhamento da execução.",
     icone: Network,
+    slug: "operacao",
   },
 ];
 
@@ -254,9 +258,20 @@ export default function PaginaInicial() {
                 <span className="lp-leitura-icone"><Icone size={34} strokeWidth={1.5} /></span>
                 <h3>{item.titulo}</h3>
                 <p>{item.texto}</p>
+                <a className="lp-download" href={`/downloads/skins/${item.slug}.zip`} download>
+                  Baixar skin
+                  <ArrowDown size={14} />
+                </a>
               </article>
             );
           })}
+        </div>
+        <div className="lp-leituras-baixar">
+          <span>Skins autocontidas em HTML/CSS · dados fictícios · sem integração CAD</span>
+          <a href="/downloads/skins/engenharia-skins.zip" download>
+            Baixar pacote completo
+            <ArrowDown size={14} />
+          </a>
         </div>
       </section>
 
