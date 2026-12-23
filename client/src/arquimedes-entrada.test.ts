@@ -11,8 +11,13 @@ const OBRAS_CSS = readFileSync("client/src/seletor-obra.css", "utf-8");
 describe("entrada e central de obras do Arquimedes", () => {
   it("a landing identifica Arquimedes e leva à rota certa conforme a sessão", () => {
     expect(LANDING).toMatch(/ARQUIMEDES/);
-    expect(LANDING).toMatch(/setLocation\(autenticado\s*\?\s*"\/obras"\s*:\s*"\/login"\)/);
-    expect(LANDING).toMatch(/arq-hero-visual/);
+    expect(LANDING).toMatch(/href=\{autenticado \? "\/obras" : "\/login"\}/);
+    expect(LANDING).toMatch(/<a className="lp-btn"/);
+    expect(LANDING).toMatch(/lp-hero/);
+    expect(LANDING).toMatch(/id="sistema"/);
+    expect(LANDING).toMatch(/id="demo"/);
+    expect(LANDING).toMatch(/id="leituras"/);
+    expect(LANDING).toMatch(/id="conteudo-principal"/);
     expect(APP).toMatch(/<Route path="\/" component=\{PaginaInicial\}/);
   });
 
