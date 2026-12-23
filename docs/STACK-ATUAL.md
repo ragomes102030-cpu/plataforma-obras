@@ -44,14 +44,14 @@ pergunta depois de cada push e falha quando a resposta é "não".
 
 ## Banco
 
-- **42 tabelas de domínio** declaradas em `drizzle/schema.ts` (`pgTable(...)`).
-- **43** é o número que o `/readyz` devolve: as 42 + `"__drizzle_migrations"`.
-- **17 migrações** em `drizzle/meta/_journal.json` (da `0000_baseline` à
-  `0017_medicoes`).
+- **46 tabelas de domínio** declaradas em `drizzle/schema.ts` (`pgTable(...)`).
+- **47** é o número que o `/readyz` devolve: as 46 domínio + `"__drizzle_migrations"`.
+- **35 migrações** em `drizzle/meta/_journal.json` (da `0000_baseline` à
+  `0034_*`). Verificado em 22/12/2026.
 
 ```bash
 curl -s https://plataforma-obras-3.onrender.com/readyz
-# {"ok":true,"database":"ok","tabelas":43,"jwtSecretConfigurado":true,"warnings":[]}
+# {"ok":true,"database":"ok","tabelas":47,"jwtSecretConfigurado":true,"warnings":[]}
 ```
 
 `/readyz` só responde `200` se o banco responde e o schema está na versão que o
