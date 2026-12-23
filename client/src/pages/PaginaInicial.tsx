@@ -280,9 +280,9 @@ export default function PaginaInicial() {
         <div className="lp-acervo-inner">
           <div>
             <p className="lp-kicker">Acervo de skills</p>
-            <h2>105 skills,<br />cada uma explicada.</h2>
+            <h2>52 skills,<br />cada uma explicada.</h2>
             <p>
-              Do EAP ao CPM, do custo à documentação, o acervo traz skills de engenharia e de oficina com descrição, gatilhos, escopo e estrutura do SKILL.md. Abra uma para ver o que ela faz e onde serve.
+              Do EAP ao CPM, do custo à documentação, o acervo traz skills de construção, planejamento, engenharia e melhoria com descrição, gatilhos, escopo e estrutura do SKILL.md. Abra uma para ver o que ela faz e onde serve.
             </p>
           </div>
           <a className="lp-acervo-link" href="/skills">
