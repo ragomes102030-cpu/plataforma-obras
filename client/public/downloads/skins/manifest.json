@@ -1,0 +1,11 @@
+{
+  "pacote": "Skins de Engenharia",
+  "versao": "1.0",
+  "data": "2026-12-23",
+  "skins": [
+    "blueprint",
+    "canteiro",
+    "operacao"
+  ],
+  "observacao": "Skins visuais autocontidas; dados fictícios; sem integração com AutoCAD/DWG/DXF."
+}

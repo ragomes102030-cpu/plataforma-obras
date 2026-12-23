@@ -1,0 +1,17 @@
+/* Operação — tokens de cor e forma */
+:root {
+  --op-night: #061426;
+  --op-panel: #0b1f38;
+  --op-panel-2: #0e2745;
+  --op-text: #e6eefc;
+  --op-muted: #8fa7c2;
+  --op-cyan: #51a2f7;
+  --op-cyan-2: #8cb4f2;
+  --op-green: #5cb78c;
+  --op-amber: #dba93e;
+  --op-line: rgba(81, 162, 247, .22);
+  --op-line-soft: rgba(143, 167, 194, .18);
+  --op-radius: 18px;
+  --op-font: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --op-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+}
