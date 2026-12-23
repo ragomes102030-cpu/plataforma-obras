@@ -228,7 +228,28 @@ export default function PaginaInicial() {
               <h2>A planta se desenhando.</h2>
             </div>
             <p>
-              Simulação de CAD, no estilo AutoCAD: paredes, tomadas e cotas aparecem em ordem. Ao lado, a planilha do Excel mostra o quantitativo que o extrator leria do DXF.
+              Gravação real da interface da plataforma: paredes, tomadas e cotas aparecem em ordem. Depois, experimente a mesma demonstração; ao lado, a planilha do Excel mostra o quantitativo que o extrator leria do DXF.
+            </p>
+          </div>
+          <div className="lp-video">
+            <div className="lp-video-topo">
+              <span className="lp-video-tag">Gravação real</span>
+              <span>Planta sendo desenhada · 14 s</span>
+            </div>
+            <video
+              className="lp-video-elemento"
+              controls
+              muted
+              playsInline
+              preload="metadata"
+              poster="/video-planta-poster.jpg"
+              aria-label="Gravação da planta sendo desenhada na plataforma"
+            >
+              <source src="/video-planta.mp4" type="video/mp4" />
+              Seu navegador não reproduz vídeo.
+            </video>
+            <p className="lp-video-legenda">
+              Gravação real da interface, sem recriação. A demonstração desenha paredes, tomadas e cotas; o produto real lê o DXF e passa o quantitativo por revisão do engenheiro.
             </p>
           </div>
           <div className="lp-demo-camada">
